@@ -119,6 +119,8 @@ SolidRun::SolidRun(std::shared_ptr<const scene::CompiledConfig> cfg, const scene
         bubbleSettings_.source = bubbles::parseSource(inst_->literal("SRC")).value_or(bubbles::Source::Wand);
         bubbleSettings_.maxBubbles = int(num("MAX", 40.0, 1.0, double(bubbles::kMaxBubbles)));
         bubbleSettings_.cluster = num("CLST", 0.5, 0.0, 1.0);
+        bubbleSettings_.hearts = num("HART", 0.0, 0.0, 1.0) >= 0.5;
+        bubbleSettings_.kind = bubbles::parseKind(inst_->literal("KIND")).value_or(bubbles::Kind::Soap);
         // The seed: Seed when the scene sets it (evaluated once), else the object's own.
         double seed = double(env.seed % 1000003u);
         if (inst_->defines("SEED")) {

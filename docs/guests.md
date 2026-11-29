@@ -104,7 +104,15 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   their dancer does two whole break routines with floor work in them (32 bars), whatever their style, then their own
   moves again (docs/dancers-design.md "Floor moves by default, and bust a move"). reforce ignores a request for a
   guest who isn't on stage, one for a guest whose bust is already coming up or on, and kinds it doesn't know (the
-  polls' `bust` shows what came of it); a service without requests just doesn't send them. `reqSeq`:
+  polls' `bust` shows what came of it); a service without requests just doesn't send them. `kind` `heart` (Peter,
+  2026-11-28: viewers' hearts as bubble hearts): a soap-bubble heart floats up on stream, from just above the guest's
+  dancer's head when they are on stage, else from the lower right corner, over whatever the Objects show; it pops on a beat line
+  after 24 beats or floats out of the top (at most 40 at once; more are dropped until some pop). The hearts are in the stage's 3D
+  space (Peter 2026-11-28): one starts at its dancer's depth and size on screen and drifts slowly towards the camera as
+  it rises, growing as it comes (in perspective); it is drawn behind the dancers nearer the camera that it overlaps and
+  in front of the others (two passes, before and after the stage), and casts a faint soft shadow on the floor. Any guest may send one (on the floor
+  or not; not a blocked guest); the maintainer's service takes them only while live, one per 0.5 s per guest (`POST
+  /api/heart {token}`; the page's "Send a heart"). The Dancers card's heart button and `beatset danceheart` do the same. `reqSeq`:
   as `seq` (lower than reforce has seen: the service was reset). reforce remembers `reqAfter` with the others.
 - `social` (optional): how the guests on the floor (and those arriving) want to dance; when present, it replaces what
   reforce had, so send every guest that has a setting. `vibe`: `solo` (dances alone: never joins anyone, and nobody

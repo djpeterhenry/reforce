@@ -222,6 +222,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         floorVibes_.setAllowed(engine::parseFloorVibeList(opts.prefs.dancerFloorVibes).value_or(engine::kAllFloorVibes));
         floorVibes_.setMusicEvents(opts.prefs.dancerFloorMusic);
         danceFloorLights_ = opts.prefs.dancerFloorLights;
+        ballColor_ = opts.prefs.dancerBallColor;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
         for (const auto& spec : opts.solidTests) {
@@ -562,6 +563,9 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepSprites(t, audio);
     stepFields(cmd);
     stepSolids(cmd, t, audio);
+    stepGuestHearts(t);
+    stepParty(t);
+    stepStageFx(t);
     stepBody(t);  // hand trails join the line segments
     timings_.segments = segments_.size();
 
@@ -663,6 +667,10 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // Bubbles over that (they reflect and shift what is under them, rain included).
     if (soap_)
         for (const auto& b : soapDraws_) soap_->encodeComposite(cmd, output, *b.sim, b.look, trackAlpha || backdrop);
+    // The guests' hearts behind the dancers (all of them when nothing goes on top: no overlays this pass).
+    if (soap_ && heartsShow_ && guestHearts_)
+        soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha || backdrop,
+                               overlays ? &heartsBehind_ : nullptr, !overlays);
     // 3D models in color (look B) over the colorized frame, likewise.
     if (models_)
         for (const auto& d : modelColorDraws_) models_->encodeColor(cmd, output, d, trackAlpha || backdrop);
@@ -684,8 +692,12 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // stays behind the dancers); the frame is opaque from here on.
     if (backdrop) encodeBackdrop(cmd, output);
     // Dancers (PLAN 5P): in full color over the finished frame, lit by it.
-    if (dancers_ && (stage_.bodyCount > 0 || stage_.floor > 0.001f) && stage_.opacity > 0.001f)
+    if (dancers_ && (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || stage_.fx.any()) &&
+        stage_.opacity > 0.001f)
         dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
+    // ... and the ones in front of them (they bend and mirror the dancers too).
+    if (soap_ && heartsShow_ && guestHearts_)
+        soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, &heartsFront_, true);
     encodeNameTags(cmd, output);
     encodeLyrics(cmd, output);
     encodeNowPlaying(cmd, output);

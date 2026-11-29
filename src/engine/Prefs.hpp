@@ -231,7 +231,7 @@ struct Settings {
     // reforce-only: Organics (PLAN 5N, docs/organics-design.md).
     int organicMaxNodes = 6000;               // reforce.Organic.MaxNodes: a tree stops growing here
     // reforce-only: Dancers (PLAN 5P, docs/dancers-design.md). The panel's Dancers card saves Floor .. Height.
-    int dancerMaxLive = 5;                    // reforce.Dancer.MaxLive: dancers on stage (a new one replaces the oldest)
+    int dancerMaxLive = 5;                    // reforce.Dancer.MaxLive: dancers on stage (a new one replaces the oldest; 0: guests only)
     bool dancerFloor = true;                  // reforce.Dancer.Floor: the disco floor under them (only while one is live)
     std::string dancerRandomStyles = "all";   // reforce.Dancer.RandomStyles: styles the generated characters may come in
                                               //   when the next dancer is picked: all | none | disco,rave,...
@@ -241,6 +241,7 @@ struct Settings {
     double dancerFloorLights = 0.9;           // reforce.Dancer.FloorLights: lit tiles' brightness, 1 = full .. 0 = none
     int dancerFloorHold = 8;                  // reforce.Dancer.FloorHold: bars a vibe holds (1..128; 16+ on phrase lines)
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
+    std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
     bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)
     double dancerHeight = 0.24;               // reforce.Dancer.Height: dancer height, fraction of the frame height

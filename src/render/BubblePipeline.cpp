@@ -78,11 +78,12 @@ static float3 filmRGB(float nm, float cosI) {
     return max(rgb, 0.0f);
 }
 
-struct BubI { float4 a; float4 m; float4 f; float4 p; float4 w[3]; };
+struct BubI { float4 a; float4 m; float4 f; float4 p; float4 w[3]; float4 h; };
 struct BubP {
     float2 size;      // output px
     float iris, swirl, drain, bend, spec, rim, depthPx, opacity, popSec;
     int opaque;
+    int kind;         // 0 soap bubbles, 1 the ruby glass heart
     float4 light;     // linear RGB of the light the bubbles reflect (the ColorMap's tint)
 };
 
@@ -92,7 +93,9 @@ vertex BubOut bubble_vs(uint vid [[vertex_id]], uint iid [[instance_id]], consta
     const BubI b = B[iid];
     const float2 corner[6] = {float2(-1, -1), float2(1, -1), float2(-1, 1), float2(-1, 1), float2(1, -1), float2(1, 1)};
     const float dev = abs(b.m.x) + abs(b.m.y) + abs(b.m.z) + abs(b.m.w);
-    const float ext = b.a.z * (1.0f + dev) + 2.0f;
+    float ext = b.a.z * (1.0f + dev) + 2.0f;
+    if (P.kind == 1) ext = b.a.z * (1.0f + 0.1f * b.m.z) * 1.25f + 3.0f;
+    if (b.h.z > 0.0f) ext = max(ext, length(b.h.xy) + 2.0f);  // half of a heart reaches down to its point
     const float2 local = corner[vid] * ext;
     const float2 px = b.a.xy + local;
     BubOut o;
@@ -168,10 +171,159 @@ static float3 lightAlong(float3 R, float2 uv, constant BubP& P, texture2d<float>
     return mix(behind, room, k);
 }
 
+// The heart (Inigo Quilez's exact distance): point at the origin, lobes up (y up), 1.1 high, 1.2 wide.
+static float sdHeart(float2 p) {
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0f) return length(p - float2(0.25f, 0.75f)) - 0.35355339f;
+    const float2 q = p - 0.5f * max(p.x + p.y, 0.0f);
+    return sqrt(min(dot(p - float2(0.0f, 1.0f), p - float2(0.0f, 1.0f)), dot(q, q))) * sign(p.x - p.y);
+}
+
+
+// ---- the ruby heart (kind 1): a thick cushioned heart (the 2D heart extruded, thicker towards the middle, edges
+// rounded), its normals snapped to 40 directions so it reads as a cut gem. Heart units: 1.1 high, centered.
+static float sdRuby(float3 P) {
+    const float sd2 = sdHeart(float2(P.x, P.y + 0.55f));
+    const float h = 0.10f + 0.13f * saturate(-sd2 / 0.32f);
+    const float2 w = float2(sd2 + 0.07f, abs(P.z) - h);
+    return min(max(w.x, w.y), 0.0f) + length(max(w, 0.0f)) - 0.07f;
+}
+static float3 rubyNormal(float3 P) {
+    const float e = 0.002f;
+    const float2 k = float2(1.0f, -1.0f);
+    const float3 n = normalize(k.xyy * sdRuby(P + k.xyy * e) + k.yyx * sdRuby(P + k.yyx * e) +
+                               k.yxy * sdRuby(P + k.yxy * e) + k.xxx * sdRuby(P + k.xxx * e));
+    // Facets: the nearest of 40 directions spread evenly over the sphere (a Fibonacci spiral).
+    float best = -2.0f;
+    float3 f = n;
+    for (int i = 0; i < 40; ++i) {
+        const float z = 1.0f - (float(i) + 0.5f) * (2.0f / 40.0f);
+        const float r = sqrt(max(1.0f - z * z, 0.0f));
+        const float a = float(i) * 2.39996323f;
+        const float3 c = float3(r * cos(a), r * sin(a), z);
+        const float dd = dot(n, c);
+        if (dd > best) {
+            best = dd;
+            f = c;
+        }
+    }
+    return normalize(mix(n, f, 0.9f));
+}
+
+// Screen (x right, y up, z to the viewer) to the heart's own frame and back: the rock in the picture, then the turn.
+static float3 toHeart(float3 v, float4 c) {
+    const float3 a = float3(c.z * v.x + c.w * v.y, -c.w * v.x + c.z * v.y, v.z);
+    return float3(c.x * a.x - c.y * a.z, a.y, c.y * a.x + c.x * a.z);
+}
+static float3 toScreen(float3 v, float4 c) {
+    const float3 a = float3(c.x * v.x + c.y * v.z, v.y, -c.y * v.x + c.x * v.z);
+    return float3(c.z * a.x - c.w * a.y, c.w * a.x + c.z * a.y, a.z);
+}
+
+static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& P, texture2d<float> frame) {
+    const float R = b.a.z * (1.0f + 0.07f * b.m.z);  // the heartbeat swells it
+    const float S = 1.8f * R;                         // px per heart unit
+    const float alpha = b.a.w * P.opacity;
+    // The heart's turn (about its vertical axis) and rock (in the picture), applied to the ray (screen: x right, y up,
+    // z towards the viewer; orthographic).
+    const float cy = cos(b.m.x), sy = sin(b.m.x), cr = cos(b.m.y), sr = sin(b.m.y);
+    const float4 rot = float4(cy, sy, cr, sr);
+    float3 ro = toHeart(float3(d.x / S, -d.y / S, 1.5f), rot);
+    const float3 rd = toHeart(float3(0.0f, 0.0f, -1.0f), rot);
+    // To the surface (a little cautious: the thickness isn't an exact distance).
+    float t = 0.0f, closest = 1e9f;
+    bool hit = false;
+    for (int i = 0; i < 64; ++i) {
+        const float sd = sdRuby(ro + rd * t);
+        closest = min(closest, sd);
+        if (sd < 0.0005f) {
+            hit = true;
+            break;
+        }
+        t += sd * 0.8f;
+        if (t > 3.0f) break;
+    }
+    const float cov = hit ? 1.0f : saturate(0.5f - closest * S);
+    if (cov <= 0.0f || alpha <= 0.0f) discard_fragment();
+    if (!hit) {
+        // The antialiased edge: a dark rim.
+        return float4(mix(dst.rgb, dst.rgb * 0.4f + b.h.rgb * 0.1f, cov * alpha), dst.a);
+    }
+    const float3 p0 = ro + rd * t;
+    const float3 n0 = rubyNormal(p0);
+    const float eta = 1.0f / 1.76f;
+    // In: refract; through the stone to where it leaves; out (or a bounce inside, then out).
+    float3 dir = refract(rd, n0, eta);
+    if (dot(dir, dir) < 1e-6f) dir = reflect(rd, n0);
+    float3 q = p0 + dir * 0.01f;
+    float len = 0.0f;
+    float3 outDir = dir;
+    float inner = 0.0f;
+    const float3 Lh = toHeart(normalize(float3(-0.45f, 0.55f, 0.7f)), rot);
+    for (int bounce = 0; bounce < 2; ++bounce) {
+        float s = 0.0f;
+        for (int i = 0; i < 40; ++i) {
+            const float sd = sdRuby(q + dir * s);
+            if (sd > -0.0005f && s > 0.02f) break;
+            s += max(-sd * 0.8f, 0.006f);
+            if (s > 2.0f) break;
+        }
+        q += dir * s;
+        len += s;
+        const float3 n1 = rubyNormal(q);
+        const float3 o = refract(dir, -n1, 1.76f);
+        inner += pow(saturate(dot(reflect(dir, -n1), Lh)), 30.0f);  // facets lit from inside
+        if (dot(o, o) > 1e-6f) {
+            outDir = o;
+            break;
+        }
+        dir = reflect(dir, -n1);  // total internal reflection: once more round
+        q += dir * 0.01f;
+        outDir = dir;
+    }
+    // What it sees: the visuals behind, displaced by the ray's sideways travel and its way out (screen px), each color
+    // a touch further than the last (dispersion).
+    const float3 travel = toScreen(q - p0, rot) * S;
+    const float3 os = toScreen(outDir, rot);
+    const float2 shift = float2(travel.x, -travel.y) + float2(os.x, -os.y) * (P.depthPx * 0.6f + 0.5f * R) * P.bend;
+    constexpr sampler lin(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float3 seen;
+    seen.r = frame.sample(lin, uv + shift * 1.00f / P.size, level(0.5f)).r;
+    seen.g = frame.sample(lin, uv + shift * 1.03f / P.size, level(0.5f)).g;
+    seen.b = frame.sample(lin, uv + shift * 1.06f / P.size, level(0.5f)).b;
+    seen = pow(seen, 2.2f);
+    // Ruby: absorbs green and blue along the path (h: the stone's color, linear), so thick parts are deep red.
+    const float3 sigma = -log(max(b.h.rgb, float3(0.002f))) * 1.3f;
+    // (lit through from behind as well: a ruby glows even over dark visuals)
+    const float3 through = (seen * 1.5f + b.h.rgb * 0.22f) * exp(-sigma * len) + b.h.rgb * (0.10f + 0.6f * inner) +
+                           float3(1.0f, 0.75f, 0.78f) * 0.25f * inner * inner;
+    // The surface: Fresnel (n 1.76: 7.6 % head on), the room and the soft light, and hard sparkles on the facets.
+    const float3 nS = toScreen(n0, rot);
+    const float3 Nsc = float3(nS.x, -nS.y, nS.z);  // y down, for the shared reflection
+    const float3 Rv = float3(2.0f * Nsc.z * Nsc.xy, 2.0f * Nsc.z * Nsc.z - 1.0f);
+    float win;
+    const float3 env = lightAlong(Rv, uv, P, frame, win);
+    const float cosI = saturate(nS.z);
+    const float F = 0.076f + 0.924f * pow(1.0f - cosI, 5.0f);
+    const float3 L1 = normalize(float3(-0.45f, -0.55f, 0.7f)), L2 = normalize(float3(0.55f, -0.25f, 0.8f));
+    const float3 L3 = normalize(float3(0.1f, 0.6f, 0.8f));
+    const float spark = pow(saturate(dot(Rv, L1)), 70.0f) * 7.0f + pow(saturate(dot(Rv, L2)), 40.0f) * 2.0f +
+                        pow(saturate(dot(Rv, L3)), 50.0f) * 1.2f;
+    float3 col = through * (1.0f - F) + F * (env + P.light.rgb * win) * 1.2f + P.light.rgb * spark;
+    // The drop's flare: the stone lights up from inside.
+    col += b.h.rgb * (1.3f * b.m.w) * (0.5f + inner) + float3(1.0f, 0.7f, 0.7f) * 0.6f * b.m.w * inner;
+    col = pow(max(col, 0.0f), 1.0f / 2.2f);
+    const float k = cov * alpha;
+    float a = dst.a;
+    if (P.opaque != 0) a = max(a, k);
+    return float4(mix(dst.rgb, saturate(col), k), a);
+}
+
 fragment float4 bubble_fs(BubOut in [[stage_in]], float4 dst [[color(0)]], constant BubI* B [[buffer(0)]],
                           constant BubP& P [[buffer(1)]], texture2d<float> frame [[texture(0)]]) {
     const BubI b = B[in.iid];
     const float2 d = in.local;
+    if (P.kind == 1) return rubyHeart(b, d, in.position.xy / P.size, dst, P, frame);
     const float rho = length(d);
     const float th = atan2(d.y, d.x);
     // Shared walls: cut at the plane where the spheres meet; the owner draws the wall (the other gives it a pixel).
@@ -186,15 +338,44 @@ fragment float4 bubble_fs(BubOut in [[stage_in]], float4 dst [[color(0)]], const
         // Near a wall the outline is the plain sphere, so both bubbles' edges meet the wall's ends at the same point.
         modeK = min(modeK, saturate(abs(s[i]) / (0.4f * b.a.z)));
     }
+    const bool heart = b.h.z > 0.0f;
+    if (heart) modeK *= 0.4f;  // a heart wobbles less, so its outline stays a heart
     const float R = b.a.z * (1.0f + modeK * (b.m.x * cos(2.0f * th) + b.m.y * sin(2.0f * th) +
                                              b.m.z * cos(3.0f * th) + b.m.w * sin(3.0f * th)));
-    float cov = saturate(R - rho + 0.5f) * keep[0] * keep[1] * keep[2];
+    // Bray: the outline's distance from the center along this pixel's ray (the sphere: R); edge: pixels to the outline.
+    float Bray = R, edge = R - rho;
+    if (heart) {
+        // Half of a heart: the sphere drawn out to the heart's point (the convex hull of the circle and the point: the
+        // circle and its two tangents from the point), then cut at the wall like any cluster. Shaded as a sphere
+        // stretched along each ray (normals radial, q = rho / Bray), so the film has no crease from the lobe to the point.
+        const float2 T = b.h.xy;
+        const float L = length(T);
+        if (L > b.a.z * 1.02f && rho > 1e-4f) {
+            const float phi = acos(clamp(b.a.z / L, 0.0f, 1.0f));  // the tangent points, either side of the point
+            const float2 u = T / L;
+            const float psi = atan2(u.x * d.y - u.y * d.x, dot(u, d));  // this ray's angle from the point's
+            const float ap = sqrt(psi * psi + 0.0006f);              // |psi|, rounded so the point's ray has no kink
+            if (ap < phi) {
+                const float c = cos(phi - ap);
+                Bray = R / max(c, 1e-3f);
+                edge = (Bray - rho) * c;  // across the tangent line
+            }
+        }
+    }
+    const float depth = edge;
+    float cov = saturate(depth + 0.5f) * keep[0] * keep[1] * keep[2];
     float wall = 0.0f, wallT = 0.0f;
     for (int i = 0; i < 3; ++i) {
         const float4 w = b.w[i];
         if (!(w.w > 0.0f)) continue;
         const float t = dot(d, float2(-w.y, w.x));
         float line = saturate(1.25f - abs(s[i])) * saturate(w.w - abs(t) + 0.5f);
+        if (heart) {
+            // A heart's wall runs from its top down to the point.
+            const float tp = dot(b.h.xy, float2(-w.y, w.x));
+            const float lo = min(-w.w, tp), hi = max(w.w, tp);
+            line = saturate(1.25f - abs(s[i])) * saturate(min(t - lo, hi - t) + 0.5f) * saturate(edge + 1.0f);
+        }
         // A wall ends where it meets this bubble's other walls (three walls meet at one point).
         for (int j = 0; j < 3; ++j)
             if (j != i) line *= keep[j];
@@ -207,7 +388,7 @@ fragment float4 bubble_fs(BubOut in [[stage_in]], float4 dst [[color(0)]], const
     if ((cov <= 0.0f && wall <= 0.0f) || alpha <= 0.0f) discard_fragment();
     constexpr sampler lin(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const float2 uv = in.position.xy / P.size;
-    const float q = min(rho / max(R, 1e-3f), 0.9995f);
+    const float q = min(rho / max(Bray, 1e-3f), 0.9995f);
     const float2 dir = rho > 1e-4f ? d / rho : float2(0.0f);
     const float2 nxy = dir * q;
     const float nz = sqrt(max(1.0f - q * q, 0.0f));
@@ -326,9 +507,11 @@ struct BubP {
     float size[2];
     float iris, swirl, drain, bend, spec, rim, depthPx, opacity, popSec;
     int32_t opaque;
+    int32_t kind;
+    int32_t pad[3];  // light is a float4: 16-byte aligned in MSL
     float light[4];
 };
-static_assert(sizeof(BubP) == 64, "BubP must match the MSL struct");
+static_assert(sizeof(BubP) == 80, "BubP must match the MSL struct");
 
 // The CPU copy of the shader's tables.
 constexpr double kLambda[10] = {406.0, 438.0, 470.0, 502.0, 534.0, 566.0, 598.0, 630.0, 662.0, 694.0};
@@ -399,6 +582,22 @@ BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const Bubble
     g.a[2] = float(std::max(0.5, r * H));
     const double grow = std::clamp(b.grow, 0.0, 1.0);
     g.a[3] = float(std::min(1.0, grow / 0.35));
+    if (sim.settings().kind == engine::bubbles::Kind::Ruby) {
+        // Ruby (sRGB .82, .04, .12 deep red; Tint pulls it towards the ColorMap's color).
+        const float base[3] = {0.82f, 0.04f, 0.12f};
+        const float tint = std::isfinite(look.tint) ? std::clamp(look.tint, 0.0f, 1.0f) : 0.0f;
+        for (int k = 0; k < 3; ++k) {
+            const float tc = std::isfinite(look.tintColor[k]) ? std::clamp(look.tintColor[k], 0.0f, 1.0f) : 1.0f;
+            g.h[k] = std::pow(base[k] + (tc - base[k]) * tint, 2.2f);
+        }
+        auto fin = [](double v, double lo, double hi) { return float(std::isfinite(v) ? std::clamp(v, lo, hi) : 0.0); };
+        g.m[0] = fin(std::fmod(b.spin, 2 * M_PI), -7.0, 7.0);
+        g.m[1] = fin(b.roll, -3.2, 3.2);
+        g.m[2] = fin(sim.pulse(), 0.0, 2.0);
+        g.m[3] = fin(sim.flare(), 0.0, 1.0);
+        g.f[2] = float(std::fmod(std::fabs(b.film), 1000.0));
+        return g;
+    }
     for (int k = 0; k < 4; ++k) g.m[k] = float(std::clamp(b.mode[std::size_t(k)], -0.2, 0.2));
     const float film = std::isfinite(look.film) ? std::clamp(look.film, 0.0f, 3000.0f) : 520.0f;
     g.f[0] = float(film * (0.55 + 0.45 * std::exp(-std::max(0.0, b.age) / 25.0)));  // the film thins as it ages
@@ -416,7 +615,7 @@ BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const Bubble
         const engine::bubbles::Bubble* o = nullptr;
         for (const auto& c : all)
             if (c.id == id) o = &c;
-        if (!o || o->pop >= 0) continue;
+        if (!o || (o->pop >= 0 && !(b.mate == o->id && b.pop >= 0))) continue;  // a heart's halves pop together
         const double ro = Sim::drawnRadius(*o);
         const double dx = o->x - b.x, dy = o->y - b.y, dist = std::hypot(dx, dy);
         if (!(dist > 1e-9) || dist >= r + ro || dist <= std::fabs(r - ro)) continue;
@@ -427,6 +626,11 @@ BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const Bubble
         w[1] = float(dy / dist);
         w[2] = float(a * H);
         w[3] = float(std::max(0.5, rho * H)) * (b.id < o->id ? 1.0f : -1.0f);
+    }
+    if (double tx, ty; sim.heartTip(b, tx, ty)) {
+        g.h[0] = float(tx * H);
+        g.h[1] = float(ty * H);
+        g.h[2] = 1.0f;
     }
     return g;
 }
@@ -462,9 +666,14 @@ BubblePipeline::~BubblePipeline() {
 }
 
 void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const engine::bubbles::Sim& sim,
-                                     const BubbleLook& look, bool trackAlpha) {
+                                     const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only,
+                                     bool spray) {
     if (!output || !(look.opacity > 0)) return;
-    if (sim.bubbles().empty() && sim.droplets().empty()) return;
+    if (only && only->size() != sim.bubbles().size()) only = nullptr;  // stale: draw them all
+    auto drawn = [&](std::size_t i) { return !only || (*only)[i] != 0; };
+    bool any = spray && !sim.droplets().empty();
+    for (std::size_t i = 0; i < sim.bubbles().size() && !any; ++i) any = drawn(i);
+    if (!any) return;
     const float W = float(width_), H = float(height_);
     // 1. The frame, copied with mips (the shift through the shell, the reflections).
     {
@@ -491,6 +700,7 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
     p.opacity = fin(look.opacity, 0.0f, 1.0f, 0.0f);
     p.popSec = float(engine::bubbles::kPopSeconds);
     p.opaque = trackAlpha && look.opaque ? 1 : 0;
+    p.kind = int(sim.settings().kind);
     // The light: white, tinted a little towards the ColorMap's color (linear, kept about as bright).
     {
         const float tint = fin(look.tint, 0.0f, 1.0f, 0.2f);
@@ -520,12 +730,13 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
             n = 0;
         };
         for (std::size_t i = 0; i < sim.bubbles().size(); ++i) {
+            if (!drawn(i)) continue;
             chunk[n++] = bubbleGpu(sim, i, look, double(H));
             if (n == kChunk) flush();
         }
         flush();
     }
-    if (!sim.droplets().empty()) {
+    if (spray && !sim.droplets().empty()) {
         enc->setRenderPipelineState(dropletPso_);
         constexpr std::size_t kChunk = 4096 / sizeof(DropletGpu);
         DropletGpu chunk[kChunk];

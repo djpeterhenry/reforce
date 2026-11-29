@@ -1,6 +1,7 @@
 #include "engine/Prefs.hpp"
 #include "engine/Dancers.hpp"
 #include "engine/FloorVibes.hpp"
+#include "engine/StageFx.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -365,13 +366,17 @@ void Settings::apply(const PrefsTable& t) {
     modelMaxTexture = std::clamp(int(t.number("reforce.Model.MaxTexture", modelMaxTexture)), 64, 16384);
     modelCache = std::clamp(int(t.number("reforce.Model.Cache", modelCache)), 1, 8);
     organicMaxNodes = std::clamp(int(t.number("reforce.Organic.MaxNodes", organicMaxNodes)), 100, 50000);
-    dancerMaxLive = std::clamp(int(t.number("reforce.Dancer.MaxLive", dancerMaxLive)), 1, 32);
+    dancerMaxLive = std::clamp(int(t.number("reforce.Dancer.MaxLive", dancerMaxLive)), 0, 32);
     dancerFloor = t.flag("reforce.Dancer.Floor", dancerFloor);
     dancerRandomStyles = normalizeRandomStyles(t.string("reforce.Dancer.RandomStyles", dancerRandomStyles)).value_or("all");
     dancerLighting = std::clamp(t.number("reforce.Dancer.Lighting", dancerLighting), 0.0, 1.0);
     dancerReflection = std::clamp(t.number("reforce.Dancer.Reflection", dancerReflection), 0.0, 1.0);
     dancerFloorLights = std::clamp(t.number("reforce.Dancer.FloorLights", dancerFloorLights), 0.0, 1.0);
     dancerFloorHold = std::clamp(int(std::lround(t.number("reforce.Dancer.FloorHold", dancerFloorHold))), 1, 128);
+    {
+        const std::string c = t.string("reforce.Dancer.BallColor", dancerBallColor);
+        if (engine::stagefx::spotColors(c)) dancerBallColor = c;
+    }
     dancerFloorVibes = engine::floorVibeListText(
         engine::parseFloorVibeList(t.string("reforce.Dancer.FloorVibes", dancerFloorVibes)).value_or(engine::kAllFloorVibes));
     dancerFloorMusic = t.flag("reforce.Dancer.FloorMusic", dancerFloorMusic);

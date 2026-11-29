@@ -2,6 +2,8 @@
 //   - nothing is drawn without dancers and floor; a dancer lands where the stage camera puts it
 //   - the visuals light the dancers (a red frame tints them red)
 //   - cost with five dancers and the floor at 1920x1080, and no render-thread allocations
+//   - the mirror ball's spots on the floor and the wall; the low fog lies on the floor, textured, the air above clear;
+//     a CO2 jet shows (engine/StageFx)
 #include <doctest/doctest.h>
 
 #include "PerfBudget.hpp"
@@ -220,6 +222,85 @@ TEST_CASE("dancers: the Syphon alpha: bodies and floor opaque, shadows partly, t
     CHECK(fl[idx(front.x, front.y) + 3] == 255);
     CHECK(fl[idx(0.5f, 0.1f) + 3] == 0);  // the sky above the floor is still keyed
     CHECK((fl[idx(front.x, front.y)] != 10 || fl[idx(front.x, front.y) + 2] != 30));  // the floor is there
+
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: mirror ball spots on the floor and the wall; low fog on the floor, textured; a CO2 jet") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(1, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto lum = [&](const std::vector<std::uint8_t>& px, int x, int y) {
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return int(px[i]) + int(px[i + 1]) + int(px[i + 2]);
+    };
+    // Pixels of a screen band (rows y0..y1) where `b` is brighter than `a` by more than `by`; and the mean change.
+    auto brighter = [&](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int y0, int y1, int by) {
+        int n = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = 0; x < W; ++x) n += lum(b, x, y) - lum(a, x, y) > by;
+        return n;
+    };
+    const V3 floorBack = engine::projectStage(base.cam, {0, 0, -1.9f});  // the floor's back edge, at the wall
+    const V3 floorFront = engine::projectStage(base.cam, {0, 0, 0.6f});
+    const int wallY = std::clamp(int(floorBack.y * H) - 40, 1, H - 1);
+    const int floorY0 = std::clamp(int(floorBack.y * H) + 4, 0, H - 1), floorY1 = std::clamp(int(floorFront.y * H), 1, H);
+    const auto plain = renderWith(base);
+
+    // The mirror ball, lit: spots on the wall above the floor and on the floor.
+    render::DancerStage ball = base;
+    ball.fx.ballCenter = {0.0f, 2.0f, -0.9f};
+    ball.fx.ballRadius = 0.2f;
+    ball.fx.ballLight[0] = ball.fx.ballLight[1] = 1.0f;
+    const auto lit = renderWith(ball);
+    const int wallSpots = brighter(plain, lit, 0, wallY, 60), floorSpots = brighter(plain, lit, floorY0, floorY1, 60);
+    INFO("wall " << wallSpots << " floor " << floorSpots);
+    CHECK(wallSpots > 200);
+    CHECK(floorSpots > 200);
+    // Spots, not a wash: most of the wall stays as it was.
+    CHECK(wallSpots < W * wallY / 3);
+
+    // Low fog: the floor gets lighter (a soft wash lights it), in billows (not flat), and the air above stays clear.
+    render::DancerStage fog = base;
+    fog.fx.fogCover = fog.fx.fogDensity = 1.0f;
+    fog.fx.fogTime = 3.0f;
+    fog.fx.grid.assign(std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH), 0.0f);
+    fog.fx.gridX0 = -float(base.cam.halfWidth) * 1.6f;
+    fog.fx.gridX1 = float(base.cam.halfWidth) * 1.6f;
+    fog.fx.gridZ0 = -2.0f;
+    fog.fx.gridZ1 = 2.0f;
+    const auto foggy = renderWith(fog);
+    const int rowY = (floorY0 + floorY1) / 2;
+    double sum = 0, sum2 = 0;
+    for (int x = W / 8; x < W * 7 / 8; ++x) {
+        const double d = lum(foggy, x, rowY) - lum(plain, x, rowY);
+        sum += d;
+        sum2 += d * d;
+    }
+    const double n = W * 3 / 4, mean = sum / n, sd = std::sqrt(std::max(0.0, sum2 / n - mean * mean));
+    INFO("fog on the floor: mean +" << mean << ", spread " << sd);
+    CHECK(mean > 60);
+    CHECK(sd > 6);
+    CHECK(brighter(plain, foggy, 0, wallY, 6) == 0);
+
+    // A CO2 jet behind the dancer, blowing: a white column up the wall's middle.
+    render::DancerStage co2 = base;
+    co2.fx.jets.push_back({0.0f, -1.8f, 0.0f, 0.6f, -1.0f});
+    const auto jet = renderWith(co2);
+    const V3 mid = engine::projectStage(base.cam, {0.0f, 1.2f, -1.8f});
+    const int jx = std::clamp(int(mid.x * W), 0, W - 1), jy = std::clamp(int(mid.y * H), 0, H - 1);
+    INFO("jet " << lum(jet, jx, jy) << " vs " << lum(plain, jx, jy));
+    CHECK(lum(jet, jx, jy) > lum(plain, jx, jy) + 300);
+    CHECK(lum(jet, W / 20, jy) - lum(plain, W / 20, jy) < 10);  // only there
 
     out->release();
     q->release();

@@ -1,0 +1,15 @@
+Vers=100
+Meta="reforce solid: one faceted ruby glass heart over the visuals (Bubbles, Kind ruby). A thick cushioned heart cut into flat facets: the visuals show through it, bent and turned deep red by the stone (thicker parts deeper), each color bent a touch differently; the facets sparkle and mirror the room. It grows in, then drifts slowly round the frame, turning about its own axis and rocking a little. It beats lub-dub on every beat (a swell on the beat, a smaller one just after); a build turns it faster; a drop lights it up from inside and spins it. Drawn over the visuals, which keep running underneath."
+Mesh="bubbles"
+Kind="ruby"
+Src="air"
+PBar="32"
+// one stone, its size (px at 1080p: the heart is about twice this high)
+Blow="1"
+Max="1"
+Size="190"
+Air=".5"
+// how far behind it the visuals are (frame heights) and how strongly it bends them; the stone's color as it is
+Dpth=".5"
+Bend="1.2"
+Tint="0"

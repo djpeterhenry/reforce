@@ -18,7 +18,7 @@
 namespace reforce::render {
 namespace {
 
-constexpr int kMaxShadows = 136;  // 4 a dancer: 32 on stage plus a few waving goodbye (= StageU.shadows in the MSL)
+constexpr int kMaxShadows = 160;  // 4 a dancer: 32 on stage plus a few waving goodbye, and the guests' hearts (= StageU.shadows in the MSL)
 
 constexpr const char* kDancerShaders = R"MSL(
 #include <metal_stdlib>
@@ -51,7 +51,19 @@ struct StageU {
     float4 floor2;           // -, wall z, reflection strength
     float4 vibe;             // floor vibe now, the one before, fade (0 before .. 1 now), floor lights
     float4 vibe2;            // the vibes' seeds (now, before), -, -
-    float4 shadows[136];     // x, z, radius, strength (kMaxShadows)
+    float4x4 invViewProj;
+    float4 ballP;            // the mirror ball: center xyz, radius (0: no ball)
+    float4 ballX, ballY, ballZ;  // its axes (world; it turns)
+    float4 ballL[2];         // towards each pin spot (unit), its level (0 off, 1 on, more in the flash)
+    float4 ballK;            // spot half-angle (rad), spot rows, haze, -
+    float4 ballC[2];         // each pin spot's color, and how much it takes of the visuals' colors instead
+    float4 ballW;            // wall spots, look rows, beams, glints
+    float4 fogA;             // low fog: cover, density, CO2 linger, time (s)
+    float4 fogG;             // the stir grid's area: x0, x1, z0, z1
+    float4 fogB;             // fog top, CO2 jets showing, grid present, -
+    float4 jets[8];          // x, z, age on, age off (s; < 0: still blowing)
+    float4 jets2[8];         // tilt (x per unit height), -, -, -
+    float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
 };
 
 struct BodyOut {
@@ -408,18 +420,138 @@ static float lensShape(int shape, int side, float2 q) {
     return length(q) - 1.0f;                                                                            // round
 }
 
+// ---- the mirror ball (engine/StageFx; docs/dancers-design.md "Mirror ball, low fog and CO2")
+// Its mirrors lie in `rows` bands of latitude, each band with as many as fit round it (about square), every band
+// turned by its own offset. ballFacetCenter: the center (unit, ball space) of mirror `col` in band `row`.
+static float3 ballFacetCenter(float row, float col, float rows) {
+    const float pi = 3.14159265f;
+    const float clat = -0.5f * pi + (row + 0.5f) * pi / rows;
+    const float cnt = max(3.0f, round(2.0f * rows * cos(clat)));
+    const float off = fract(row * 0.618034f);
+    const float clon = ((col + 0.5f - off) / cnt - 0.5f) * 2.0f * pi;
+    return float3(cos(clat) * sin(clon), sin(clat), cos(clat) * cos(clon));
+}
+// The mirror holding unit direction n (ball space): its center, its (band, index) and where n lies in it (0..1
+// across the band, round it).
+static float3 ballFacet(float3 n, float rows, thread float2& cell, thread float2& f) {
+    const float pi = 3.14159265f;
+    const float rf = (asin(clamp(n.y, -1.0f, 1.0f)) + 0.5f * pi) * rows / pi;
+    const float row = clamp(floor(rf), 0.0f, rows - 1.0f);
+    const float clat = -0.5f * pi + (row + 0.5f) * pi / rows;
+    const float cnt = max(3.0f, round(2.0f * rows * cos(clat)));
+    const float off = fract(row * 0.618034f);
+    const float u = (atan2(n.x, n.z) / (2.0f * pi) + 0.5f) * cnt + off;
+    const float col = floor(u);
+    cell = float2(row, fmod(col, cnt));
+    f = float2(rf - row, u - col);
+    return ballFacetCenter(row, col, rows);
+}
+// Mirror number i: its band and index; false past the last.
+static bool ballFacetAt(int i, float rows, thread float& row, thread float& col) {
+    const float pi = 3.14159265f;
+    int start = 0;
+    for (int r = 0; r < int(rows); ++r) {
+        const float clat = -0.5f * pi + (float(r) + 0.5f) * pi / rows;
+        const int cnt = int(max(3.0f, round(2.0f * rows * cos(clat))));
+        if (i < start + cnt) {
+            row = float(r);
+            col = float(i - start);
+            return true;
+        }
+        start += cnt;
+    }
+    return false;
+}
+static float3 toBall(float3 w, constant StageU& U) { return float3(dot(w, U.ballX.xyz), dot(w, U.ballY.xyz), dot(w, U.ballZ.xyz)); }
+static float3 fromBall(float3 b, constant StageU& U) { return U.ballX.xyz * b.x + U.ballY.xyz * b.y + U.ballZ.xyz * b.z; }
+
+// A pin spot's color (ballC: its own, or towards the visuals' colors on its side of the frame).
+static float3 ballColor(int k, texture2d<float> light, constant StageU& U) {
+    const float4 c = U.ballC[k];
+    if (c.w <= 0.0f) return c.rgb;
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float3 v = light.sample(smp, float2(k == 0 ? 0.25f : 0.75f, 0.4f), level(5.5f)).rgb;
+    v = v / max(max(v.r, max(v.g, v.b)), 0.05f);
+    return mix(c.rgb, v, c.w);
+}
+
+// The light of the ball's spots on a world point P: the beam through P leaves the mirror whose normal lies halfway
+// between the way to P and the way to the pin spot; P is lit while that mirror's beam (a cone of half-angle ballK.x)
+// holds it. `toward`: from P to the ball.
+static float3 ballSpots(float3 P, constant StageU& U, float3 c0, float3 c1, thread float3& toward) {
+    toward = float3(0.0f, 1.0f, 0.0f);
+    if (U.ballP.w <= 0.0f) return float3(0.0f);
+    const float3 d = P - U.ballP.xyz;
+    const float dist = max(length(d), 1e-3f);
+    const float3 r = d / dist;
+    toward = -r;
+    float3 out = float3(0.0f);
+    for (int k = 0; k < 2; ++k) {
+        const float lv = U.ballL[k].w;
+        if (lv <= 0.0f) continue;
+        const float3 h = r + U.ballL[k].xyz;
+        if (dot(h, h) < 1e-4f) continue;
+        float2 cell, f;
+        const float3 nb = toBall(normalize(h), U);
+        const float3 c = ballFacet(nb, U.ballK.y, cell, f);
+        const float ang = 2.0f * length(nb - c);  // the beam's angle off this mirror's (a mirror doubles a turn)
+        float s = 1.0f - smoothstep(0.45f * U.ballK.x, U.ballK.x, ang);
+        s *= 0.6f + 0.55f * hash21(cell + float(k) * 37.0f);  // each mirror a little different
+        out += s * lv * (k == 0 ? c0 : c1);
+    }
+    return out * (3.5f / (2.0f + dist));  // further away: bigger spots, dimmer
+}
+
+// ---- low fog and CO2 (engine/StageFx)
+// How much fog the dancers pushed away at a floor point (the grid, bilinear).
+static float fogGrid(float2 xz, constant StageU& U, const device float* g) {
+    if (U.fogB.z < 0.5f) return 0.0f;
+    const float2 q = (xz - float2(U.fogG.x, U.fogG.z)) / float2(U.fogG.y - U.fogG.x, U.fogG.w - U.fogG.z) *
+                     float2(64.0f, 32.0f) - 0.5f;
+    const float2 b = floor(q), f = q - b;
+    const int x0 = clamp(int(b.x), 0, 63), x1 = clamp(int(b.x) + 1, 0, 63);
+    const int z0 = clamp(int(b.y), 0, 31), z1 = clamp(int(b.y) + 1, 0, 31);
+    return mix(mix(g[z0 * 64 + x0], g[z0 * 64 + x1], f.x), mix(g[z1 * 64 + x0], g[z1 * 64 + x1], f.x), f.y);
+}
+// How thick the low fog is at P (0 .. about 1.6): a layer a little under knee height with a rolling top, drifting
+// slowly, rolled in from the edges (cover), what the CO2 left lying low, less where the dancers stir it.
+static float fogDensity(float3 P, constant StageU& U, texture3d<float> noise, const device float* g) {
+    const float top = U.fogB.x;
+    if (P.y > top * 1.6f || P.y < 0.0f || (U.fogA.y <= 0.0f && U.fogA.z <= 0.0f)) return 0.0f;
+    constexpr sampler s3(filter::linear, address::repeat);
+    const float t = U.fogA.w;
+    // Drifting slowly across (the fine detail a different way: it churns as it goes).
+    const float3 q = float3(P.x * 0.8f - 0.06f * t, P.y * 2.2f - 0.035f * t, P.z * 0.8f + 0.025f * t);
+    const float3 q2 = float3(P.x * 0.8f + 0.05f * t, P.y * 2.2f, P.z * 0.8f - 0.04f * t);
+    const float n = 0.65f * noise.sample(s3, q * 0.45f).r + 0.35f * noise.sample(s3, q2 * 1.3f + 0.37f).r;
+    const float h = top * (0.5f + 0.95f * noise.sample(s3, float3(P.x * 0.22f + 0.012f * t, 0.37f, P.z * 0.22f - 0.01f * t)).r);
+    // (Edges always low to high: smoothstep is undefined for edge0 >= edge1, and fast and safe math disagree on it.)
+    float d = (1.0f - smoothstep(h * 0.15f, h, P.y)) * (0.12f + 1.5f * smoothstep(0.3f, 0.75f, n));
+    const float hw = U.misc.w * max(0.5f, (U.eye.z - P.z) / max(U.eye.z, 0.1f)) * 1.35f;
+    const float reach = saturate(abs(P.x) / hw);  // 0 the middle .. 1 the edges
+    const float edge = 1.0f - U.fogA.x * 1.3f + (n - 0.5f) * 0.35f;
+    d *= smoothstep(edge - 0.08f, edge + 0.2f, reach) * U.fogA.y;
+    d += U.fogA.z * (1.0f - smoothstep(0.0f, top * 0.7f, P.y)) * smoothstep(0.4f, 0.8f, n) * 0.8f;
+    return d * (1.0f - 0.92f * fogGrid(P.xz, U, g));
+}
+
 // The stage pass has a second target: how much of the frame's Syphon alpha each pixel must keep opaque
 // (reforce.Syphon.Alpha): 1 on the bodies, the floor's coverage on the floor (shadows included): the dancers and the
 // disco floor are never keyed.
 // Blended with max, resolved with the color, added to the frame's alpha by the composite.
+// A third target holds each pixel's distance from the eye (bodies and props; the floor and what is see-through
+// leave it far), for the low fog in front of them (fog_fs).
 struct StageOut {
     float4 color [[color(0)]];
     float opaque [[color(1)]];
+    float dist [[color(2)]];
 };
+constant float kFarDist = 60.0f;
 
 static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, constant StageU& U,
-                          texture2d<float> light) {
+                          texture2d<float> light, bool spots) {
     const Inst I = inst[in.iid];
+    const float camDist = length(in.world - U.eye.xyz);
     if (dot(in.local, I.clip.xyz) > I.clip.w) discard_fragment();
     const int material = int(I.c0.w + 0.5f);
     if (material == 4 && dot(in.local, I.lips.xyz) > I.lips.w) discard_fragment();
@@ -476,7 +608,27 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         const float core = pow(saturate(dot(n, V)), 2.0f);
         const float3 hue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 1e-3f);  // full-strength color
         float3 col = hue * (0.95f + 0.35f * pulse) * (0.75f + 0.35f * core) + float3(0.12f) * core * core;
-        return StageOut{float4(col, 1.0f), 1.0f};
+        return StageOut{float4(col, 1.0f), 1.0f, camDist};
+    }
+    if (fabric == 6) {
+        // The mirror ball: flat mirrors in rows (ballW.y), each reflecting the visuals round it at its own angle and
+        // brightness, dark grout between them; a mirror turning a pin spot towards the camera blazes (and the glint
+        // pass puts a star on it).
+        float2 cell, f;
+        const float3 cb = ballFacet(normalize(in.local), U.ballW.y, cell, f);
+        const float3 nf = normalize(I.n0.xyz * cb.x + I.n1.xyz * cb.y + I.n2.xyz * cb.z);
+        const float3 Vb = normalize(U.eye.xyz - in.world);
+        const float3 Rr = reflect(-Vb, nf);
+        const float2 uvb = in.position.xy / U.viewport.xy;
+        const float3 env = light.sample(smp, clamp(uvb + float2(Rr.x, -Rr.y) * 0.35f, 0.0f, 1.0f), level(2.0f)).rgb;
+        const float3 studioEnv = mix(float3(0.08f, 0.08f, 0.1f), float3(0.95f, 0.95f, 1.0f), smoothstep(-0.2f, 0.7f, Rr.y));
+        const float hv = hash21(cell + 0.5f);
+        float3 col = (mix(studioEnv, 0.12f + 1.9f * env, U.viewport.w) + 0.2f * studioEnv) * (0.45f + 0.8f * hv) * albedo;
+        for (int k = 0; k < 2; ++k)
+            col += ballColor(k, light, U) * U.ballL[k].w * pow(saturate(dot(Rr, U.ballL[k].xyz)), 140.0f) * 3.0f;
+        const float2 e = min(f, 1.0f - f);
+        col *= mix(0.12f, 1.0f, smoothstep(0.03f, 0.11f, min(e.x, e.y)));
+        return StageOut{float4(col, 1.0f), 1.0f, camDist};
     }
     // Light from the visuals: around this point of the screen, towards where the normal faces.
     const float3 lv = light.sample(smp, clamp(uv + ns * 0.16f, 0.0f, 1.0f), level(4.5f)).rgb;
@@ -512,6 +664,24 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
             sparkle = step(0.86f, tw) * dot0 * (0.6f + 0.8f * pulse);
         }
         col = base + pow(saturate(dot(n, h)), 70.0f) * 1.1f + sparkle * float3(1.6f) + fres * albedo * 0.6f;
+    } else if (fabric == 5) {
+        // Latex (the party's balloons): smooth light, no toon step (a hard band across a big round balloon read as
+        // two spheres, Peter 2026-11-28); the color glows through the thin rubber at the edges (lit from behind by
+        // the visuals); a small sharp window highlight with a soft halo, and a dimmer second one from the visuals.
+        // (The visuals' light much blurrier than for a dancer: a sharp edge in the visuals behind would split a big
+        // round balloon down the middle.)
+        const float3 lvb = light.sample(smp, clamp(uv + ns * 0.22f, 0.0f, 1.0f), level(6.5f)).rgb;
+        const float3 tint = mix(float3(1.0f), 0.4f + 1.6f * lvb, lighting);
+        const float3 studioSoft = hemi * 0.55f + float3(1.0f, 0.96f, 0.9f) * wrapL * 0.75f;
+        const float3 visualSoft = (0.14f + 1.7f * lvb + 0.6f * amb) * (0.65f + 0.35f * wrapL);
+        const float3 litSoft = max(mix(studioSoft, visualSoft, lighting), studioSoft * 0.6f);
+        const float edge = pow(1.0f - saturate(dot(n, V)), 2.0f);
+        const float3 glow = albedo * (0.35f + 0.9f * lighting * (lvb.r + lvb.g + lvb.b) / 3.0f) * edge;
+        const float nh = saturate(dot(n, h));
+        const float3 Rr = reflect(-V, n);
+        const float3 L2 = normalize(float3(0.55f, 0.35f, 0.75f));
+        col = albedo * litSoft * 0.9f + glow + (pow(nh, 160.0f) * 1.6f + pow(nh, 18.0f) * 0.12f) * tint +
+              pow(saturate(dot(Rr, L2)), 60.0f) * 0.35f * tint;
     } else if (fabric == 3) {
         // Velvet: darker where it faces you, a soft sheen in its own color at the edges.
         const float sheen = pow(1.0f - saturate(dot(n, V)), 1.6f);
@@ -537,13 +707,20 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         const float glint = smoothstep(0.75f, 1.0f, saturate(dot(normalize(float2(in.local.x, in.local.y) + 1e-5f), float2(-0.6f, 0.8f))));
         col += glint * 0.25f * (1.0f - lensRim);
         col = mix(col, I.c1.rgb * lit, lensRim);
-        return StageOut{float4(col, 1.0f), 1.0f};
+        return StageOut{float4(col, 1.0f), 1.0f, camDist};
+    }
+    // The mirror ball's spots sweeping over it (not in the floor's reflection: they belong to the real surface).
+    if (spots && U.ballP.w > 0.0f) {
+        float3 tb;
+        const float3 sp = ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb);
+        const float facing = saturate(dot(n, tb) * 1.5f);
+        col += sp * facing * (albedo * 0.85f + 0.12f + (fabric == 1 || fabric == 2 ? 0.6f : 0.0f));
     }
     // Rim: the frame around the silhouette (plus a little studio rim).
     const float3 rimC = light.sample(smp, clamp(uv + ns * 0.08f, 0.0f, 1.0f), level(2.0f)).rgb * 1.8f * lighting +
                         float3(0.3f) * (1.0f - lighting);
     col += fres * rimC * (fabric == 3 ? 0.25f : 0.7f);
-    return StageOut{float4(col, 1.0f), 1.0f};
+    return StageOut{float4(col, 1.0f), 1.0f, camDist};
 }
 
 // Hair (and a skirt: the two-sided materials) never shows under the floor (y 0): in floor work hanging hair lies on it
@@ -556,7 +733,7 @@ static bool hairUnderFloor(const device Inst* inst, BodyOut in) {
 fragment StageOut body_fs(BodyOut in [[stage_in]], bool front [[front_facing]], const device Inst* inst [[buffer(0)]],
                         constant StageU& U [[buffer(1)]], texture2d<float> light [[texture(0)]]) {
     if (hairUnderFloor(inst, in)) discard_fragment();
-    return shadeBody(in, front, inst, U, light);
+    return shadeBody(in, front, inst, U, light, true);
 }
 
 // Reflections in the floor (reforce.Dancer.Reflection): the bodies mirrored under the floor plane, drawn opaque with
@@ -575,17 +752,17 @@ fragment float4 body_reflect_fs(BodyOut in [[stage_in]], bool front [[front_faci
                                 const device Inst* inst [[buffer(0)]], constant StageU& U [[buffer(1)]],
                                 texture2d<float> light [[texture(0)]]) {
     if (in.world.y > 0.0f) discard_fragment();  // a foot dipping under the floor would mirror above it
-    const StageOut o = shadeBody(in, !front, inst, U, light);  // mirrored: the winding flips
+    const StageOut o = shadeBody(in, !front, inst, U, light, false);  // mirrored: the winding flips
     const float k = U.floor2.z * exp(-2.4f * -in.world.y);
     return float4(o.color.rgb * 0.85f * k, k);  // premultiplied
 }
 
-fragment StageOut outline_fs(BodyOut in [[stage_in]], const device Inst* inst [[buffer(0)]]) {
+fragment StageOut outline_fs(BodyOut in [[stage_in]], const device Inst* inst [[buffer(0)]], constant StageU& U [[buffer(1)]]) {
     if (hairUnderFloor(inst, in)) discard_fragment();
     const Inst I = inst[in.iid];
     if (dot(in.local, I.clip.xyz) > I.clip.w) discard_fragment();
     if (int(I.c0.w + 0.5f) == 4 && dot(in.local, I.lips.xyz) > I.lips.w) discard_fragment();
-    return StageOut{float4(I.c0.rgb * 0.18f + 0.01f, 1.0f), 1.0f};
+    return StageOut{float4(I.c0.rgb * 0.18f + 0.01f, 1.0f), 1.0f, length(in.world - U.eye.xyz)};
 }
 
 // ---- floor
@@ -668,23 +845,10 @@ static float vibeLight(int v, float2 cell, float beat, float seed, constant Stag
     }
 }
 
-fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
-                         texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
-                         texture2d<float> dancers [[texture(2)]]) {
+// A tile's light at floor point xz: its color (rgb) and how lit it is (a).
+static float4 floorTile(float2 xz, constant StageU& U, texture2d<float> light) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
-    // The dancers' reflection (body_reflect_fs, premultiplied), blended into the floor's surface once.
-    float4 dref = float4(0.0f);
-    if (U.floor2.z > 0.0f) {
-        constexpr sampler rs(filter::linear, address::clamp_to_edge);
-        dref = dancers.sample(rs, in.position.xy / U.viewport.xy);
-    }
-    const float2 xz = in.xz;
-    const float tile = 0.5f;
-    const float2 cell = floor(xz / tile);
-    const float2 f = fract(xz / tile);
-    const float grout = min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y));
-    const float gw = max(fwidth(xz.x / tile), fwidth(xz.y / tile));
-    const float g = smoothstep(0.025f, 0.025f + gw * 1.5f + 0.02f, grout);
+    const float2 cell = floor(xz / 0.5f);
     const float beat = U.floorP.z;
     const float bi = floor(beat);
     // The vibe (engine/FloorVibes), faded in over the one before for a beat or two after a change.
@@ -709,6 +873,28 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         const float3 wh = hue(fract(xz.x * 0.05f - xz.y * 0.03f + beat / 64.0f + U.vibe2.x));
         tc = mix(tc, mix(wh, wc, lighting), wash);
     }
+    return float4(tc, lit);
+}
+
+fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                         texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
+                         texture2d<float> dancers [[texture(2)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    // The dancers' reflection (body_reflect_fs, premultiplied), blended into the floor's surface once.
+    float4 dref = float4(0.0f);
+    if (U.floor2.z > 0.0f) {
+        constexpr sampler rs(filter::linear, address::clamp_to_edge);
+        dref = dancers.sample(rs, in.position.xy / U.viewport.xy);
+    }
+    const float2 xz = in.xz;
+    const float tile = 0.5f;
+    const float2 f = fract(xz / tile);
+    const float grout = min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y));
+    const float gw = max(fwidth(xz.x / tile), fwidth(xz.y / tile));
+    const float g = smoothstep(0.025f, 0.025f + gw * 1.5f + 0.02f, grout);
+    const float4 tl = floorTile(xz, U, light);
+    const float3 tc = tl.rgb;
+    const float lit = tl.a;
     // A glossy opaque floor in front of a wall of visuals: the view ray reflects off the floor (from the eye's
     // mirror image below it) and meets the wall at z = wallZ; what the camera sees at that point of the wall is
     // what the floor shows there.
@@ -735,11 +921,21 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     }
     col += tc * lit * 0.85f + refl * reflW * mix(0.35f, 1.0f, g) * (1.0f - 0.45f * lit);
     col = col * (1.0f - dref.a) + dref.rgb;
+    // The mirror ball's spots sweeping over the floor.
+    if (U.ballP.w > 0.0f) {
+        float3 tb;
+        col += ballSpots(P, U, ballColor(0, light, U), ballColor(1, light, U), tb) * 0.6f * saturate(tb.y * 2.0f);
+    }
     col *= mix(0.45f, 1.0f, g);
+    // The floor runs into the wall of visuals and stops there, on a tile line (Peter 2026-11-28: as though the visuals
+    // were a wall standing on it; it used to fade out over the last tile): a hard edge, antialiased, and a little
+    // darker in the last bit of floor, where the wall shades it.
+    const float back = xz.y - wallZ;
+    col *= mix(0.7f, 1.0f, smoothstep(0.0f, 0.4f, back));
     // Opaque to the frame's sides; meets the wall behind the dancers.
     const float hw = U.misc.w;
     const float ex = 1.0f - smoothstep(hw * 1.3f, hw * 1.55f, abs(xz.x));
-    const float ez = smoothstep(wallZ, wallZ + 0.45f, xz.y) * (1.0f - smoothstep(1.2f, 2.5f, xz.y));
+    const float ez = saturate(back / max(fwidth(xz.y), 1e-5f) + 0.5f) * (1.0f - smoothstep(1.2f, 2.5f, xz.y));
     const float a = U.floorP.x * ex * ez;
     float s = 0.0f;
     const int count = int(U.misc.y + 0.5f);
@@ -750,7 +946,7 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     }
     s *= U.floorP.y;
     const float alpha = max(a, s * 0.55f);
-    return StageOut{float4(col * a * (1.0f - 0.8f * s), alpha), alpha};
+    return StageOut{float4(col * a * (1.0f - 0.8f * s), alpha), alpha, kFarDist};
 }
 
 // ---- light texture and composite
@@ -782,6 +978,332 @@ fragment float4 composite_alpha_fs(QuadOut in [[stage_in]], texture2d<float> opa
                                    constant float& opacity [[buffer(0)]]) {
     return float4(0.0f, 0.0f, 0.0f, opaque.read(uint2(in.position.xy)).r * opacity);
 }
+
+// ---- the mirror ball's light in the room (drawn in the stage pass after the bodies: depth tested, nothing written
+// but light; alpha 0 adds it to what is under it)
+// Its spots on the wall of visuals: a plane at the wall, behind everything.
+struct WallOut { float4 position [[position]]; float3 world; };
+
+vertex WallOut wall_vs(uint vid [[vertex_id]], constant StageU& U [[buffer(2)]]) {
+    const float2 c[6] = {float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 0), float2(1, 1), float2(0, 1)};
+    const float3 w = float3(mix(-14.0f, 14.0f, c[vid].x), mix(0.0f, 16.0f, c[vid].y), U.floor2.y);
+    WallOut o;
+    o.position = U.viewProj * float4(w, 1.0f);
+    o.world = w;
+    return o;
+}
+
+fragment StageOut wall_fs(WallOut in [[stage_in]], constant StageU& U [[buffer(1)]], texture2d<float> light [[texture(0)]]) {
+    float3 tb;
+    const float3 sp = ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb);
+    return StageOut{float4(sp * saturate(tb.z * 1.5f) * U.ballW.x, 0.0f), 0.0f, 0.0f};
+}
+
+// Its beams in the haze: one thin quad per mirror and pin spot (instance: pin spot k's mirrors k * facets ..,
+// then the two pin spots' own beams), from the ball to where the beam lands (the floor, the wall, or out of the
+// frame), as wide as the beam's cone there; a mirror facing away from its pin spot draws nothing.
+struct BeamOut {
+    float4 position [[position]];
+    float3 world;
+    float u;        // across: -1 .. 1
+    float along;    // distance from the ball
+    float bright;
+    float3 color;
+};
+
+vertex BeamOut beam_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                       constant int& facets [[buffer(3)]], texture2d<float> light [[texture(0)]]) {
+    BeamOut o;
+    o.position = float4(0.0f, 0.0f, 2.0f, 1.0f);  // culled
+    o.world = float3(0.0f);
+    o.u = 0.0f;
+    o.along = 0.0f;
+    o.bright = 0.0f;
+    o.color = float3(0.0f);
+    const float3 B = U.ballP.xyz;
+    const float R = U.ballP.w;
+    float3 A, Ep;
+    float wA, wE, bright;
+    int k;
+    bool pin = false;
+    if (int(iid) >= 2 * facets) {
+        // A pin spot's own beam, from off the frame onto the ball.
+        k = min(int(iid) - 2 * facets, 1);
+        pin = true;
+        const float3 l = U.ballL[k].xyz;
+        A = B + l * 9.0f;
+        Ep = B + l * (R * 0.9f);
+        wA = 0.45f;
+        wE = R * 1.7f;
+        bright = U.ballL[k].w * 0.3f;
+    } else {
+        k = int(iid) / facets;
+        float row, col;
+        if (!ballFacetAt(int(iid) - k * facets, U.ballK.y, row, col)) return o;
+        const float3 n = fromBall(ballFacetCenter(row, col, U.ballK.y), U);
+        const float3 l = U.ballL[k].xyz;
+        const float nl = dot(n, l);
+        if (nl <= 0.05f || U.ballL[k].w <= 0.0f) return o;
+        // Beams from half the mirrors (picked at random; every mirror still throws its spot): half the cost, and
+        // less of a hedgehog.
+        const float pick = hash21(float2(row, col) + float(k) * 37.0f);
+        if (pick < 0.5f) return o;
+        const float3 r = 2.0f * nl * n - l;
+        A = B + r * (R * 1.02f);
+        float t = 12.0f;
+        if (r.y < -1e-4f) t = min(t, -B.y / r.y);
+        if (r.z < -1e-4f) t = min(t, (U.floor2.y - B.z) / r.z);
+        if (r.z > 1e-4f) t = min(t, (U.eye.z - 2.5f - B.z) / r.z);  // never close past the camera
+        Ep = B + r * t;
+        wA = 0.015f;
+        wE = 0.015f + 2.0f * U.ballK.x * t;
+        bright = U.ballL[k].w * (0.6f + 0.55f * pick) * 1.5f;
+    }
+    const float4 cA = U.viewProj * float4(A, 1.0f), cE = U.viewProj * float4(Ep, 1.0f);
+    if (cA.w < 0.05f || cE.w < 0.05f) return o;
+    const float2 hv = U.viewport.xy * 0.5f;
+    float2 d2 = cE.xy / cE.w * hv - cA.xy / cA.w * hv;
+    const float l2 = length(d2);
+    if (l2 < 0.5f) return o;
+    d2 /= l2;
+    const float2 perp = float2(-d2.y, d2.x);
+    const bool end = (vid & 1u) != 0u;
+    const float side = (vid & 2u) != 0u ? 1.0f : -1.0f;
+    const float4 c = end ? cE : cA;
+    const float px = 0.5f * (end ? wE : wA) * U.eye.w * hv.y / c.w;  // half its width, pixels
+    const float hpx = max(px, 1.0f);
+    o.position = c + float4(perp * side * hpx / hv * c.w, 0.0f, 0.0f);
+    o.world = end ? Ep : A;
+    o.u = side;
+    o.along = pin ? 3.0f : length(o.world - B);
+    o.bright = bright * (px / hpx);  // thinner than a pixel: dimmer instead
+    o.color = ballColor(k, light, U);
+    return o;
+}
+
+fragment StageOut beam_fs(BeamOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                          const device float* grid [[buffer(2)]], texture3d<float> noise [[texture(1)]]) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    const float3 P = in.world;
+    const float t = U.fogA.w;
+    // The haze it shows in: thin everywhere, patchy and slowly drifting; much thicker in the low fog.
+    const float haze = U.ballK.z * (0.3f + 1.2f * noise.sample(s3, P * 0.25f + float3(0.02f * t, 0.012f * t, 0.0f)).r);
+    const float fog = fogDensity(P, U, noise, grid) * 3.0f;
+    const float near = smoothstep(0.0f, 0.7f, in.along) / (1.0f + 0.22f * in.along);
+    const float3 col = in.color * in.bright * exp(-in.u * in.u * 2.5f) * (haze + fog) * near * U.ballW.z;
+    return StageOut{float4(col, 0.0f), 0.0f, 0.0f};
+}
+
+// Glints: a star on each mirror of the ball that turns a pin spot right at the camera (instance: a look mirror).
+struct GlintOut { float4 position [[position]]; float2 q; float3 color; };
+
+vertex GlintOut glint_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                         texture2d<float> light [[texture(0)]]) {
+    GlintOut o;
+    o.position = float4(0.0f, 0.0f, 2.0f, 1.0f);
+    o.q = float2(0.0f);
+    o.color = float3(0.0f);
+    float row, col;
+    if (!ballFacetAt(int(iid), U.ballW.y, row, col)) return o;
+    const float3 n = fromBall(ballFacetCenter(row, col, U.ballW.y), U);
+    const float3 Pf = U.ballP.xyz + n * U.ballP.w;
+    const float3 e = normalize(U.eye.xyz - Pf);
+    if (dot(n, e) < 0.15f) return o;
+    float3 c = float3(0.0f);
+    float g = 0.0f;
+    for (int k = 0; k < 2; ++k) {
+        const float3 l = U.ballL[k].xyz;
+        const float nl = dot(n, l);
+        if (nl <= 0.0f || U.ballL[k].w <= 0.0f) continue;
+        const float gk = pow(saturate(dot(2.0f * nl * n - l, e)), 140.0f) * U.ballL[k].w;
+        c += gk * ballColor(k, light, U);
+        g += gk;
+    }
+    if (g < 0.12f) return o;
+    const float4 cc = U.viewProj * float4(Pf + e * (U.ballP.w * 0.7f), 1.0f);
+    const float size = U.viewport.y * (0.01f + 0.03f * min(g, 1.5f));  // half its size, pixels
+    const float2 corner = float2((vid & 1u) != 0u ? 1.0f : -1.0f, (vid & 2u) != 0u ? 1.0f : -1.0f);
+    o.position = cc + float4(corner * size / (U.viewport.xy * 0.5f) * cc.w, 0.0f, 0.0f);
+    o.q = corner;
+    o.color = c;
+    return o;
+}
+
+fragment StageOut glint_fs(GlintOut in [[stage_in]], constant StageU& U [[buffer(1)]]) {
+    const float2 q = in.q;
+    const float core = exp(-dot(q, q) * 30.0f);
+    const float star = exp(-abs(q.y) * 70.0f) * (1.0f - abs(q.x)) + exp(-abs(q.x) * 70.0f) * (1.0f - abs(q.y));
+    return StageOut{float4(in.color * (core * 1.6f + star) * U.ballW.w, 0.0f), 0.0f, 0.0f};
+}
+
+// ---- low fog and CO2: raymarched per pixel after the stage pass and laid over it
+// The floor's tile light seen from above (a small image over the stir grid's area, mipmapped: the fog takes the
+// light of the tiles under it, blurrier the higher it is).
+fragment float4 floorlight_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], texture2d<float> light [[texture(0)]]) {
+    const float2 xz = float2(mix(U.fogG.x, U.fogG.y, in.uv.x), mix(U.fogG.z, U.fogG.w, in.uv.y));
+    const float4 t = floorTile(xz, U, light);
+    return float4(t.rgb * t.a * U.floorP.x, 1.0f);
+}
+
+// The light a bit of fog at P gives back: a soft cool stage wash (so it reads over dark visuals too, as fog in a
+// club does), the visuals behind it (vis: around the pixel; amb: the whole frame) or the studio light (lighting),
+// and the tiles under it.
+static float3 fogLight(float3 P, float3 vis, float3 amb, constant StageU& U, texture2d<float> floorLight) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float2 fu = (P.xz - float2(U.fogG.x, U.fogG.z)) / float2(U.fogG.y - U.fogG.x, U.fogG.w - U.fogG.z);
+    const float3 fl = floorLight.sample(smp, fu, level(1.5f + max(P.y, 0.0f) * 6.0f)).rgb * exp(-max(P.y, 0.0f) * 3.0f);
+    const float3 wash = float3(0.26f, 0.28f, 0.36f) * (0.75f + 0.5f * saturate(P.y / 0.4f));
+    const float3 studio = float3(0.42f, 0.43f, 0.5f) * (0.6f + 0.5f * saturate(P.y));
+    return wash + mix(studio, 0.05f + 0.45f * vis + 0.25f * amb, U.viewport.w) + 1.5f * fl;
+}
+
+// A CO2 jet (J: x, z, age on, age off): a column blasting up along its axis (tilt), its front rising fast, wider
+// as it goes, ragged and churning; once closed it lifts off the floor, spreads and fades. s: how far up its axis.
+static float jetDensity(float3 P, float4 J, float tilt, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    const float3 a = normalize(float3(tilt, 1.0f, 0.0f));
+    const float3 o = P - float3(J.x, 0.0f, J.y);
+    const float s = dot(o, a);
+    const float on = J.z, off = J.w;
+    const float H = min(3.4f, on * 9.0f);
+    const float bottom = off >= 0.0f ? off * (2.2f + 1.2f * off) : 0.0f;
+    if (s < bottom || s > H + 0.3f) return 0.0f;
+    const float expand = off >= 0.0f ? 1.0f + 1.4f * off : 1.0f;
+    const float r = (0.025f + 0.09f * s) * expand;
+    const float rho = length(o - a * s);
+    if (rho > r * 2.2f) return 0.0f;
+    const float3 q = (o - a * (on * 5.0f)) * float3(3.0f, 1.4f, 3.0f);
+    const float n = noise.sample(s3, q * 0.5f).r * 0.6f + noise.sample(s3, q * 1.4f + 0.21f).r * 0.4f;
+    const float rr = rho / (r * (0.7f + 0.7f * n));
+    const float fade = off >= 0.0f ? exp(-off / 0.5f) : 1.0f;
+    return exp(-rr * rr * 2.0f) * (0.5f + n) * (1.0f - smoothstep(H - 0.25f, H + 0.3f, s)) *
+           smoothstep(bottom, bottom + 0.35f, s) * fade * 4.0f / (1.0f + 0.6f * s);
+}
+// Where the ray E + t dir passes through jet J's bounds: a cone round its axis as wide as the jet gets at each
+// height (so the march spends its steps where the jet is), from its bottom to its front.
+static bool jetSpan(float3 E, float3 dir, float4 J, float tilt, float tEnd, thread float& t0, thread float& t1) {
+    const float3 a = normalize(float3(tilt, 1.0f, 0.0f));
+    const float on = J.z, off = J.w;
+    const float H = min(3.4f, on * 9.0f) + 0.3f;
+    const float bottom = off >= 0.0f ? off * (2.2f + 1.2f * off) : 0.0f;
+    const float expand = off >= 0.0f ? 1.0f + 1.4f * off : 1.0f;
+    const float c0 = 0.025f * expand * 2.2f, c1 = 0.09f * expand * 2.2f;  // bound radius c0 + c1 s
+    const float3 o = E - float3(J.x, 0.0f, J.y);
+    const float sd = dot(dir, a), so = dot(o, a);
+    const float3 dp = dir - a * sd, op = o - a * so;
+    const float k = c0 + c1 * so;
+    const float A = dot(dp, dp) - c1 * c1 * sd * sd;
+    const float B = 2.0f * (dot(dp, op) - c1 * sd * k);
+    const float C = dot(op, op) - k * k;
+    if (A > 1e-6f) {
+        const float disc = B * B - 4.0f * A * C;
+        if (disc < 0.0f) return false;
+        const float sq = sqrt(disc);
+        t0 = (-B - sq) / (2.0f * A);
+        t1 = (-B + sq) / (2.0f * A);
+    } else {
+        // Looking along the cone (steeper than its side): its widest circle as a cylinder.
+        const float R = c0 + c1 * H;
+        const float A2 = dot(dp, dp), B2 = 2.0f * dot(dp, op), C2 = dot(op, op) - R * R;
+        const float disc = B2 * B2 - 4.0f * A2 * C2;
+        if (disc < 0.0f || A2 < 1e-8f) return false;
+        const float sq = sqrt(disc);
+        t0 = (-B2 - sq) / (2.0f * A2);
+        t1 = (-B2 + sq) / (2.0f * A2);
+    }
+    if (abs(sd) > 1e-5f) {
+        float ta = (bottom - so) / sd, tb = (H - so) / sd;
+        if (ta > tb) { const float x = ta; ta = tb; tb = x; }
+        t0 = max(t0, ta);
+        t1 = min(t1, tb);
+    } else if (so < bottom || so > H) {
+        return false;
+    }
+    t0 = max(t0, 0.0f);
+    t1 = min(t1, tEnd);
+    return t1 > t0;
+}
+
+// Laid over the stage (premultiplied color, alpha = how much it hides; the Syphon alpha's opaque target too).
+struct FogOver { float4 color [[color(0)]]; float opaque [[color(1)]]; };
+
+// Each pixel's ray from the eye to the first thing it meets (the stage's distance target, the floor, the wall),
+// through the low fog's layer and every CO2 jet.
+fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], const device float* grid [[buffer(1)]],
+                       texture2d<float> dist [[texture(0)]], texture2d<float> light [[texture(1)]],
+                       texture2d<float> floorLight [[texture(2)]], texture3d<float> noise [[texture(3)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float d = dist.read(uint2(in.position.xy)).r;
+    const float4 fp = U.invViewProj * float4(in.uv.x * 2.0f - 1.0f, 1.0f - in.uv.y * 2.0f, 1.0f, 1.0f);
+    const float3 E = U.eye.xyz;
+    const float3 dir = normalize(fp.xyz / fp.w - E);
+    float tEnd = min(d, kFarDist);
+    if (dir.y < -1e-5f) tEnd = min(tEnd, -E.y / dir.y);
+    if (dir.z < -1e-5f) tEnd = min(tEnd, (U.floor2.y - E.z) / dir.z);
+    // Lit from behind by the visuals: the wall just above the floor's back edge, in this column of the frame.
+    const float3 vis = light.sample(smp, float2(in.uv.x, min(in.uv.y, 0.6f)), level(5.0f)).rgb;
+    const float3 amb = light.sample(smp, float2(0.5f), level(9.0f)).rgb;
+    const float jitter = fract(52.9829189f * fract(dot(in.position.xy, float2(0.06711056f, 0.00583715f))));
+    float T = 1.0f;
+    float3 C = float3(0.0f);
+    const float top = U.fogB.x * 1.6f;
+    // The mirror ball's spots catch in the fog too.
+    const bool spots = U.ballP.w > 0.0f && (U.ballL[0].w > 0.0f || U.ballL[1].w > 0.0f);
+    bool surfHit = false;  // where the ray first meets thick fog: the spots land there (once a pixel: crisp, no grain)
+    float3 surf = float3(0.0f);
+    float surfT = 1.0f;
+    if (dir.y < -1e-5f && (U.fogA.y > 0.0f || U.fogA.z > 0.0f)) {
+        const float t0 = max(0.0f, (top - E.y) / dir.y);
+        if (tEnd > t0) {
+            const int N = 20;
+            const float dt = (tEnd - t0) / float(N);
+            for (int i = 0; i < N; ++i) {
+                const float3 P = E + dir * (t0 + (float(i) + jitter) * dt);
+                const float dens = fogDensity(P, U, noise, grid);
+                if (dens <= 1e-4f) continue;
+                const float a = 1.0f - exp(-dens * 3.0f * dt);
+                // Billows: thicker fog a little brighter (lit on top), thin wisps darker.
+                C += T * a * fogLight(P, vis, amb, U, floorLight) * (0.65f + 0.35f * min(dens, 1.2f));
+                if (spots && !surfHit && dens > 0.35f) {
+                    // The fog's surface: found between the last step and this one (a few halvings, so it is smooth).
+                    float lo = max(t0, t0 + (float(i) + jitter - 1.0f) * dt), hi = t0 + (float(i) + jitter) * dt;
+                    for (int b = 0; b < 5; ++b) {
+                        const float mid = 0.5f * (lo + hi);
+                        if (fogDensity(E + dir * mid, U, noise, grid) > 0.35f) hi = mid;
+                        else lo = mid;
+                    }
+                    surfHit = true;
+                    surf = E + dir * hi;
+                    surfT = T;
+                }
+                T *= 1.0f - a;
+            }
+        }
+    }
+    if (spots && surfHit) {
+        float3 tb;
+        C += surfT * (1.0f - T) * ballSpots(surf, U, ballColor(0, light, U), ballColor(1, light, U), tb) * 0.8f;
+    }
+    const int jn = int(U.fogB.y + 0.5f);
+    for (int j = 0; j < jn; ++j) {
+        float t0, t1;
+        if (!jetSpan(E, dir, U.jets[j], U.jets2[j].x, tEnd, t0, t1)) continue;
+        const int N = 16;
+        const float dt = (t1 - t0) / float(N);
+        for (int i = 0; i < N; ++i) {
+            const float3 P = E + dir * (t0 + (float(i) + jitter) * dt);
+            const float dens = jetDensity(P, U.jets[j], U.jets2[j].x, noise);
+            if (dens <= 1e-4f) continue;
+            const float a = 1.0f - exp(-dens * 9.0f * dt);
+            // Cold and white, lit a little by the room; the churning shows as light and shade.
+            C += T * a * (fogLight(P, vis, amb, U, floorLight) * 0.3f + float3(0.82f)) * (0.7f + 0.35f * min(dens, 1.0f));
+            T *= 1.0f - a;
+        }
+    }
+    const float a = saturate(1.0f - T);
+    return FogOver{float4(max(C, float3(0.0f)), a), a};
+}
+
 )MSL";
 
 struct Inst {
@@ -812,6 +1334,18 @@ struct StageU {
     float floor2[4];
     float vibe[4];
     float vibe2[4];
+    float invViewProj[16];
+    float ballP[4];
+    float ballX[4], ballY[4], ballZ[4];
+    float ballL[2][4];
+    float ballK[4];
+    float ballC[2][4];
+    float ballW[4];
+    float fogA[4];
+    float fogG[4];
+    float fogB[4];
+    float jets[8][4];
+    float jets2[8][4];
     float shadows[kMaxShadows][4];
 };
 static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
@@ -866,10 +1400,11 @@ CapMesh capsuleMesh(int segments = 32, int rings = 12, int bandRings = 0) {
     return m;
 }
 
-// stage: the stage pass (a second, R8 "opaque" target, blended with max). mask: the color write mask.
+// stage: 0, or the stage pass's targets: 2 (and a second, R8 "opaque" target, blended with max), 3 (and a third,
+// R16F distance from the eye, written as is when `dist`). mask: the color write mask.
 MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const char* vsName, const char* fsName,
-                                  int samples, bool depth, bool blend, const char* label, bool stage = false,
-                                  MTL::ColorWriteMask mask = MTL::ColorWriteMaskAll) {
+                                  int samples, bool depth, bool blend, const char* label, int stage = 0,
+                                  MTL::ColorWriteMask mask = MTL::ColorWriteMaskAll, bool dist = true) {
     MTL::Function* vs = loadFunction(lib, vsName);
     MTL::Function* fs = loadFunction(lib, fsName);
     MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
@@ -888,7 +1423,12 @@ MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const cha
         ca->setDestinationAlphaBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
     }
     ca->setWriteMask(mask);
-    if (stage) {
+    if (stage >= 3) {
+        auto* da = d->colorAttachments()->object(2);
+        da->setPixelFormat(MTL::PixelFormatR16Float);
+        da->setWriteMask(dist ? MTL::ColorWriteMaskRed : MTL::ColorWriteMaskNone);
+    }
+    if (stage >= 2) {
         auto* oa = d->colorAttachments()->object(1);
         oa->setPixelFormat(MTL::PixelFormatR8Unorm);
         oa->setBlendingEnabled(true);
@@ -910,6 +1450,96 @@ MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const cha
         throw std::runtime_error(std::string("pipeline '") + label +
                                  "' failed: " + (err ? err->localizedDescription()->utf8String() : "?"));
     return p;
+}
+
+// The mirror ball's mirrors (as ballFacetAt in the MSL counts them): `rows` bands, each with as many as fit round it.
+int ballFacetCount(int rows) {
+    int n = 0;
+    const float pi = 3.14159265f;
+    for (int r = 0; r < rows; ++r) {
+        const float clat = -0.5f * pi + (float(r) + 0.5f) * pi / float(rows);
+        n += int(std::max(3.0f, std::round(2.0f * float(rows) * std::cos(clat))));
+    }
+    return n;
+}
+
+// The look of the ball, its spots and beams, and the fog (Peter picks; docs/dancers-design.md).
+constexpr int kSpotRows = 46;         // mirrors for the spots and beams (finer: more, smaller spots)
+constexpr int kLookRows = 16;         // mirrors as drawn on the ball (big enough to see)
+constexpr float kSpotAngle = 0.016f;  // a beam's half-angle (rad): spot size
+constexpr float kHaze = 0.3f;         // how much the beams show in the air without fog
+constexpr float kWallSpots = 0.5f;    // spots on the wall of visuals
+constexpr float kBeams = 0.05f;       // beam brightness
+constexpr float kGlints = 1.0f;       // stars on the ball
+constexpr float kFogTop = 0.34f;      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
+
+// A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
+bool invert4(const float m[16], float out[16]) {
+    float inv[16];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    const float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (!std::isfinite(det) || std::fabs(det) < 1e-20f) return false;
+    for (int i = 0; i < 16; ++i) out[i] = inv[i] / det;
+    return true;
+}
+
+// A tiling 32^3 value-noise volume (smoothed random voxels, stretched to 0..1): the fog's and the haze's texture.
+// n: a power of two (the wrap is a mask).
+std::vector<std::uint8_t> noiseVolume(int n) {
+    const std::size_t N = std::size_t(n) * std::size_t(n) * std::size_t(n);
+    const unsigned mask = unsigned(n) - 1u;
+    std::vector<float> a(N), b(N);
+    std::uint64_t z = 0x666f67ull;
+    for (std::size_t i = 0; i < N; ++i) {
+        z += 0x9e3779b97f4a7c15ull;
+        std::uint64_t x = z;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+        a[i] = float((x ^ (x >> 31)) >> 40) / float(1u << 24);
+    }
+    const auto index = [&](unsigned x, unsigned y, unsigned w) {
+        return (std::size_t(w & mask) * unsigned(n) + (y & mask)) * unsigned(n) + (x & mask);
+    };
+    // (Not vectorized: the optimized build loaded four neighbors at a time straight across the wrap and read past the
+    // end of the volume, so the fog's texture came out as garbage and changed from build to build; 2026-11-28.)
+    for (int pass = 0; pass < 2; ++pass) {
+        for (unsigned w = 0; w < unsigned(n); ++w)
+            for (unsigned y = 0; y < unsigned(n); ++y)
+#pragma clang loop vectorize(disable) interleave(disable)
+                for (unsigned x = 0; x < unsigned(n); ++x) {
+                    float sum = 0;
+                    for (unsigned dw = 0; dw < 3; ++dw)
+                        for (unsigned dy = 0; dy < 3; ++dy)
+                            for (unsigned dx = 0; dx < 3; ++dx)
+                                sum += a[index(x + unsigned(n) + dx - 1u, y + unsigned(n) + dy - 1u, w + unsigned(n) + dw - 1u)];
+                    b[index(x, y, w)] = sum / 27.0f;
+                }
+        a.swap(b);
+    }
+    float lo = a[0], hi = a[0];
+    for (const float v : a) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    std::vector<std::uint8_t> out(N);
+    for (std::size_t i = 0; i < N; ++i)
+        out[i] = std::uint8_t(std::lround(255.0f * (a[i] - lo) / std::max(hi - lo, 1e-6f)));
+    return out;
 }
 
 void put3(float* d, engine::dance::V3 v, float w) {
@@ -948,10 +1578,21 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     }
 
     MTL::Library* lib = compileLibrary(device_, kDancerShaders, "reforce.dancer");
-    bodyPso_ = makePso(device_, lib, "body_vs", "body_fs", msaa_, true, true, "dancer body", true);
+    bodyPso_ = makePso(device_, lib, "body_vs", "body_fs", msaa_, true, true, "dancer body", 3);
     reflectPso_ = makePso(device_, lib, "body_reflect_vs", "body_reflect_fs", 1, true, false, "dancer reflection");
-    outlinePso_ = makePso(device_, lib, "outline_vs", "outline_fs", msaa_, true, true, "dancer outline", true);
-    floorPso_ = makePso(device_, lib, "floor_vs", "floor_fs", msaa_, true, true, "dancer floor", true);
+    outlinePso_ = makePso(device_, lib, "outline_vs", "outline_fs", msaa_, true, true, "dancer outline", 3);
+    floorPso_ = makePso(device_, lib, "floor_vs", "floor_fs", msaa_, true, true, "dancer floor", 3);
+    // The mirror ball's light (added: alpha 0; the distance left as it is) and the fog.
+    wallPso_ = makePso(device_, lib, "wall_vs", "wall_fs", msaa_, true, true, "dancer ball spots", 3,
+                       MTL::ColorWriteMaskAll, false);
+    beamPso_ = makePso(device_, lib, "beam_vs", "beam_fs", msaa_, true, true, "dancer ball beams", 3,
+                       MTL::ColorWriteMaskAll, false);
+    glintPso_ = makePso(device_, lib, "glint_vs", "glint_fs", msaa_, true, true, "dancer ball glints", 3,
+                        MTL::ColorWriteMaskAll, false);
+    floorLightPso_ = makePso(device_, lib, "quad_vs", "floorlight_fs", 1, false, false, "dancer floor light");
+    fogPso_ = makePso(device_, lib, "quad_vs", "fog_fs", 1, false, true, "dancer fog", 2);
+    spotFacets_ = ballFacetCount(kSpotRows);
+    lookFacets_ = ballFacetCount(kLookRows);
     lightPso_ = makePso(device_, lib, "quad_vs", "light_fs", 1, false, false, "dancer light");
     // Color only: the frame's alpha is 1, or the tracked Syphon alpha (compositeAlphaPso_).
     compositePso_ = makePso(device_, lib, "quad_vs", "composite_fs", 1, false, true, "dancer composite", false,
@@ -967,6 +1608,9 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     depthWrite_ = device_->newDepthStencilState(dd);
     dd->setDepthCompareFunction(MTL::CompareFunctionAlways);
     depthFloor_ = device_->newDepthStencilState(dd);
+    dd->setDepthCompareFunction(MTL::CompareFunctionLess);
+    dd->setDepthWriteEnabled(false);
+    depthTest_ = device_->newDepthStencilState(dd);
     dd->release();
 
     auto tex = [&](MTL::PixelFormat f, uint32_t w, uint32_t h, bool scratch, bool mips, const char* label) {
@@ -1005,14 +1649,46 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         reflectDepth_ = makeTexture(device_, td);
         if (!reflectDepth_) throw std::runtime_error("dancer reflection depth allocation failed");
     }
+    // The mirror ball and the fog.
+    dist_ = tex(MTL::PixelFormatR16Float, width_, height_, false, false, "dancer distance");
+    if (msaa_ > 1) msaaDist_ = tex(MTL::PixelFormatR16Float, width_, height_, true, false, "dancer MSAA distance");
+    floorLight_ = tex(MTL::PixelFormatBGRA8Unorm, 128, 64, false, true, "dancer floor light");
+    {
+        constexpr int n = 32;
+        MTL::TextureDescriptor* td = MTL::TextureDescriptor::alloc()->init();
+        td->setTextureType(MTL::TextureType3D);
+        td->setPixelFormat(MTL::PixelFormatR8Unorm);
+        td->setWidth(n);
+        td->setHeight(n);
+        td->setDepth(n);
+        td->setUsage(MTL::TextureUsageShaderRead);
+        td->setStorageMode(MTL::StorageModeShared);
+        noise_ = makeTexture(device_, td);
+        td->release();
+        if (!noise_) throw std::runtime_error("dancer noise allocation failed");
+        const std::vector<std::uint8_t> v = noiseVolume(n);
+        noise_->replaceRegion(MTL::Region(0, 0, 0, n, n, n), 0, 0, v.data(), n, n * n);
+        noise_->setLabel(NS::String::string("dancer fog noise", NS::UTF8StringEncoding));
+    }
+    for (std::size_t i = 0; i < ring_.size(); ++i) {
+        MTL::Buffer* b = makeBuffer(device_, NS::UInteger(engine::stagefx::kGridW * engine::stagefx::kGridH) * sizeof(float),
+                                    MTL::ResourceStorageModeShared);
+        if (!b) throw std::runtime_error("dancer fog grid allocation failed");
+        std::memset(b->contents(), 0, b->length());
+        gridRing_.push_back(b);
+    }
 }
 
 DancerPipeline::~DancerPipeline() {
     for (auto* b : ring_) b->release();
-    for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_})
+    for (auto* b : gridRing_) b->release();
+    for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
+                    floorLight_, noise_})
         if (t) t->release();
-    for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_})
+    for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
+                    beamPso_, glintPso_, floorLightPso_, fogPso_})
         if (p) p->release();
+    if (depthTest_) depthTest_->release();
     if (depthWrite_) depthWrite_->release();
     if (depthFloor_) depthFloor_->release();
     if (mesh_) mesh_->release();
@@ -1024,10 +1700,11 @@ DancerPipeline::~DancerPipeline() {
 
 bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st, bool trackAlpha) {
     lastParts_ = 0;
-    if (st.bodyCount <= 0 && st.floor <= 0.001f) return false;
+    if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && !st.fx.any()) return false;
 
     // ---- instances
     MTL::Buffer* buf = ring_[ringNext_];
+    MTL::Buffer* gridBuf = gridRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
     Inst* inst = static_cast<Inst*>(buf->contents());
     int n = 0;
@@ -1062,6 +1739,16 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             addShadow(body.headCenter, 0.16f * std::min(1.0f, body.size),
                       0.7f * body.ground * std::clamp(1.0f - body.headCenter.y / (0.5f * std::max(body.size, 0.05f)), 0.0f, 1.0f));
     }
+    // The party's props (engine/Party): confetti and balloons, drawn like body parts (no face).
+    {
+        static const engine::dance::BodyOut kNoBody{};
+        for (const auto& p : st.props) {
+            if (n >= maxParts_) break;
+            engine::packDancerPart(p, kNoBody, reinterpret_cast<float*>(&inst[n++]));
+        }
+    }
+    // The guests' hearts and the balloons (Visualizer::stepGuestHearts, stepParty): a soft blob each, after the dancers'.
+    for (const auto& h : st.extraShadows) addShadow({h[0], 0.0f, h[1]}, h[2], h[3]);
     // Long hair that bends: after the rest, drawn with the tube mesh (bentFirst .. n).
     const int bentFirst = n;
     if (anyBent)
@@ -1111,8 +1798,73 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     const engine::dance::V3 hz = engine::projectStage(st.cam, {0, 0, -6.0f});
     U.misc[2] = std::isfinite(hz.y) ? hz.y : 0.5f;
     U.misc[3] = float(st.cam.halfWidth);
-    U.floor2[1] = -2.0f;  // the wall of visuals stands just where the floor fades out behind the dancers
+    U.floor2[1] = -2.0f;  // the wall of visuals: the floor stops at it, on a tile line (tiles .5; the crowd's back row
+                          // stands at -1.45 at most)
     U.floor2[2] = std::clamp(st.reflection, 0.0f, 1.0f);
+    if (!invert4(U.viewProj, U.invViewProj)) std::memset(U.invViewProj, 0, sizeof(U.invViewProj));
+
+    // The mirror ball and the fog (engine/StageFx).
+    const StageFxView& fx = st.fx;
+    const bool ball = fx.ball();
+    const bool fog = fx.fog();
+    if (ball) {
+        put3(U.ballP, fx.ballCenter, fx.ballRadius);
+        put3(U.ballX, fx.ballX, 0);
+        put3(U.ballY, fx.ballY, 0);
+        put3(U.ballZ, fx.ballZ, 0);
+        // The pin spots: upper left and upper right, in front.
+        put3(U.ballL[0], engine::dance::normalize({-0.72f, 0.55f, 0.55f}), std::max(0.0f, fx.ballLight[0]));
+        put3(U.ballL[1], engine::dance::normalize({0.78f, 0.5f, 0.5f}), std::max(0.0f, fx.ballLight[1]));
+        for (int k = 0; k < 2; ++k) {
+            // A colored spot about as bright as a white one (pure red or blue carries much less light), at most 2.2x.
+            const auto& c = fx.ballColor[k];
+            const float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+            const float boost = std::clamp(0.75f / std::max(lum, 1e-3f), 1.0f, 2.2f);
+            U.ballC[k][0] = c.r * boost;
+            U.ballC[k][1] = c.g * boost;
+            U.ballC[k][2] = c.b * boost;
+            U.ballC[k][3] = std::clamp(fx.ballVisuals[k], 0.0f, 1.0f);
+        }
+    }
+    U.ballK[0] = kSpotAngle;
+    U.ballK[1] = float(kSpotRows);
+    U.ballK[2] = kHaze;
+    U.ballW[0] = kWallSpots;
+    U.ballW[1] = float(kLookRows);
+    U.ballW[2] = kBeams;
+    U.ballW[3] = kGlints;
+    if (fog) {
+        U.fogA[0] = std::clamp(fx.fogCover, 0.0f, 1.0f);
+        U.fogA[1] = std::clamp(fx.fogDensity, 0.0f, 1.0f);
+        U.fogA[2] = std::clamp(fx.fogLinger, 0.0f, 1.0f);
+        U.fogA[3] = float(std::fmod(double(fx.fogTime), 3600.0));
+        const int jn = std::min<int>(int(fx.jets.size()), 8);
+        for (int j = 0; j < jn; ++j) {
+            const auto& jt = fx.jets[std::size_t(j)];
+            U.jets[j][0] = jt.x;
+            U.jets[j][1] = jt.z;
+            U.jets[j][2] = jt.ageOn;
+            U.jets[j][3] = jt.ageOff;
+            U.jets2[j][0] = jt.tilt;
+        }
+        U.fogB[1] = float(jn);
+    }
+    U.fogB[0] = kFogTop;
+    const std::size_t cells = std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH);
+    if (fog && fx.grid.size() == cells && fx.gridX1 > fx.gridX0 && fx.gridZ1 > fx.gridZ0) {
+        std::memcpy(gridBuf->contents(), fx.grid.data(), cells * sizeof(float));
+        U.fogB[2] = 1;
+        U.fogG[0] = fx.gridX0;
+        U.fogG[1] = fx.gridX1;
+        U.fogG[2] = fx.gridZ0;
+        U.fogG[3] = fx.gridZ1;
+    } else {
+        // (the floor light still needs an area)
+        U.fogG[0] = -float(st.cam.halfWidth) * 1.6f;
+        U.fogG[1] = float(st.cam.halfWidth) * 1.6f;
+        U.fogG[2] = U.floor2[1];
+        U.fogG[3] = 2.0f;
+    }
 
     // ---- 1. light texture from the finished frame
     {
@@ -1190,6 +1942,22 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             oa->setTexture(opaque_);
             oa->setStoreAction(MTL::StoreActionStore);
         }
+        // Each pixel's distance from the eye, kept for the fog.
+        auto* xa = pass->colorAttachments()->object(2);
+        xa->setLoadAction(MTL::LoadActionClear);
+        xa->setClearColor(MTL::ClearColor(60.0, 0, 0, 0));  // kFarDist
+        if (msaa_ > 1) {
+            xa->setTexture(msaaDist_);
+            if (fog) {
+                xa->setResolveTexture(dist_);
+                xa->setStoreAction(MTL::StoreActionMultisampleResolve);
+            } else {
+                xa->setStoreAction(MTL::StoreActionDontCare);
+            }
+        } else {
+            xa->setTexture(dist_);
+            xa->setStoreAction(fog ? MTL::StoreActionStore : MTL::StoreActionDontCare);
+        }
         auto* da = pass->depthAttachment();
         da->setTexture(depth_);
         da->setLoadAction(MTL::LoadActionClear);
@@ -1228,7 +1996,71 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 drawParts(enc);
             }
         }
+        // The mirror ball's light: its spots on the wall of visuals, its beams in the haze, stars on its mirrors.
+        if (ball && (U.ballL[0][3] > 0.0f || U.ballL[1][3] > 0.0f)) {
+            enc->setDepthStencilState(depthTest_);
+            enc->setCullMode(MTL::CullModeNone);
+            enc->setVertexBytes(&U, sizeof(U), 2);
+            enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setVertexTexture(light_, 0);
+            enc->setFragmentTexture(light_, 0);
+            enc->setFragmentTexture(noise_, 1);
+            enc->setFragmentBuffer(gridBuf, 0, 2);
+            enc->setRenderPipelineState(wallPso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
+            const int facets = spotFacets_;
+            enc->setVertexBytes(&facets, sizeof facets, 3);
+            enc->setRenderPipelineState(beamPso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                                NS::UInteger(2 * facets + 2));
+            enc->setRenderPipelineState(glintPso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                                NS::UInteger(lookFacets_));
+        }
         enc->endEncoding();
+    }
+
+    // ---- 2b. low fog and CO2: the floor's light from above, then the fog marched per pixel and laid over the stage
+    if (fog) {
+        {
+            MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+            auto* att = pass->colorAttachments()->object(0);
+            att->setTexture(floorLight_);
+            att->setLoadAction(MTL::LoadActionDontCare);
+            att->setStoreAction(MTL::StoreActionStore);
+            MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
+            enc->setLabel(NS::String::string("dancer floor light", NS::UTF8StringEncoding));
+            enc->setRenderPipelineState(floorLightPso_);
+            enc->setFragmentBytes(&U, sizeof(U), 0);
+            enc->setFragmentTexture(light_, 0);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            enc->endEncoding();
+            MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+            blit->generateMipmaps(floorLight_);
+            blit->endEncoding();
+        }
+        {
+            MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+            auto* c0 = pass->colorAttachments()->object(0);
+            c0->setTexture(target_);
+            c0->setLoadAction(MTL::LoadActionLoad);
+            c0->setStoreAction(MTL::StoreActionStore);
+            auto* c1 = pass->colorAttachments()->object(1);
+            c1->setTexture(opaque_);
+            c1->setLoadAction(MTL::LoadActionLoad);
+            c1->setStoreAction(MTL::StoreActionStore);
+            MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
+            enc->setLabel(NS::String::string("dancer fog", NS::UTF8StringEncoding));
+            enc->setRenderPipelineState(fogPso_);
+            enc->setFragmentBytes(&U, sizeof(U), 0);
+            enc->setFragmentBuffer(gridBuf, 0, 1);
+            enc->setFragmentTexture(dist_, 0);
+            enc->setFragmentTexture(light_, 1);
+            enc->setFragmentTexture(floorLight_, 2);
+            enc->setFragmentTexture(noise_, 3);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            enc->endEncoding();
+        }
     }
 
     // ---- 3. composite over the frame

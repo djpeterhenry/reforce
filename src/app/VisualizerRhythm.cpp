@@ -247,6 +247,21 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!who) return "dancebust: no dancer \"" + value + "\" on stage";
         rlog("[reforce] Dancer \"%s\": bust a move\n", who->name().c_str());
         who->bustMove();
+    } else if (key == "danceheart") {  // ID (the panel), NAME, #N or "any": a bubble heart floats up (stepGuestHearts)
+        const engine::DancerRun* who = nullptr;
+        if (value != "any") {
+            int n = 0;
+            for (auto& d : liveDancers_) {
+                if (d->leaving()) continue;
+                ++n;
+                if (std::to_string(d->seed()) == value || d->name() == value || "#" + std::to_string(n) == value) {
+                    who = d.get();
+                    break;
+                }
+            }
+            if (!who) return "danceheart: no dancer \"" + value + "\" on stage";
+        }
+        heartQueue_.push_back(who);
     } else if (key == "guestsblocked") {
         setGuestsBlocked(value == "none" ? std::string() : value);
     } else if (key == "dancesay") {  // NAME=TEXT: a speech bubble over that dancer, like a guest's message
@@ -263,6 +278,34 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
+    } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" ||
+                              ((key == "mirrorball" || key == "fog") && (value == "on" || value == "1")))) {
+        // The floor's things need the dance floor: someone dancing.
+        return key + ": nobody is dancing (bring on a dancer first)";
+    } else if (key == "confetti" || key == "balloons" || key == "partyclear") {
+        // Party props on the stage (engine/Party): dropped now, cleared now.
+        if (!party_) party_ = std::make_unique<engine::party::Party>(0x70617274ull);
+        const int n = value == "drop" ? 0 : int(num);
+        if (key == "confetti") party_->dropConfetti(n);
+        else if (key == "balloons") party_->dropBalloons(n);
+        else party_->clear();
+        rlog("[reforce] %s\n", key == "partyclear" ? "party cleared" : key == "confetti" ? "confetti drop" : "balloon drop");
+    } else if (key == "mirrorball") {
+        // The floor's special moments (engine/StageFx): the mirror ball comes down / goes back up.
+        ball_.set(value == "on" || value == "1");
+        rlog("[reforce] mirror ball %s\n", ball_.wanted() ? "coming down" : "going up");
+    } else if (key == "fog") {
+        fog_.set(value == "on" || value == "1");
+        rlog("[reforce] low fog %s\n", fog_.wanted() ? "rolling in" : "thinning away");
+    } else if (key == "co2") {
+        fog_.fireCo2(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kJetSeconds : num);
+        rlog("[reforce] CO2 %s on the next beat\n", value == "chase" ? "chase" : "blast");
+    } else if (key == "ballcolor") {
+        if (engine::stagefx::spotColors(value)) ballColor_ = value;
+        rlog("[reforce] mirror ball spots: %s\n", ballColor_.c_str());
+    } else if (key == "co2drops") {
+        co2Drops_ = value == "on" || value == "1";
+        rlog("[reforce] CO2 on drops %s\n", co2Drops_ ? "on" : "off");
     } else if (key == "dancehide") {
         danceHidden_ = value == "on" || value == "1";
         rlog("[reforce] dancers %s\n", danceHidden_ ? "hidden (still dancing behind the scenes)" : "shown");
@@ -303,7 +346,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         danceTry_ = clip < 0 ? -1 : engine::dance::clipInfo(clip).move;
         rlog("[reforce] dancers %s\n", clip < 0 ? "back to their own moves" : ("trying " + engine::dance::clipInfo(clip).label).c_str());
     } else if (key == "dancemax") {
-        danceMaxLive_ = std::clamp(int(std::lround(num)), 1, 32);
+        danceMaxLive_ = std::clamp(int(std::lround(num)), 0, 32);
     }
     return {};
 }
@@ -332,6 +375,11 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceFloor = danceFloor_;
     r.danceRandom = danceRandom_;
     r.danceHidden = danceHidden_;
+    r.danceBall = ball_.wanted();
+    r.danceFog = fog_.wanted();
+    r.danceCo2Drops = co2Drops_;
+    r.danceStage = stageUp();
+    r.danceBallColor = ballColor_;
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
     r.guestStatus = !guestsOn_            ? std::string()

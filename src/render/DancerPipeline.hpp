@@ -17,10 +17,12 @@
 // the constructor (no render-thread allocations); instance data goes into a ring of shared buffers.
 
 #include <cstdint>
+#include <array>
 #include <vector>
 
 #include "engine/DancerRig.hpp"
 #include "engine/Dancers.hpp"
+#include "engine/StageFx.hpp"
 
 namespace MTL {
 class Device; class Texture; class CommandBuffer; class RenderPipelineState; class DepthStencilState; class Buffer;
@@ -28,9 +30,37 @@ class Device; class Texture; class CommandBuffer; class RenderPipelineState; cla
 
 namespace reforce::render {
 
+// The floor's special moments (engine/StageFx; docs/dancers-design.md "Mirror ball, low fog and CO2").
+struct StageFxView {
+    // The mirror ball (radius 0: none): its center, its axes (it turns), how bright each pin spot is.
+    engine::dance::V3 ballCenter;
+    float ballRadius = 0;
+    engine::dance::V3 ballX{1, 0, 0}, ballY{0, 1, 0}, ballZ{0, 0, 1};
+    float ballLight[2] = {0, 0};
+    // Each pin spot's color, and how much it takes of the visuals' colors on its side instead (engine::stagefx::
+    // SpotColors; reforce.Dancer.BallColor).
+    engine::dance::Rgb ballColor[2] = {{1.0f, 0.96f, 0.9f}, {1.0f, 0.96f, 0.9f}};
+    float ballVisuals[2] = {0.25f, 0.25f};
+    // Low fog: how far it has rolled in and how thick it is (0: none), what the CO2 left, its running time (drift);
+    // the grid of fog the dancers pushed away (engine::stagefx::kGridW x kGridH, empty: none) and its area; the CO2
+    // jets showing.
+    float fogCover = 0, fogDensity = 0, fogLinger = 0, fogTime = 0;
+    float gridX0 = 0, gridX1 = 0, gridZ0 = 0, gridZ1 = 0;
+    std::vector<float> grid;
+    std::vector<engine::stagefx::JetView> jets;
+    bool ball() const { return ballRadius > 0; }
+    bool fog() const { return fogDensity > 0.001f || fogLinger > 0.002f || !jets.empty(); }
+    bool any() const { return ball() || fog(); }
+};
+
+}  // namespace reforce::render
+
+namespace reforce::render {
+
 struct DancerPipelineOptions {
     int msaa = 4;          // 4 | 1
-    int maxParts = 6144;   // instances per frame (about 40-110 per dancer: 32 on stage with big hair, plus leavers)
+    int maxParts = 8192;   // instances per frame (about 40-110 per dancer: 32 on stage with big hair, plus leavers;
+                           // and the party's props: up to 1600 confetti, 40 balloons with knots)
 };
 
 // One frame of the stage (filled on the sim step, drawn at colorize).
@@ -56,6 +86,12 @@ struct DancerStage {
     // The whole stage (dancers, floor) faded by this: hiding the dancers (Visualizer, dancehide).
     float opacity = 1.0f;
     float zoom = 1.0f;     // the crowd zoom (1 = the set dancer size; smaller: the camera pulled back), for the tags
+    // More shadows on the floor (x, z, radius, strength), after the dancers' while there is room: the guests' hearts,
+    // the party's balloons.
+    std::vector<std::array<float, 4>> extraShadows;
+    // Props on the stage drawn like body parts (engine/Party: confetti, balloons; the mirror ball), after the dancers.
+    std::vector<engine::dance::BodyPart> props;
+    StageFxView fx;
 };
 
 class DancerPipeline {
@@ -95,6 +131,20 @@ private:
     MTL::Texture* light_ = nullptr;
     MTL::Texture* reflect_ = nullptr;       // the dancers mirrored under the floor (half size, premultiplied)
     MTL::Texture* reflectDepth_ = nullptr;
+    // The mirror ball and the fog: each pixel's distance from the eye (the stage pass's third target), the floor's
+    // tile light from above, a tiling noise volume, and a ring of buffers for the stir grid.
+    MTL::Texture* dist_ = nullptr;
+    MTL::Texture* msaaDist_ = nullptr;
+    MTL::Texture* floorLight_ = nullptr;
+    MTL::Texture* noise_ = nullptr;
+    std::vector<MTL::Buffer*> gridRing_;
+    int spotFacets_ = 0, lookFacets_ = 0;
+    MTL::RenderPipelineState* wallPso_ = nullptr;
+    MTL::RenderPipelineState* beamPso_ = nullptr;
+    MTL::RenderPipelineState* glintPso_ = nullptr;
+    MTL::RenderPipelineState* floorLightPso_ = nullptr;
+    MTL::RenderPipelineState* fogPso_ = nullptr;
+    MTL::DepthStencilState* depthTest_ = nullptr;
     MTL::RenderPipelineState* lightPso_ = nullptr;
     MTL::RenderPipelineState* floorPso_ = nullptr;
     MTL::RenderPipelineState* bodyPso_ = nullptr;

@@ -1,0 +1,147 @@
+// Party props (engine/Party.hpp): confetti and balloons dropped on the dancers.
+//   - confetti falls from above the frame, lands flat on the floor and stays; a moving foot kicks it up; a clear sweeps it
+//   - balloons fall slowly, bounce, stay on the floor's area, bump each other, and a moving body part knocks them away
+//   - caps, junk dt, determinism; what is drawn (parts, shadows)
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+#include "engine/Party.hpp"
+
+using namespace reforce::engine;
+using namespace reforce::engine::party;
+using dance::V3;
+
+namespace {
+Stage stage() {
+    Stage s;
+    s.halfWidth = 1.6f;
+    s.eyeZ = 4.0f;
+    s.ceiling = 2.0f;
+    return s;
+}
+void run(Party& p, double seconds, const dance::BodyOut* bodies = nullptr, int n = 0) {
+    for (int i = 0; i < int(seconds * 60); ++i) p.step(1.0 / 60.0, stage(), bodies, n);
+}
+}  // namespace
+
+TEST_CASE("party: confetti falls, lands flat and stays; a foot kicks it up; a clear sweeps it") {
+    Party p(3);
+    p.dropConfetti();
+    run(p, 0.2);
+    CHECK(!p.confetti().empty());
+    for (const Confetto& c : p.confetti()) CHECK(c.p.y > 1.9f);  // from above the frame
+    run(p, 20.0);
+    REQUIRE(int(p.confetti().size()) == kConfettiDrop);
+    int landed = 0;
+    for (const Confetto& c : p.confetti()) {
+        landed += c.landed;
+        if (c.landed) {
+            CHECK(c.p.y == doctest::Approx(0.0015f));
+            CHECK(std::fabs(c.f.z.y) == doctest::Approx(1.0f));  // lying flat
+            CHECK(std::fabs(c.p.x) < 1.6f * 1.2f);
+        }
+    }
+    CHECK(landed == kConfettiDrop);
+    // A foot shuffling across the floor kicks up what it passes.
+    dance::BodyOut body;
+    body.parts.resize(1);
+    body.parts[0].frame.o = {5, 0, 0};  // (a part far away: only the feet matter here)
+    body.headTop = 1.0f;
+    const Confetto first = p.confetti()[0];
+    for (int i = 0; i <= 40; ++i) {
+        const float x = first.p.x - 0.4f + 0.02f * float(i);
+        body.feet[0] = {x, 0.02f, first.p.z};
+        body.feet[1] = {50, 0, 50};
+        p.step(1.0 / 60.0, stage(), &body, 1);
+    }
+    CHECK(p.kicks() >= 1);
+    run(p, 10.0);
+    for (const Confetto& c : p.confetti()) CHECK(c.landed);  // back down
+    std::vector<dance::BodyPart> parts;
+    p.parts(parts);
+    CHECK(int(parts.size()) == kConfettiDrop);
+    p.clear();
+    run(p, 3.0);
+    CHECK(p.confetti().empty());
+    CHECK(p.empty());
+}
+
+TEST_CASE("party: balloons float down, bounce, stay on the floor and are knocked around by a moving part") {
+    Party p(5);
+    p.dropBalloons();
+    run(p, 25.0);
+    REQUIRE(int(p.balloons().size()) == kBalloonDrop);
+    for (const Balloon& b : p.balloons()) {
+        CHECK(b.p.y >= b.r - 1e-4f);
+        CHECK(b.p.y < 0.5f);  // settled near the floor
+        CHECK(std::fabs(b.p.x) <= stage().halfWidthAt(b.p.z) + 1e-3f);
+        CHECK(b.p.z >= stage().zBack - 0.16f);
+        CHECK(b.p.z <= stage().zFront + 0.46f);
+    }
+    // No two overlapping much.
+    for (std::size_t i = 0; i < p.balloons().size(); ++i)
+        for (std::size_t j = i + 1; j < p.balloons().size(); ++j) {
+            const V3 d = p.balloons()[i].p - p.balloons()[j].p;
+            CHECK(dance::length(d) > 0.8f * (p.balloons()[i].r + p.balloons()[j].r));
+        }
+    // A leg sweeping through a balloon knocks it away.
+    const Balloon target = p.balloons()[0];
+    dance::BodyOut body;
+    body.rootFloor = {target.p.x, 0, target.p.z};
+    body.headTop = 1.0f;
+    body.parts.resize(1);
+    dance::BodyPart& leg = body.parts[0];
+    leg.len = 0.4f;
+    leg.r0 = leg.r1 = 0.05f;
+    body.feet[0] = body.feet[1] = {50, 1, 50};
+    double before = 0;
+    for (int i = 0; i <= 30; ++i) {
+        leg.frame.o = {target.p.x - 0.5f + 0.04f * float(i), 0.0f, target.p.z};  // standing up, sweeping along +x
+        p.step(1.0 / 60.0, stage(), &body, 1);
+        if (i == 0) before = p.balloons()[0].v.x;
+    }
+    CHECK(p.hits() >= 1);
+    double vmax = 0;
+    for (const Balloon& b : p.balloons()) vmax = std::max(vmax, double(b.v.x));
+    CHECK(vmax > before + 0.5);
+    // Popped by a clear.
+    std::vector<std::array<float, 4>> sh;
+    p.shadows(sh);
+    CHECK(int(sh.size()) == kBalloonDrop);
+    p.clear();
+    run(p, 2.0);
+    CHECK(p.balloons().empty());
+}
+
+TEST_CASE("party: caps, junk time, determinism") {
+    Party p(1);
+    for (int i = 0; i < 5; ++i) p.dropBalloons(30);
+    run(p, 30.0);
+    int whole = 0;
+    for (const Balloon& b : p.balloons()) whole += b.pop < 0;
+    CHECK(whole <= kMaxBalloons);
+    for (int i = 0; i < 4; ++i) {
+        p.dropConfetti(700);
+        run(p, 3.0);
+    }
+    run(p, 20.0);
+    int here = 0;
+    for (const Confetto& c : p.confetti()) here += c.gone < 0;
+    CHECK(here <= kMaxConfetti);
+    p.step(std::nan(""), stage(), nullptr, 0);
+    p.step(-1.0, stage(), nullptr, 0);
+    p.step(1e9, stage(), nullptr, 0);
+    for (const Confetto& c : p.confetti()) CHECK(std::isfinite(c.p.x));
+    Party a(9), b(9);
+    a.dropConfetti(300);
+    b.dropConfetti(300);
+    a.dropBalloons(10);
+    b.dropBalloons(10);
+    run(a, 8.0);
+    run(b, 8.0);
+    REQUIRE(a.confetti().size() == b.confetti().size());
+    for (std::size_t i = 0; i < a.confetti().size(); ++i) CHECK(a.confetti()[i].p.x == b.confetti()[i].p.x);
+    REQUIRE(a.balloons().size() == b.balloons().size());
+    for (std::size_t i = 0; i < a.balloons().size(); ++i) CHECK(a.balloons()[i].p.y == b.balloons()[i].p.y);
+}

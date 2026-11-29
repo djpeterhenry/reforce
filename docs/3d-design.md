@@ -583,7 +583,7 @@ more spectacular in motion: interfering ring trains bend the whole frame on ever
 ## Bubbles (`Mesh="bubbles"`, Peter 2026-11-26)
 
 Soap bubbles drifting over the visuals, with thin-film iridescence, refracting and mirroring the visuals, popping on
-the beat. Content: Bubbles Drift, Bubbles Burst (Overlay group; Bubbles Giant, a few big ones inflating in place with Src air, removed 2026-11-26, Peter). Keys: scene-format §5.7.
+the beat. Content: Bubbles Drift, Bubbles Burst, Bubbles Breeze (Src sides), Bubbles Hearts (Hart), Ruby Heart (Kind ruby) (Overlay group; Bubbles Giant, a few big ones inflating in place with Src air, removed 2026-11-26, Peter). Keys: scene-format §5.7.
 
 Like the rain and the glass puzzle they are not drawn into the visuals: the Visualizer keeps a `BubbleDraw` per step
 and `colorize` calls `BubblePipeline::encodeComposite` after the rain, so the visuals keep running underneath (and
@@ -642,6 +642,42 @@ the Culick speed (~7 m/s for a 1 um film: a 3 cm bubble in ~4 ms); slowed so it 
 tear was near the top and the smooth cap took 75 ms: Peter saw it as a scroll down through the giant bubbles.) Each
 pop throws a spray (12-60 droplets from the shell, each appearing when the rim reaches its spot, flung along the
 rim's travel and outward, falling, fading over .3-.8 s), drawn as tiny lenses (the visuals upside down) with a glint.
+
+**Side wand** (`Src="side"`, Peter 2026-11-28): the wand sits just off the left or right edge (seeded when the scene
+starts, kept for the run), low in the frame (72-90 % down, a new height each bar), blowing inward and a little up
+(6-20 degrees, swaying over the bar). The bubbles inflate as they cross the edge, carry their blow in across the lower
+part of the frame, then slow to the air and rise (Bubbles Breeze: Rise .6, Air .8). A bubble younger than 2 s isn't
+counted out past the side edges (it is still coming in). `Src="sides"` (Peter 2026-11-28: "always blow in from both
+sides"; Bubbles Breeze): a wand off each edge, the bubbles (a heart's halves together) alternating between them, each
+wand at its own seeded height per bar.
+
+**Hearts** (`Hart=1`, Peter 2026-11-28: "two bubbles is one heart"): every blow is a pair of equal bubbles (.85 of the
+drawn size) side by side at the double-bubble distance, born bonded, so they share the usual flat wall. Each half is
+drawn out to a point: the convex hull of its circle and the heart's point (on the wall's line, below the wall's lower
+end by .9 of the mean radius, the same point for both halves: Sim::heartTip), cut at the wall like any cluster, the
+wall drawn down to the point. Shading stays a sphere's (normals radial from the lobe's center, q = rho / the
+outline's distance along that ray), so the films swirl smoothly into the point with no crease; the shape modes are
+damped to 40 % so the outline stays a heart. A soft spring keeps the pair level (a seeded sway of +/- 9 degrees; bumps
+tilt it up to ~20 degrees for a moment), the pair's bond is always held (also while inflating) and never tears, a
+heart's bubbles never stick to anything else, and the halves pop as one (planned together, both films draining, torn on
+the same beat line). `Blow` counts hearts, `Max` and `Pop` count bubbles (each pop takes a whole heart).
+
+**Ruby** (`Kind`, Peter 2026-11-28, from the heart ideas; `Kind` foil heart balloons and paper heart confetti were
+built the same day and removed, Peter: they are in the git history). A ruby never pops (Pop and Life are ignored) and
+is a whole heart drawn from one instance with Inigo Quilez's exact 2D heart distance, extruded:
+- `ruby` (Ruby Heart: Src air, Max 1, Size 190): one faceted ruby glass heart, raymarched per pixel in its quad. The
+  stone is the 2D heart extruded (half thickness .10 at the edge to .23 in the middle, edges rounded .07, heart units);
+  its normals snap 90 % of the way to the nearest of 40 Fibonacci directions, so it reads as cut into flat facets. Rays
+  (orthographic, turned into the heart's frame) refract in (n 1.76), are traced through the stone to where they leave
+  (one total internal reflection allowed), refract out, and sample the visuals displaced by their sideways travel and
+  their way out (Dpth, Bend; red, green and blue 3 % apart: dispersion). Ruby absorbs along the path (from its color,
+  sRGB .82 / .04 / .12; Tint pulls it to the ColorMap's), plus a faint inner glow so it reads over black; Fresnel
+  (7.6 % head on) mirrors the room and the soft light; three hard lights make the facets sparkle, and facets lit from
+  inside glint. Motion: grows in, drifts slowly on the air (35 %, a 2 s response), soft walls keep it a quarter size
+  inside the frame, turns about its own axis at ~.38 rad/s (faster in a build) and rocks a little. Music: a heartbeat
+  (Sim::pulse: a lub on the beat, a dub .2 beat later, each decaying at 12/beat) swells it 7 %; a drop flares it (lit
+  from inside, fading over ~.5 s, Sim::flare) and kicks its turn (settling over ~2.5 s); no bursts, never more than Max.
+  1 stone of 260 px at 1080p: ~1.7 ms wall clock. Not yet: shattering on the drop and reassembling (Shatter's shards).
 
 **Motion** (engine/Bubbles, 1/120 s substeps from the start, seeded):
 - Air: the curl of a seeded noise potential (two octaves, each a crossfade between noise layers 7 s and 3.7 s

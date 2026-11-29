@@ -7,7 +7,15 @@
 // modes (n = 2 and 3, damped oscillators kicked by the air, by contacts and by a build's tremble), bounces softly off
 // the others, or sticks to one in a cluster with a flat shared wall (two touching bubbles settle where their films meet
 // at 120 degrees: centers sqrt(r1^2 + r2^2 - r1 r2) apart). New bubbles are blown in from a seeded source (Src: a wand,
-// the bottom edge, or anywhere in the air), inflating as they come.
+// the bottom edge, anywhere in the air, or a wand just off one side of the frame or each side), inflating as they come.
+//
+// Hearts (Hart = 1, Peter 2026-11-28): bubbles are blown in bonded pairs, and each pair is drawn as one heart: two
+// round lobes sharing the flat wall, each film drawn out to a point below the wall (render/BubblePipeline). A soft
+// spring keeps the pair nearly upright (a little sway), a heart's bubbles never stick to others, and they pop together.
+//
+// Kinds (Kind, Peter 2026-11-28): soap (the bubbles above) or ruby (a faceted ruby glass heart, usually one: it drifts
+// and turns slowly, beats lub-dub on every beat and flares on a drop; never pops; render/BubblePipeline traces the
+// visuals through it). (Foil heart balloons and paper heart confetti were tried the same day and removed, Peter.)
 //
 // Pops land exactly on beat lines and are planned on the beat clock a beat ahead: on beat line k the victims for line
 // k + 4 are picked (the oldest first, seeded), their film drains towards black from the top over that beat ("doom"),
@@ -31,8 +39,14 @@
 
 namespace reforce::engine::bubbles {
 
-enum class Source { Wand, Edge, Air };
-std::optional<Source> parseSource(std::string_view s);  // "wand" | "edge" | "air" (case-insensitive; "" = wand)
+enum class Source { Wand, Edge, Air, Side, Sides };
+// "wand" | "edge" | "air" | "side" | "sides" (case-insensitive; "" = wand)
+std::optional<Source> parseSource(std::string_view s);
+
+enum class Kind { Soap, Ruby };
+// "soap" | "ruby" (case-insensitive; "" = soap)
+std::optional<Kind> parseKind(std::string_view s);
+const char* kindName(Kind k);
 const char* sourceName(Source s);
 
 inline constexpr double kSubstep = 1.0 / 120.0;
@@ -50,6 +64,8 @@ struct Settings {
     Source source = Source::Wand;
     int maxBubbles = 40;   // Max: bubbles alive at most (the extras are planned to pop on the next beat lines)
     double cluster = 0.5;  // Clst: the chance that two bubbles meeting gently stick together (0..1)
+    bool hearts = false;   // Hart: blown in bonded pairs, each pair drawn as a heart (soap)
+    Kind kind = Kind::Soap;  // Kind: soap bubbles or a ruby glass heart
     std::uint64_t seed = 0;
 };
 
@@ -103,6 +119,11 @@ struct Bubble {
     std::int64_t planLine = 0;  // the line its pop was planned on
     std::array<std::uint32_t, kMaxBonds> bond{};  // ids of the bubbles it shares a wall with (0 = none)
     std::uint32_t id = 0;
+    std::uint32_t mate = 0;  // Hart: the other half of its heart (0 = none)
+    // Ruby: the turn about the heart's own vertical axis (radians), its rate, the rock in the picture (radians,
+    // clockwise) and the rock's seeded phase.
+    double spin = 0, spinV = 0, roll = 0, rollV = 0;
+    double tag = 0;  // the caller's own value, carried along (the guests' hearts: their stage depth)
     int bonds() const {
         int n = 0;
         for (auto b : bond) n += b != 0;
@@ -140,6 +161,17 @@ public:
 
     // Puts a bubble (fully inflated, at rest) at (x, y) with radius r now (tests). Returns its id (0: refused).
     std::uint32_t place(double x, double y, double r);
+    // Blows one heart in now (Hart: two halves of radius r, bonded, inflating) centered at (x, y), moving at (vx, vy)
+    // (frame heights / s): the guests' hearts (Visualizer, Peter 2026-11-28). Returns the left half's id (0: refused,
+    // Max reached).
+    // `tag`: kept on both halves (Bubble::tag).
+    std::uint32_t blowHeart(double x, double y, double r, double vx, double vy, double tag = 0);
+    // Moves the bubble `id` to (x, y) with rest radius r and tag (the guests' hearts: kept in the stage's perspective as
+    // they come towards the camera). Junk is ignored.
+    void reposition(std::uint32_t id, double x, double y, double r, double tag);
+    // Puts a heart (two halves of radius r, bonded, at rest) centered at (x, y) now (tests). Returns the left half's
+    // id (0: refused).
+    std::uint32_t placeHeart(double x, double y, double r);
     // Plans the bubble `id` to pop on the next beat line (tests).
     void planPop(std::uint32_t id);
 
@@ -155,14 +187,26 @@ public:
     double lastDt() const { return lastDt_; }
     // Tremble (the build) and calm (a breakdown's start), 0..1, as of the last step.
     double tremble() const { return tremble_; }
+    // Ruby: the heartbeat (0..~1.2: a lub on the beat, a dub a fifth of a beat later, each decaying fast) and the drop's
+    // flare (1 on the drop's beat line, fading over about a second), as of the last step.
+    double pulse() const { return pulse_; }
+    double flare() const { return flare_; }
     double calm() const { return calm_; }
     // The air's velocity at (x, y) and sim time t (frame heights / s; without Air / Rise scaling): the curl of a
     // seeded noise potential, so it neither converges nor diverges.
     static void airAt(double x, double y, double t, std::uint32_t seed, double& vx, double& vy);
     // The bubble's drawn radius now (r x its inflation).
     static double drawnRadius(const Bubble& b);
-    // The wand (Src wand): where bubbles are blown from and the aim (radians, 0 = +x, y down), for the line k.
+    // The wand (Src wand, side): where bubbles are blown from and the aim (radians, 0 = +x, y down), for the line k.
     void wand(std::int64_t k, double& x, double& y, double& aim) const;
+    // Src side: the side the wand is on for this run (-1 left, blowing right; +1 right, blowing left), seeded.
+    // Src sides: a wand on each side; the bubbles alternate between them.
+    int side() const { return side_; }
+    // The side wand on `side` (-1 left, +1 right) for the line k (Src side and sides).
+    void sideWand(std::int64_t k, int side, double& x, double& y, double& aim) const;
+    // Hart: the point of the heart that the bubble is half of, relative to its center (frame heights, y down).
+    // False when it is not (or no longer) half of a heart.
+    bool heartTip(const Bubble& b, double& tx, double& ty) const;
 
 private:
     void visitLine(std::int64_t k, double beatAt, const Clock& clock, const Controls& c, double frac);
@@ -171,6 +215,7 @@ private:
     void substep(const Controls& c);
     void unbond(Bubble& a, std::uint32_t other);
     Bubble* find(std::uint32_t id);
+    const Bubble* find(std::uint32_t id) const;
     double rand01(std::uint64_t& h) const;
 
     Settings settings_;
@@ -184,8 +229,11 @@ private:
     double lastDrop_ = 0;     // the clock's drop at the last beat line (a drop is a rise past .5)
     bool dropArmed_ = false;  // a drop seen since the last beat line, not yet popped
     double tremble_ = 0, calm_ = 0;
+    double pulse_ = 0, flare_ = 0;
     int queue_ = 0;           // bubbles still to blow in (a bar's puff, released over its 16ths)
     std::uint32_t seed32_ = 0;
+    int side_ = -1;
+    int nextSide_ = -1;  // Src sides: the wand the next bubble comes from
     std::uint32_t nextId_ = 1;
     std::vector<Bubble> bubbles_;
     std::vector<Droplet> droplets_;

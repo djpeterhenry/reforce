@@ -366,10 +366,18 @@ details.library[open] > * + * { margin-top: 8px; }
 .dance { margin-top: 6px; }
 .dance .rh-grid { margin-top: 4px; }
 .dn-more { margin-top: 6px; }
-.dn-random { margin-top: 6px; }
-.dn-random > span { display: block; color: var(--faint); font-size: 12px; margin-bottom: 4px; }
-.dn-random .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }  /* New dancer: 3 a row */
-.dn-random .chips button { min-width: 0; padding: 3px 6px; font-size: 12px; }
+/* Sections (Peter 2026-11-28): a small label, then the buttons in a grid, 3 a row (2 with .two), compact. */
+.dn-sec { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.dn-sec:first-child { margin-top: 2px; }
+.dn-sec > span:first-child { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.dn-sec .rh-grid { margin-top: 2px; }
+.dn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.dn-grid.two { grid-template-columns: repeat(2, 1fr); }
+.dn-grid.one { grid-template-columns: 1fr; }
+.dn-grid button { min-width: 0; padding: 3px 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dn-pick { width: 100%; }
+.dn-pick span { flex: 0 0 auto; }
+.dn-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
 .dn-more > summary { cursor: pointer; color: var(--faint); font-size: 12px; }
 /* The card is narrow: the floor toggle on its own line, then Moves and Social each a full-width row. */
 .row.dancerow { flex-wrap: wrap; row-gap: 6px; }

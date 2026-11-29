@@ -28,6 +28,7 @@
 // Resources at startup (no render-thread allocations): the frame copy (BGRA8, full size, mips).
 
 #include <cstdint>
+#include <vector>
 
 #include "engine/Bubbles.hpp"
 
@@ -49,8 +50,9 @@ struct BubbleGpu {
     float p[4];     // pop seconds (< 0 intact), tear direction x, y, z
     float w[3][4];  // shared walls: normal x, y, distance from the center (px), half length (px; > 0: this bubble
                     // draws the wall, < 0: the other does, 0: none)
+    float h[4];     // Hart: the heart's point x, y relative to the center (px), 1 = half of a heart (else 0), unused
 };
-static_assert(sizeof(BubbleGpu) == 112);
+static_assert(sizeof(BubbleGpu) == 128);
 // Bubble `i` of `sim` for an output `H` px high (its walls from its bonds).
 BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const BubbleLook& look, double H);
 
@@ -72,8 +74,11 @@ public:
 
     // Over `output` (BGRA8, readable; the colorized frame): copies it (with mips) and draws the bubbles and the spray.
     // Nothing is encoded while there are none. `trackAlpha`: the Syphon alpha is tracked (opaque bubbles raise it).
+    // `only` (optional, one entry per sim bubble): draw just the bubbles marked non-zero, and the spray only with
+    // `spray` (the guests' hearts: some behind the dancers, the others in front, in two passes).
     void encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const engine::bubbles::Sim& sim,
-                         const BubbleLook& look, bool trackAlpha);
+                         const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only = nullptr,
+                         bool spray = true);
 
 private:
     MTL::Device* device_ = nullptr;

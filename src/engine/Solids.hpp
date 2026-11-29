@@ -26,7 +26,8 @@
 //   engine/Fifteen.hpp frameAt; no Turn = solved); fifteen: Shuf per frame (1).
 //   rain (engine/Rain.hpp): Rain (literal window | floor), Slid, Bead, Wipe, Max, Seed at load; per frame Dens, Size,
 //   Drz, Clus, Wet, Fog, Refg, Fros, Dpth, Spec, Rim, Spd, Dcay.
-//   bubbles (engine/Bubbles.hpp): Src (literal wand | edge | air), Max, Clst, Seed at load; per frame Blow, Size, Pop,
+//   bubbles (engine/Bubbles.hpp): Src (literal wand | edge | air | side | sides), Kind (literal soap | ruby), Max,
+//   Clst, Hart, Seed at load; per frame Blow, Size, Pop,
 //   Life, Air, Rise, Film, Iris, Swrl, Drn, Bend, Spec, Rim, Dpth, Tint.
 //   knight: Sym, Brd (load), Orbt, Folw, Flsh, Hovr per frame; Turn in hops 0..64, Seed (engine/Knight.hpp).
 //   labyrinth (engine/Labyrinth.hpp): Grid, Beats, Traps (load: cells per side 4..12, 8; beats per run 8..128, 32;

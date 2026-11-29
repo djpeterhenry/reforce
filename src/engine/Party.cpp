@@ -1,0 +1,425 @@
+// reforce extension: confetti and balloons dropped on the dancers (engine/Party.hpp).
+#include "engine/Party.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace reforce::engine::party {
+
+using dance::BodyOut;
+using dance::BodyPart;
+using dance::Frame;
+using dance::Rgb;
+using dance::V3;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+std::uint64_t mix64(std::uint64_t z) {
+    z += 0x9e3779b97f4a7c15ull;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+// Turns a frame by angle a about the world axis k (unit): Rodrigues on each axis.
+V3 turn(V3 v, V3 k, float c, float s) { return v * c + dance::cross(k, v) * s + k * (dot(k, v) * (1.0f - c)); }
+Frame turned(const Frame& f, V3 k, float a) {
+    const float c = std::cos(a), s = std::sin(a);
+    Frame g = f;
+    g.x = dance::normalize(turn(f.x, k, c, s), {1, 0, 0});
+    g.y = dance::normalize(turn(f.y, k, c, s), {0, 1, 0});
+    g.z = dance::normalize(dance::cross(g.x, g.y), {0, 0, 1});
+    g.x = dance::cross(g.y, g.z);  // re-orthonormalized
+    return g;
+}
+
+// Party colors (sRGB): paper, and balloons' latex.
+constexpr Rgb kPaper[] = {{0.93f, 0.16f, 0.22f}, {1.0f, 0.55f, 0.1f}, {1.0f, 0.86f, 0.15f}, {0.25f, 0.78f, 0.35f},
+                          {0.15f, 0.62f, 0.95f}, {0.55f, 0.3f, 0.9f}, {1.0f, 0.4f, 0.7f},  {0.96f, 0.96f, 0.96f}};
+constexpr Rgb kMetal[] = {{1.0f, 0.8f, 0.35f}, {0.85f, 0.87f, 0.92f}, {0.95f, 0.6f, 0.55f}};  // gold, silver, rose
+constexpr Rgb kLatex[] = {{0.9f, 0.1f, 0.14f}, {0.12f, 0.42f, 0.95f}, {1.0f, 0.82f, 0.1f}, {0.2f, 0.75f, 0.3f},
+                          {1.0f, 0.45f, 0.72f}, {0.58f, 0.28f, 0.88f}, {1.0f, 0.5f, 0.08f}, {0.97f, 0.97f, 0.97f}};
+
+V3 closestOnSegment(V3 a, V3 b, V3 p, float& t) {
+    const V3 ab = b - a;
+    const float l2 = dot(ab, ab);
+    t = l2 > 1e-12f ? std::clamp(dot(p - a, ab) / l2, 0.0f, 1.0f) : 0.0f;
+    return a + ab * t;
+}
+
+}  // namespace
+
+float Stage::halfWidthAt(float z) const {
+    const float e = std::max(eyeZ, 0.1f);
+    return halfWidth * std::max(0.5f, (e - z) / e);
+}
+
+Party::Party(std::uint64_t seed) : rng_(mix64(seed ^ 0x7061727479ull)) {
+    confetti_.reserve(kMaxConfetti + 64);
+    balloons_.reserve(kMaxBalloons + 8);
+}
+
+float Party::rand01() {
+    rng_ = mix64(rng_);
+    return float(double(rng_ >> 11) * (1.0 / 9007199254740992.0));
+}
+
+void Party::dropConfetti(int n) {
+    if (n <= 0) n = kConfettiDrop;
+    confettiQueue_ = std::min(kMaxConfetti, confettiQueue_ + n);
+    confettiRate_ = double(confettiQueue_) / 1.5;
+}
+
+void Party::dropBalloons(int n) {
+    if (n <= 0) n = kBalloonDrop;
+    balloonQueue_ = std::min(kMaxBalloons, balloonQueue_ + n);
+    balloonRate_ = double(balloonQueue_) / 1.6;
+}
+
+void Party::clear() {
+    confettiQueue_ = balloonQueue_ = 0;
+    for (Confetto& c : confetti_)
+        if (c.gone < 0) {
+            c.gone = 0;
+            c.wait = 0.9f * rand01();
+        }
+    for (Balloon& b : balloons_)
+        if (b.pop < 0) {
+            b.pop = 0;
+            b.wait = 1.0f * rand01();
+        }
+}
+
+void Party::spawnConfetto(const Stage& st) {
+    Confetto c;
+    const float z = st.zBack - 0.15f + (st.zFront + 0.35f - st.zBack) * rand01();
+    const float hw = st.halfWidthAt(z) * 0.98f;
+    c.p = {(2.0f * rand01() - 1.0f) * hw, st.ceiling + 0.05f + 0.6f * rand01(), z};
+    c.v = {0.0f, -0.25f, 0.0f};
+    c.f = turned(turned(Frame{}, {0, 1, 0}, 2 * kPi * rand01()), dance::normalize({rand01() - 0.5f, 0.2f, rand01() - 0.5f}),
+                 kPi * rand01());
+    c.axis = dance::normalize({rand01() - 0.5f, rand01() - 0.5f, rand01() - 0.5f}, {1, 0, 0});
+    c.spin = (rand01() < 0.5f ? -1.0f : 1.0f) * (5.0f + 7.0f * rand01());
+    c.flutter = 2 * kPi * rand01();
+    c.len = 0.03f + 0.015f * rand01();
+    c.wid = 0.014f + 0.006f * rand01();
+    c.metal = rand01() < 0.2f;
+    c.color = c.metal ? kMetal[std::size_t(rand01() * 3) % 3] : kPaper[std::size_t(rand01() * 8) % 8];
+    // Over the cap: the oldest still here shrink away.
+    int here = 0;
+    for (const Confetto& o : confetti_) here += o.gone < 0;
+    if (here >= kMaxConfetti)
+        for (Confetto& o : confetti_)
+            if (o.gone < 0) {
+                o.gone = 0;
+                break;
+            }
+    if (int(confetti_.size()) < kMaxConfetti + 64) confetti_.push_back(c);
+}
+
+void Party::spawnBalloon(const Stage& st) {
+    Balloon b;
+    const float z = st.zBack + (st.zFront + 0.2f - st.zBack) * rand01();
+    const float hw = st.halfWidthAt(z) * 0.8f;
+    b.p = {(2.0f * rand01() - 1.0f) * hw, st.ceiling + 0.15f + 0.8f * rand01(), z};
+    b.v = {0.05f * (rand01() - 0.5f), -0.15f, 0.05f * (rand01() - 0.5f)};
+    b.f = turned(Frame{}, dance::normalize({rand01() - 0.5f, 0.0f, rand01() - 0.5f}, {1, 0, 0}), 0.5f * (rand01() - 0.5f));
+    b.w = {0.6f * (rand01() - 0.5f), 0.6f * (rand01() - 0.5f), 0.6f * (rand01() - 0.5f)};
+    b.r = 0.105f + 0.03f * rand01();
+    b.metal = rand01() < 0.15f;
+    b.color = b.metal ? kMetal[std::size_t(rand01() * 2) % 2] : kLatex[std::size_t(rand01() * 8) % 8];
+    int here = 0;
+    for (const Balloon& o : balloons_) here += o.pop < 0;
+    if (here >= kMaxBalloons)
+        for (Balloon& o : balloons_)
+            if (o.pop < 0) {
+                o.pop = 0;
+                break;
+            }
+    if (int(balloons_.size()) < kMaxBalloons + 8) balloons_.push_back(b);
+}
+
+void Party::release(const Stage& st, double dt) {
+    if (confettiQueue_ > 0) {
+        confettiCarry_ += confettiRate_ * dt;
+        while (confettiCarry_ >= 1.0 && confettiQueue_ > 0) {
+            spawnConfetto(st);
+            confettiCarry_ -= 1.0;
+            --confettiQueue_;
+        }
+    } else {
+        confettiCarry_ = 0;
+    }
+    if (balloonQueue_ > 0) {
+        balloonCarry_ += balloonRate_ * dt;
+        while (balloonCarry_ >= 1.0 && balloonQueue_ > 0) {
+            spawnBalloon(st);
+            balloonCarry_ -= 1.0;
+            --balloonQueue_;
+        }
+    } else {
+        balloonCarry_ = 0;
+    }
+}
+
+void Party::flyConfetti(const Stage& st, double hd) {
+    const float h = float(hd);
+    for (Confetto& c : confetti_) {
+        c.age += h;
+        if (c.gone >= 0) {
+            if (c.wait > 0) c.wait -= h;
+            else c.gone += h;
+        }
+        if (c.landed) continue;
+        // Falls at a slow terminal speed, slower while its face meets the air; flutters sideways as it tumbles.
+        const float face = std::fabs(c.f.z.y);
+        const float fall = 0.2f + 0.28f * (1.0f - face);
+        c.flutter += h * 3.0f;
+        const V3 target{0.12f * std::sin(c.flutter) * face, -fall, 0.08f * std::cos(1.3f * c.flutter) * face};
+        const float k = 1.0f - std::exp(-h / 0.3f);
+        c.v = c.v + (target - c.v) * k;
+        c.p = c.p + c.v * h;
+        c.f = turned(c.f, c.axis, c.spin * h);
+        if (c.p.y <= 0.002f) {
+            // Down: flat on the floor, turned at random.
+            c.landed = true;
+            c.p.y = 0.0015f;
+            c.v = {0, 0, 0};
+            const float a = std::atan2(c.f.y.x, c.f.y.z) + 0.3f * (rand01() - 0.5f);
+            c.f.z = {0, 1, 0};
+            c.f.y = {std::sin(a), 0, std::cos(a)};
+            c.f.x = dance::cross(c.f.y, c.f.z);
+        }
+        (void)st;
+    }
+    confetti_.erase(std::remove_if(confetti_.begin(), confetti_.end(),
+                                   [](const Confetto& c) {
+                                       return c.gone > 1.2f || !std::isfinite(c.p.x) || !std::isfinite(c.p.y) ||
+                                              c.p.y < -1.0f || c.age > 3600.0f * 4;
+                                   }),
+                    confetti_.end());
+}
+
+void Party::flyBalloons(const Stage& st, double hd) {
+    const float h = float(hd);
+    const float zMin = st.zBack - 0.15f, zMax = st.zFront + 0.45f;
+    for (Balloon& b : balloons_) {
+        b.age += h;
+        if (b.pop >= 0) {
+            if (b.wait > 0) b.wait -= h;
+            else b.pop += h;
+            continue;
+        }
+        // Air-filled: a little gravity against a lot of drag (terminal speed about .45 stage units a second).
+        b.v.y -= 0.9f * h;
+        b.v = b.v * std::exp(-2.0f * h);
+        b.p = b.p + b.v * h;
+        // The floor: a bounce, and it rolls.
+        if (b.p.y < b.r) {
+            b.p.y = b.r;
+            if (b.v.y < 0) b.v.y = -b.v.y * 0.55f;
+            b.v.x *= std::exp(-0.8f * h);
+            b.v.z *= std::exp(-0.8f * h);
+            const V3 roll = dance::cross({0, 1, 0}, {b.v.x, 0, b.v.z}) * (1.0f / b.r);
+            b.w = b.w + (roll - b.w) * (1.0f - std::exp(-8.0f * h));
+        }
+        // The floor's area: soft walls.
+        const float hw = st.halfWidthAt(b.p.z) * 0.95f - b.r;
+        if (b.p.x < -hw) {
+            b.p.x = -hw;
+            if (b.v.x < 0) b.v.x = -b.v.x * 0.5f;
+        }
+        if (b.p.x > hw) {
+            b.p.x = hw;
+            if (b.v.x > 0) b.v.x = -b.v.x * 0.5f;
+        }
+        if (b.p.z < zMin) {
+            b.p.z = zMin;
+            if (b.v.z < 0) b.v.z = -b.v.z * 0.5f;
+        }
+        if (b.p.z > zMax) {
+            b.p.z = zMax;
+            if (b.v.z > 0) b.v.z = -b.v.z * 0.5f;
+        }
+        // Turning: slows in the air, a slow pull back to knot-down.
+        b.w = b.w * std::exp(-0.6f * h);
+        const V3 up = dance::cross(b.f.y, {0, 1, 0});
+        b.w = b.w + up * (1.2f * h);
+        const float wl = dance::length(b.w);
+        if (wl > 1e-5f) b.f = turned(b.f, b.w * (1.0f / wl), wl * h);
+        // Speed limit.
+        const float sp = dance::length(b.v);
+        if (sp > 4.0f) b.v = b.v * (4.0f / sp);
+    }
+    // Balloons against each other.
+    for (std::size_t i = 0; i < balloons_.size(); ++i)
+        for (std::size_t j = i + 1; j < balloons_.size(); ++j) {
+            Balloon &a = balloons_[i], &b = balloons_[j];
+            if (a.pop >= 0 || b.pop >= 0) continue;
+            V3 d = b.p - a.p;
+            const float dl = dance::length(d), R = a.r + b.r;
+            if (dl >= R || dl < 1e-6f) continue;
+            const V3 n = d * (1.0f / dl);
+            const float pen = R - dl;
+            a.p = a.p - n * (0.5f * pen);
+            b.p = b.p + n * (0.5f * pen);
+            const float vn = dot(b.v - a.v, n);
+            if (vn < 0) {
+                a.v = a.v + n * (0.8f * vn);
+                b.v = b.v - n * (0.8f * vn);
+            }
+        }
+    balloons_.erase(std::remove_if(balloons_.begin(), balloons_.end(),
+                                   [](const Balloon& b) {
+                                       return b.pop > 0.12f || !std::isfinite(b.p.x) || !std::isfinite(b.p.y);
+                                   }),
+                    balloons_.end());
+}
+
+void Party::touchDancers(const Stage& st, const BodyOut* bodies, int bodyCount, double dt) {
+    (void)st;
+    const float inv = dt > 1e-4 ? float(1.0 / dt) : 0.0f;
+    if (int(prevParts_.size()) < bodyCount) prevParts_.resize(std::size_t(bodyCount));
+    if (int(prevFeet_.size()) < bodyCount) prevFeet_.resize(std::size_t(bodyCount));
+    for (int k = 0; k < bodyCount; ++k) {
+        const BodyOut& body = bodies[k];
+        auto& prev = prevParts_[std::size_t(k)];
+        const bool track = prev.size() == body.parts.size() && inv > 0;
+        if (body.parts.empty()) {
+            prev.clear();
+            continue;
+        }
+        // Balloons: every part is a capsule; a balloon inside one is pushed out and takes the part's speed there.
+        for (Balloon& b : balloons_) {
+            if (b.pop >= 0) continue;
+            const float dx = b.p.x - body.rootFloor.x, dz = b.p.z - body.rootFloor.z;
+            if (dx * dx + dz * dz > 0.6f * 0.6f || b.p.y - b.r > body.headTop + 0.1f) continue;
+            for (std::size_t i = 0; i < body.parts.size(); ++i) {
+                const BodyPart& part = body.parts[i];
+                const V3 a = part.frame.o, e = part.frame.o + part.frame.y * part.len;
+                const float pr = std::max(part.r0, part.r1) * std::max(part.scaleX, part.scaleZ);
+                float t;
+                const V3 q = closestOnSegment(a, e, b.p, t);
+                V3 d = b.p - q;
+                const float dl = dance::length(d), R = b.r + pr;
+                if (dl >= R) continue;
+                const V3 n = dl > 1e-6f ? d * (1.0f / dl) : V3{0, 1, 0};
+                b.p = q + n * R;
+                V3 vq{0, 0, 0};
+                if (track) {
+                    const V3 va = (a - prev[i][0]) * inv, ve = (e - prev[i][1]) * inv;
+                    vq = va + (ve - va) * t;
+                    const float vl = dance::length(vq);
+                    if (vl > 6.0f) vq = vq * (6.0f / vl);
+                }
+                const V3 rel = b.v - vq;
+                const float vn = dot(rel, n);
+                if (vn < 0) {
+                    b.v = b.v - n * (1.6f * vn);  // bounce (restitution .6)
+                    // A glancing touch drags it along a little, and sets it spinning.
+                    const V3 tang = rel - n * vn;
+                    b.v = b.v - tang * 0.25f;
+                    b.w = b.w + dance::cross(n, tang) * (-2.0f / b.r);
+                    if (-vn > 0.3f) ++hits_;
+                }
+            }
+        }
+        // Confetti on the floor: a foot shuffling through kicks it up.
+        if (track && k < int(prevFeet_.size()))
+            for (int s = 0; s < 2; ++s) {
+                const V3 ft = body.feet[s];
+                const V3 fv = (ft - prevFeet_[std::size_t(k)][std::size_t(s)]) * inv;
+                const float speed = std::sqrt(fv.x * fv.x + fv.z * fv.z);
+                if (ft.y > 0.1f || speed < 0.35f || speed > 8.0f) continue;
+                for (Confetto& c : confetti_) {
+                    if (!c.landed || c.gone >= 0) continue;
+                    const float dx = c.p.x - ft.x, dz = c.p.z - ft.z;
+                    if (dx * dx + dz * dz > 0.07f * 0.07f) continue;
+                    c.landed = false;
+                    c.p.y = 0.01f;
+                    c.v = {fv.x * 0.6f + 0.3f * (rand01() - 0.5f), 0.5f + 0.6f * rand01(), fv.z * 0.6f + 0.3f * (rand01() - 0.5f)};
+                    c.axis = dance::normalize({rand01() - 0.5f, rand01() - 0.5f, rand01() - 0.5f}, {1, 0, 0});
+                    c.spin = (rand01() < 0.5f ? -1.0f : 1.0f) * (8.0f + 8.0f * rand01());
+                    ++kicks_;
+                }
+            }
+        prev.resize(body.parts.size());
+        for (std::size_t i = 0; i < body.parts.size(); ++i)
+            prev[i] = {body.parts[i].frame.o, body.parts[i].frame.o + body.parts[i].frame.y * body.parts[i].len};
+        prevFeet_[std::size_t(k)] = {body.feet[0], body.feet[1]};
+    }
+    for (int k = bodyCount; k < int(prevParts_.size()); ++k) prevParts_[std::size_t(k)].clear();
+}
+
+void Party::step(double dt, const Stage& stage, const BodyOut* bodies, int bodyCount) {
+    if (!std::isfinite(dt) || dt <= 0) return;
+    dt = std::min(dt, 0.25);
+    release(stage, dt);
+    carry_ += dt;
+    int n = 0;
+    while (carry_ >= kSubstep && n < 30) {
+        flyConfetti(stage, kSubstep);
+        flyBalloons(stage, kSubstep);
+        carry_ -= kSubstep;
+        ++n;
+    }
+    if (n == 30) carry_ = 0;
+    if (bodies && bodyCount > 0) touchDancers(stage, bodies, bodyCount, dt);
+    else prevParts_.clear();
+}
+
+void Party::parts(std::vector<BodyPart>& out) const {
+    for (const Confetto& c : confetti_) {
+        const float s = c.gone < 0 ? 1.0f : std::max(0.0f, 1.0f - c.gone / 1.2f);
+        if (s <= 0.02f) continue;
+        BodyPart p;
+        p.frame = c.f;
+        p.len = c.len * s;
+        p.r0 = p.r1 = 0.5f * c.wid * s;
+        p.frame.o = c.p - c.f.y * (0.5f * p.len);
+        p.scaleZ = 0.12f;  // a flat strip, its face along local z
+        p.color0 = p.color1 = c.color;
+        p.fabric[0] = p.fabric[1] = c.metal ? 1 : 0;
+        p.outline = false;
+        out.push_back(p);
+    }
+    for (const Balloon& b : balloons_) {
+        // Popping: swells a touch, then it's gone.
+        const float s = b.pop < 0 || b.wait > 0 ? 1.0f : 1.0f + 1.5f * b.pop;
+        if (b.pop > 0.08f) continue;
+        // One smooth surface: a sphere stretched a little along its axis (a single part, so no seams), and the tied
+        // neck under it: pinched where it meets the balloon, a little rolled ring at the end.
+        BodyPart p;
+        p.frame = b.f;
+        const float r = b.r * s;
+        p.len = 0.0f;
+        p.r0 = p.r1 = 1.08f * r;  // along the axis
+        p.scaleX = p.scaleZ = 0.92f;  // across it (x 1.08: about r)
+        p.frame.o = b.p;
+        p.color0 = p.color1 = b.color;
+        p.fabric[0] = p.fabric[1] = b.metal ? 1 : 5;  // foil, or glossy latex
+        out.push_back(p);
+        BodyPart knot;
+        knot.frame = b.f;
+        knot.len = 0.016f * s;
+        knot.frame.o = b.p - b.f.y * (1.08f * r + knot.len - 0.004f);
+        knot.r0 = 0.011f * s;  // the ring
+        knot.r1 = 0.005f * s;  // the pinch
+        knot.color0 = knot.color1 = b.color;
+        knot.fabric[0] = knot.fabric[1] = b.metal ? 1 : 5;
+        knot.outline = false;
+        out.push_back(knot);
+    }
+}
+
+void Party::shadows(std::vector<std::array<float, 4>>& out) const {
+    for (const Balloon& b : balloons_) {
+        if (b.pop >= 0 && b.wait <= 0) continue;
+        const float h = std::max(0.0f, b.p.y - b.r);
+        out.push_back({b.p.x, b.p.z, b.r * 1.1f + 0.15f * h, 0.7f * std::clamp(1.0f - h / 2.0f, 0.0f, 1.0f)});
+    }
+}
+
+}  // namespace reforce::engine::party

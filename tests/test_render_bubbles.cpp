@@ -9,6 +9,8 @@
 //   - cost at 1920x1080 with Max bubbles and a spray; no render-thread allocations
 #include <doctest/doctest.h>
 
+#include <chrono>
+
 #include "PerfBudget.hpp"
 
 #include <Foundation/Foundation.hpp>
@@ -321,6 +323,104 @@ TEST_CASE("bubbles render: a pop opens a hole around the tear; a cluster's wall 
     CHECK(r.diff(int(p.x * 360.0) - 10, int(p.y * 360.0)) < 25);
 }
 
+TEST_CASE("bubbles render: a heart's wall runs down to its point; the notch and the outside stay clear") {
+    if (!device()) return;
+    Rig r(640, 360);
+    const double A = 640.0 / 360.0;
+    bub::Settings hs;
+    hs.seed = 3;
+    bub::Sim h(hs, A, 0.0);
+    h.step(0.0, quiet(), {});
+    const double R = 0.16;
+    REQUIRE(h.placeHeart(0.5 * A, 0.4, R) != 0);
+    for (int i = 1; i <= 240; ++i) h.step(i / 120.0, quiet(), {});
+    REQUIRE(h.bubbles().size() == 2);
+    const bub::Bubble& p = h.bubbles()[0];
+    const bub::Bubble& q = h.bubbles()[1];
+    double tx, ty;
+    REQUIRE(h.heartTip(p, tx, ty));
+    const double cx = 0.5 * (p.x + q.x) * 360.0, cy = 0.5 * (p.y + q.y) * 360.0, rp = R * 360.0;
+    const double tipY = (p.y + ty) * 360.0;
+    CHECK(tipY > cy + 1.5 * rp);
+    CHECK(tipY < cy + 2.0 * rp);
+    // The upper half of the background checkered, to show the bend; the lower plain gray for the checks.
+    r.fillGray(40);
+    r.draw(h, render::BubbleLook{});
+    r.save("bubble_heart");
+    // The wall: bright from the top of the lobes' meeting down towards the point (below the spheres too).
+    int bright = 0, n = 0;
+    for (double y = cy + 0.95 * rp; y < tipY - 6; y += 6, ++n)
+        bright += r.r(int(cx), int(y)) + r.g(int(cx), int(y)) > 2 * 40 + 40;
+    CHECK(n >= 5);
+    CHECK(bright >= n - 1);
+    // The notch above the wall, between the lobes, and beside the point: the frame untouched.
+    CHECK(r.diff(int(cx), int(cy - 1.0 * rp)) < 3);
+    CHECK(r.diff(int(cx - 1.25 * rp), int(cy + 1.3 * rp)) < 3);
+    CHECK(r.diff(int(cx + 1.25 * rp), int(cy + 1.3 * rp)) < 3);
+    CHECK(r.diff(int(cx), int(tipY + 6)) < 3);
+    // Just inside the lower outline (the drawn-out film): the rim's reflection.
+    CHECK(r.diff(int(cx - 0.55 * rp), int(cy + 1.1 * rp)) > 6);
+}
+
+TEST_CASE("bubbles render: the ruby heart: red glass, the outside untouched; cost at 1080p") {
+    if (!device()) return;
+    Rig r(640, 360);
+    const double A = 640.0 / 360.0;
+    // The ruby: its middle shows the frame through red glass (red kept, green and blue absorbed), outside untouched.
+    {
+        bub::Settings st;
+        st.kind = bub::Kind::Ruby;
+        bub::Sim s(st, A, 0.0);
+        s.step(0.0, quiet(), {});
+        REQUIRE(s.place(0.5 * A, 0.45, 0.12) != 0);
+        r.fillGray(120);
+        render::BubbleLook look;
+        look.tint = 0;
+        look.spec = 0;
+        r.draw(s, look);
+        r.save("heart_ruby");
+        const int cx = int(0.5 * A * 360.0), cy = int(0.45 * 360.0);
+        int red = 0;
+        for (int dy = -20; dy <= 20; dy += 5)
+            for (int dx = -20; dx <= 20; dx += 5) red += r.r(cx + dx, cy + dy) > r.g(cx + dx, cy + dy) + 40;
+        CHECK(red >= 70);
+        CHECK(r.diff(cx, cy - int(0.12 * 360 * 1.8 * 0.75)) < 3);  // above the lobes
+        CHECK(r.diff(cx + int(0.12 * 360 * 1.8 * 0.8), cy) < 3);   // beside it
+    }
+    // Cost: a big stone at 1920x1080.
+    Rig big(1920, 1080);
+    {
+        const bub::Kind kind = bub::Kind::Ruby;
+        bub::Settings st;
+        st.kind = kind;
+        st.seed = 4;
+        st.source = bub::Source::Air;
+        st.maxBubbles = 1;
+        bub::Sim s(st, 1920.0 / 1080.0, 0.0);
+        bub::Controls c;
+        c.blow = 1;
+        c.size = 260;
+        for (int f = 1; f <= 60 * 20; ++f) {
+            bub::Clock k;
+            k.on = true;
+            k.beat = 2.0 * f / 60.0;
+            k.bar = k.beat / 4;
+            k.phrase = k.bar / 16;
+            s.step(f / 60.0, c, k);
+        }
+        big.fillGray(40);
+        double best = 1e9;
+        for (int i = 0; i < 8; ++i) {
+            const auto t0 = std::chrono::steady_clock::now();
+            big.draw(s, render::BubbleLook{});
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+        MESSAGE(std::string(bub::kindName(kind)) << " at 1080p: " << s.bubbles().size() << " hearts, " << best
+                                                              << " ms best (wall clock, encode to done)");
+        CHECK(best < 12.0);
+    }
+}
+
 TEST_CASE("bubbles render: junk looks draw sanely; nothing without bubbles") {
     if (!device()) return;
     Rig r(320, 180);
@@ -447,6 +547,71 @@ TEST_CASE("bubbles render: preview frames (REFORCE_BUBBLES_PREVIEW)") {
             });
             r.draw(s, render::BubbleLook{});
             r.save((std::string("seq_pop_") + std::to_string(shot++)).c_str());
+        }
+    }
+    {
+        // The ruby heart: one, turning, beating; a drop at 6 s flares it.
+        bub::Settings st;
+        st.seed = 2;
+        st.kind = bub::Kind::Ruby;
+        st.source = bub::Source::Air;
+        st.maxBubbles = 1;
+        bub::Sim sim(st, 960.0 / 540.0, 0.0);
+        bub::Controls c;
+        c.blow = 1;
+        c.size = 150;
+        render::BubbleLook look;
+        look.tint = 0;
+        int shot = 0;
+        for (int f = 1; f <= 60 * 9; ++f) {
+            const double t = f / 60.0;
+            bub::Clock k;
+            k.on = true;
+            k.beat = 2 * t;
+            k.bar = k.beat / 4;
+            k.phrase = k.bar / 16;
+            k.drop = t > 6.0 && t < 7.0 ? 1.0 : 0.0;
+            sim.step(t, c, k);
+            if (f != 150 && f != 210 && f != 300 && f != 362 && f != 420 && f != 500) continue;
+            r.fill([&](int x, int y, std::uint8_t* p) {
+                p[0] = std::uint8_t(60 + 40 * ((x / 40 + y / 40) % 2));
+                p[1] = std::uint8_t(30 + y / 6);
+                p[2] = std::uint8_t(40 + x / 8);
+            });
+            r.draw(sim, look);
+            r.save((std::string("seq_ruby_") + std::to_string(shot++)).c_str());
+        }
+    }
+    for (int hearts = 0; hearts < 2; ++hearts) {
+        // Src sides (bubbles blown in low from both sides) and hearts (Hart, from the wand).
+        bub::Settings st;
+        st.seed = 3;
+        st.source = hearts ? bub::Source::Wand : bub::Source::Sides;
+        st.hearts = hearts == 1;
+        st.maxBubbles = hearts ? 32 : 40;
+        bub::Sim sim(st, 960.0 / 540.0, 0.0);
+        bub::Controls c;
+        c.blow = hearts ? 3 : 7;
+        c.size = hearts ? 60 : 50;
+        c.pop = hearts ? 0.5 : 1;
+        c.air = 0.8;
+        c.rise = hearts ? 0.8 : 0.6;
+        for (int f = 1; f <= 60 * 20; ++f) {
+            const double t = f / 60.0;
+            bub::Clock k;
+            k.on = true;
+            k.beat = 2 * t;
+            k.bar = k.beat / 4;
+            k.phrase = k.bar / 16;
+            sim.step(t, c, k);
+            if (f % (60 * 5) != 0) continue;
+            r.fill([&](int x, int y, std::uint8_t* p) {
+                p[0] = std::uint8_t(60 + 40 * ((x / 40 + y / 40) % 2));
+                p[1] = std::uint8_t(30 + y / 6);
+                p[2] = std::uint8_t(40 + x / 8);
+            });
+            r.draw(sim, render::BubbleLook{});
+            r.save((std::string(hearts ? "seq_hearts_" : "seq_side_") + std::to_string(f / 300)).c_str());
         }
     }
     for (bub::Source src : {bub::Source::Wand, bub::Source::Edge, bub::Source::Air}) {

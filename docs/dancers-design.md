@@ -649,7 +649,9 @@ on the Dancers card. **2026-11-20: the see-through floor was removed** (Peter: "
 only option"); the setting, the selector and the shader branch are gone.
 
 - Mirror: the floor is opaque out to the frame's sides. Per pixel, the view ray reflects off the floor (it comes from
-  the eye's mirror image below the floor) and is followed back to a wall at z = -2 (where the floor fades out behind
+  the eye's mirror image below the floor) and is followed back to a wall at z = -2 (where the floor stops, on a tile line, since 2026-11-28: a hard edge as
+  though the visuals were a wall standing on the floor, the last .4 of floor a little darker where the wall shades it;
+  before, it faded out over the last tile behind
   the dancers); that wall point is projected with the stage camera and the visuals there (the full-resolution frame,
   with a little of its blurred copy: slightly glossy) are what the floor shows. Fresnel: stronger towards the back.
   Lit tiles glow on top; the grout dulls the reflection. Behind the floor's edge the visuals themselves are the wall.
@@ -1309,3 +1311,104 @@ or for breakdowns only), so the rotation is the other eight.
   reflection fills in as the tiles dim (it is weighted by 1 - .45 lit). 1 is the floor as it was. The card's Look
   section has the slider and the Floor vibe picker (Auto, or one vibe held: `beatset dancevibe`, not saved).
 - Cost: one float4 pair more in StageU; per pixel the same work as before outside a fade. No allocations.
+
+## Confetti and balloons (Peter 2026-11-28)
+
+Dropped on the dancers by hand: the Dancers card's **Confetti**, **Balloons** and **Clear** (beatset `confetti drop|N`,
+`balloons drop|N`, `partyclear`). Peter wanted them to read as part of the dance floor, and the balloons knocked around
+by the dancers. `engine/Party` simulates them in stage units (the dancers' world); the stage pass draws them as extra
+body parts (`DancerStage::props`, packed after the dancers), so they get the dancers' depth (in front of and behind
+them per pixel), light from the visuals, outlines, the floor's reflection and its blob shadows (`extraShadows`, shared
+with the guests' hearts; kMaxShadows 160).
+
+- **Confetti** (900 a drop, released over 1.5 s; at most 1600, more: the oldest shrink away): paper strips 3-4.5 x
+  1.4-2 cm-ish (stage units .03-.045 x .014-.02), flat capsules (scaleZ .12), party colors, one in five metallic (the
+  lame fabric). They start just above the frame's top edge over the whole floor (from the camera: `Stage::ceiling`
+  from the frame's top at z = 0, the width widening towards the back), tumble about a seeded axis (5-12 rad/s), fall at
+  .2-.48 a second (slower while their face meets the air) and flutter sideways; on the floor they lie flat at a random
+  turn and stay. A foot within 7 cm, low (under .1) and moving at .35-8 a second kicks them up (60 % of the foot's
+  speed, .5-1.1 up, a fast tumble), and they land again. Clear: they shrink away over 1.2 s, staggered.
+- **Balloons** (24 a drop over 1.6 s; at most 40, more: the oldest pop): radius .105-.135 (a bit bigger than a
+  head): one part, a sphere stretched 8 % along its axis (narrowed to .92 across: an egg, no seams; Peter 2026-11-28:
+  the first try, a capsule with a bigger top end, read as two spheres), and a tied neck under it (pinched, a little
+  ring at the end). Glossy latex (fabric 5 in the stage shader): smooth light with no toon step (the dancers' two-band
+  ramp drew a hard line across a big balloon), the visuals' light sampled much blurrier than for a dancer (a sharp
+  edge in the visuals split a balloon down the middle), the color glowing through at the edges, a small sharp
+  highlight with a soft halo and a dimmer second one; party colors, 15 % gold or silver foil. Air-filled: gravity .9 against drag 2 (terminal
+  ~.45 a second); on the floor they bounce (.55) and roll (friction, the spin following the roll); soft walls keep them
+  on the floor's area; they push each other apart. Every dancer's body part is a capsule: a balloon inside one is
+  pushed out and bounces off the part's own velocity there (from its ends at the last step; restitution .6, a glancing
+  touch drags it a little and sets it spinning), so arms, heads and kicking feet knock them around. They keep turning
+  back to knot-down slowly. Clear: they pop (a quick swell, gone), staggered over a second.
+- Substeps 1/120 s for the flight, contacts with the bodies once per step; seeded and deterministic; tested
+  (test_engine_party.cpp).
+
+## Mirror ball, low fog and CO2 (Peter 2026-11-28)
+
+Special moments for the dance floor, set off by hand from the Dancers card (**Mirror ball**, **Fog**, **CO₂**, **CO₂
+chase**, **CO₂ on drops**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`, `co2drops`; session only). Picked
+by Peter from a list of ideas ("make them cool"). `engine/StageFx` decides where things are and when (pure, unit-tested:
+tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pass and one pass after it
+(tests/test_render_dancers.cpp checks the spots, the fog and a jet on the GPU).
+
+- **Mirror ball** (engine::stagefx::MirrorBall): radius .2 (about 8 % of the frame height), hung over the back half of
+  the floor (z -.9) a little under a fifth of the way down the frame. Turned on, it comes down on its cable from above
+  the frame (3.5 s, eased), swings a little as it stops (a damped pendulum, gone in about 4 s), and on the next bar line
+  two pin spots (upper left and upper right, in front) click on with a flash (up to 1.8 for a third of a second). It
+  turns one turn per 64 beats (16 bars) at the tempo. Off: the spots go out on the next beat (in a blink), then it goes
+  back up (2.5 s). Changing your mind halfway is smooth. While the spots are on, the floor's tiles step back to .45 of
+  Floor lights (spots on a lit floor hardly show).
+  - The ball is a stage part (fabric 6): flat mirrors in 16 rows of latitude, each band with as many as fit round it,
+    every band turned by its own offset; each mirror reflects the visuals around it at its own angle and brightness,
+    dark grout between them; a mirror turning a pin spot at the camera blazes, with a star glint on it (an additive
+    sprite per mirror, from the same layout). Cap and cable (out of the top of the frame) are parts too, so it gets the
+    outline, the depth and the dancers' light.
+  - The spots come from a finer layout (46 rows, about 2,700 mirrors): a world point is lit when the mirror whose normal
+    lies halfway between the way to it and the way to a pin spot holds it inside its beam (half-angle .016 rad), each
+    mirror a little brighter or dimmer than the next. The same function lights the floor, the dancers (facing the ball;
+    not in the floor's reflection), the wall of visuals (a plane at the wall behind everything, added at .5) and the top
+    of the low fog (where the ray first meets thick fog: the spots bend over the billows). Spot color: warm white, a
+    quarter towards the visuals' colors on that pin spot's side.
+  - Beams in the haze: one thin quad from the ball to where the beam lands (the floor, the wall, or out of the frame;
+    never close past the camera), as wide as the beam's cone there, from a random half of the mirrors (every mirror still
+    throws its spot; half the cost and less of a hedgehog), depth tested against the dancers, brighter in the low fog.
+    The two pin spots' own beams come in from off the frame.
+- **Low fog** (engine::stagefx::Fog): rolls in from both sides of the floor over 8 s, lies a little under knee height
+  with a rolling top (a 32³ tiling noise volume, two octaves, drifting), and thins away over 9 s when turned off. Lit by
+  a soft cool stage wash (so it reads over dark visuals too), by the visuals behind it (or the studio light, by
+  Lighting), and by the tiles under it (the floor's tile light rendered from above into a small mipmapped image: the
+  higher the fog, the blurrier and dimmer). The dancers stir it: a 64 x 32 grid over the floor of how much fog was
+  pushed away: legs standing in it a little, moving feet more the faster they go, floor work a wide patch; it fills back
+  in over about 2 s and spreads. Drawn per pixel after the stage pass: a ray from the eye to the first thing it meets
+  (the stage pass now keeps each pixel's distance from the eye in a third target), 20 steps through the fog's layer,
+  laid over the stage (and the Syphon alpha's opaque target).
+- **CO2 jets**: four along the back in front of the visuals and one at each front corner leaning in. A blast opens on
+  the next beat (at once when pressed within a sixth of a beat after one) for 1.6 s; a chase opens them left to right a
+  sixteenth apart, .55 s each. A jet's front shoots up at 9 units a second to 3.4, the column widening as it goes,
+  ragged and churning (the noise rising through it), dense and cold white, lit a little by the room; closed, it lifts off
+  the floor, spreads and fades in about 1.5 s. Blowing leaves fog lying on the floor (more the longer they blow), which
+  fades over several seconds, with or without the fog machine. Marched per jet inside a cone round its axis (16 steps).
+  **CO₂ on drops** fires a blast on every drop the drop detector reports (SYNC_DROP; the drop is on a beat).
+- Cost at 1080p (offline, five dancers): the stage alone .57 ms GPU; with the ball 1.30; with the fog 1.10; both 1.97;
+  both with CO2 blasting 2.2 (p99 3.5).
+- A pitfall found on the way: the noise volume's blur, built with -O2, was auto-vectorized across its wrap-around and
+  read past the end of the array, so the fog's texture was garbage that changed from build to build (the fog vanished
+  in some runs and not others). The blur loop is not vectorized now; Guard Malloc (DYLD_INSERT_LIBRARIES=
+  /usr/lib/libgmalloc.dylib) found it.
+- **Spot colors** (Peter 2026-11-28: "light the mirror ball in red or blue instead of white"): the card's **Spots**
+  (`reforce.Dancer.BallColor`, saved; `beatset ballcolor`): white (warm white, a quarter from the visuals' colors on that
+  spot's side; the default), visuals (all from the visuals), red, blue, green, purple, pink, amber, and redblue (the left
+  pin spot red, the right one blue). engine::stagefx::spotColors; everything the spots light takes it (floor, dancers,
+  wall, fog, beams, the ball's own mirrors and glints). A colored spot is lifted to about the brightness of a white one
+  (pure red or blue carries much less light; at most 2.2x). Changes at once, also while lit.
+- **The card** (Peter 2026-11-28, "clean up and organize the buttons"): labeled sections, compact grids: Stage (Hide
+  dancers, Max dancers, the guests' status), New dancer, Party (Confetti, Balloons, Sweep up), Mirror ball & fog (the two
+  toggles, Spots), CO₂ (Blast, Chase, On drops); then the folded Look, Mocap moves and Past guests.
+- **Only with the dance floor** (Peter 2026-11-28: "all of this dance stuff should only work when there's a dance floor
+  present"): with nobody dancing, Confetti, Balloons, CO₂ and turning the Mirror ball or Fog on are refused (beatset
+  answers "nobody is dancing"; the card greys those buttons out, a toggle that is on can still be turned off). Half a
+  second after the last dancer leaves (a dancer swap never empties the stage), everything goes with the floor: the
+  spots go out and the ball goes up, the fog and what CO2 left thin away in about 2 s (Fog::clearAway), the party is
+  swept up, a CO2 blast still waiting for its beat is called off. CO₂ on drops fires only with someone dancing. The
+  guests' hearts are not floor things: they still float up from the corner with nobody on stage.
+

@@ -73,8 +73,13 @@ bool Visualizer::startDancerSpec(engine::DancerSpec spec, double t, double hold)
     // Max dancers (reforce.Dancer.MaxLive) counts the characters only: stream guests come and go regardless of it
     // (Peter, 2026-11-21). A new character sends the oldest character off; a guest sends nobody off, short of the
     // stage's hard limit (kStageCap, the renderer's budget), where characters make way first, then the oldest guest.
-    const int maxLive = std::clamp(danceMaxLive_, 1, kStageCap);
+    const int maxLive = std::clamp(danceMaxLive_, 0, kStageCap);
     const bool guest = !spec.guestId.empty();
+    // Max dancers 0 (Peter 2026-11-28): no characters at all, the floor is the stream guests' alone.
+    if (!guest && maxLive == 0) {
+        rlog("[reforce] Dancer \"%s\": Max dancers is 0 (stream guests only)\n", spec.name.c_str());
+        return false;
+    }
     auto count = [&](bool charactersOnly) {
         return int(std::count_if(liveDancers_.begin(), liveDancers_.end(), [&](const auto& d) {
             return !d->leaving() && (!charactersOnly || d->spec().guestId.empty());
@@ -348,8 +353,18 @@ void Visualizer::startGuests(double t) {
         guestBubbles_.push_back({r, m.text, t});
     }
     // Requests (docs/guests.md): "bust" ("Bust a move") gives the guest's dancer two break routines with floor
-    // work). Ignored for a guest not on the floor, and any other kind.
+    // work), ignored for a guest not on the floor; "heart" floats a bubble heart up (stepGuestHearts). Other kinds are
+    // ignored.
     for (const web::GuestRequest& q : batch.requests) {
+        if (guestsOn_ && q.kind == "heart") {
+            // A heart, from anyone signed up (on stage or not): over their dancer if they are on, else the corner.
+            if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), q.id) != guestsBlocked_.end()) continue;
+            auto on = std::find_if(liveDancers_.begin(), liveDancers_.end(),
+                                   [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
+            heartQueue_.push_back(on == liveDancers_.end() ? nullptr : on->get());
+            rlog("[reforce] guest heart (%s)\n", on == liveDancers_.end() ? "from the corner" : (*on)->name().c_str());
+            continue;
+        }
         if (!guestsOn_ || q.kind != "bust") continue;
         auto run = std::find_if(liveDancers_.begin(), liveDancers_.end(),
                                 [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
@@ -424,7 +439,7 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         int onStage = int(std::count_if(liveDancers_.begin(), liveDancers_.end(),
                                         [](const auto& d) { return !d->leaving() && d->spec().guestId.empty(); }));
         for (auto& d : liveDancers_) {
-            if (onStage <= std::clamp(danceMaxLive_, 1, kStageCap)) break;
+            if (onStage <= std::clamp(danceMaxLive_, 0, kStageCap)) break;
             if (d->leaving() || !d->spec().guestId.empty()) continue;
             rlog("[reforce] Dancer \"%s\" leaves (max dancers %d)\n", d->name().c_str(), danceMaxLive_);
             d->leave(t, stage_.beat, 2.0);
@@ -765,6 +780,262 @@ void Visualizer::encodeNameTags(MTL::CommandBuffer* cmd, MTL::Texture* output) {
     }
     render::TextOverlay::Shadow none;
     bubbles_->encode(cmd, output, bdraws.data(), int(bdraws.size()), none, dt);
+}
+
+namespace {
+// The stage point at depth z that projects to screen (sx, sy) (0..1, y down): Newton on projectStage (exact for the
+// stage's plain perspective camera after a step or two). False when the camera can't see that depth.
+bool stageAt(const engine::StageCamera& cam, double sx, double sy, float z, float& x, float& y) {
+    for (int it = 0; it < 4; ++it) {
+        const engine::dance::V3 p = engine::projectStage(cam, {x, y, z});
+        const engine::dance::V3 px = engine::projectStage(cam, {x + 0.01f, y, z});
+        const engine::dance::V3 py = engine::projectStage(cam, {x, y + 0.01f, z});
+        const double a = (px.x - p.x) / 0.01, b = (py.x - p.x) / 0.01, c = (px.y - p.y) / 0.01, d = (py.y - p.y) / 0.01;
+        const double det = a * d - b * c;
+        if (!std::isfinite(det) || std::fabs(det) < 1e-12) return false;
+        const double ex = sx - p.x, ey = sy - p.y;
+        x += float((d * ex - b * ey) / det);
+        y += float((a * ey - c * ex) / det);
+    }
+    return std::isfinite(x) && std::isfinite(y);
+}
+}  // namespace
+
+void Visualizer::stepGuestHearts(double t) {
+    stage_.extraShadows.clear();  // (the hearts' here, the party's after: stepParty)
+    if (heartQueue_.empty() && !guestHearts_) return;
+    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+    if (!guestHearts_) {
+        engine::bubbles::Settings st;
+        st.source = engine::bubbles::Source::Edge;  // no floor: the corner's hearts come up from below the frame
+        st.hearts = true;
+        st.cluster = 0;
+        st.maxBubbles = 80;  // 40 hearts on screen at most (Peter 2026-11-28)
+        st.seed = 0x6865617274ull;
+        guestHearts_ = std::make_shared<engine::bubbles::Sim>(st, A, t);
+    }
+    // Where each comes from: just above its dancer, else the lower right corner (a little scattered). In the stage's
+    // 3D space (Peter 2026-11-28: "in the same 3D space as the dancers"): a heart is its dancer's size on screen (one
+    // at the back smaller, rising slower) and keeps that dancer's stage depth (Bubble::tag), so it goes behind the
+    // dancers nearer the camera and in front of the others (colorize: two passes). From the corner: front of stage.
+    for (const engine::DancerRun* run : heartQueue_) {
+        ++heartCount_;
+        const double j = std::fmod(double(heartCount_) * 0.618034, 1.0);
+        double x = A * (0.84 + 0.1 * j), y = 1.06;
+        double depth = engine::kFloorZMax + 0.1, size = 1.15;  // (size: the dancer's height on screen over .42)
+        // Just above the dancer's head (every dancer, tagged or not: Peter 2026-11-28, generated dancers have no tag),
+        // above the name tag when there is one.
+        for (std::size_t k = 0; run && k < liveDancers_.size() && k < stage_.bodies.size(); ++k) {
+            if (liveDancers_[k].get() != run) continue;
+            const engine::dance::BodyOut& body = stage_.bodies[k];
+            if (body.parts.empty()) break;
+            const bool tagged = std::any_of(nameTags_.begin(), nameTags_.end(),
+                                            [&](const NameTag& g) { return g.run == run && g.placed && !g.text.empty(); });
+            const engine::dance::V3 p = engine::projectStage(
+                stage_.cam, {body.rootFloor.x, body.headTop + (tagged ? 0.22f : 0.08f), body.rootFloor.z});
+            const engine::dance::V3 head = engine::projectStage(stage_.cam, {body.rootFloor.x, body.headTop, body.rootFloor.z});
+            const engine::dance::V3 foot = engine::projectStage(stage_.cam, body.rootFloor);
+            if (std::isfinite(p.x) && std::isfinite(p.y)) {
+                x = std::clamp(p.x * A, 0.05, A - 0.05);
+                y = std::clamp(p.y - 0.03, 0.05, 1.0);
+                depth = body.rootFloor.z;
+                if (std::isfinite(head.y) && std::isfinite(foot.y) && foot.y > head.y)
+                    size = std::clamp((foot.y - head.y) / 0.42, 0.25, 2.0);
+            }
+            break;
+        }
+        const double r = (38.0 + 14.0 * j) / 1080.0 * size;
+        guestHearts_->blowHeart(x, y, r, (j - 0.5) * 0.1 * size, -(0.1 + 0.05 * j) * size, depth);
+    }
+    heartQueue_.clear();
+    engine::bubbles::Controls c;
+    c.blow = 0;
+    c.size = 45;
+    c.pop = 0;
+    c.life = kHeartBeats;
+    c.air = 0.7;
+    c.rise = 1.0;
+    const scene::SyncInput s = syncInput();
+    engine::bubbles::Clock k;
+    k.on = s.on > 0.5;
+    k.beat = s.beat;
+    k.bar = s.bar;
+    k.phrase = s.phrase;
+    k.build = s.build;
+    k.drop = s.drop;
+    guestHearts_->step(t, c, k);
+    // Towards the camera (a heart blown to the audience): each half's place on stage at its depth, a little nearer,
+    // back on screen at its new size; and a soft shadow on the floor under each heart.
+    {
+        const double dt = guestHearts_->lastDt();
+        std::vector<std::array<double, 5>> moves;  // id, x, y, r, z
+        for (const engine::bubbles::Bubble& b : guestHearts_->bubbles()) {
+            const float z0 = float(std::clamp(b.tag, -5.0, double(kHeartFront)));
+            float xw = 0.0f, yw = 1.0f;
+            if (!stageAt(stage_.cam, b.x / A, b.y, z0, xw, yw)) continue;
+            const float z1 = std::min(kHeartFront, z0 + float(kHeartToward * dt));
+            auto widthAt = [&](float z) {
+                return engine::projectStage(stage_.cam, {xw + 0.1f, yw, z}).x - engine::projectStage(stage_.cam, {xw, yw, z}).x;
+            };
+            const double w0 = widthAt(z0), w1 = widthAt(z1);
+            const engine::dance::V3 p1 = engine::projectStage(stage_.cam, {xw, yw, z1});
+            if (!(w0 > 1e-6) || !std::isfinite(w1) || !std::isfinite(p1.x) || !std::isfinite(p1.y)) continue;
+            moves.push_back({double(b.id), p1.x * A, p1.y, b.r * w1 / w0, double(z1)});
+            // One shadow per heart (the half with the lower id, nudged towards the other), fainter and wider higher up.
+            if (b.pop < 0 && (b.mate == 0 || b.id < b.mate)) {
+                const double rw = engine::bubbles::Sim::drawnRadius(b) / (w0 * A * 10.0);  // world units
+                const float h = std::max(0.0f, yw);
+                stage_.extraShadows.push_back({xw + float(b.mate ? 0.5 * rw : 0.0), z0, float(1.4 * rw + 0.08 * h),
+                                               0.6f * std::clamp(1.0f - h / 6.0f, 0.0f, 1.0f)});
+            }
+        }
+        for (const auto& m : moves) guestHearts_->reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
+    }
+    // Behind or in front of the dancers: a heart goes behind (drawn before the stage) when a dancer nearer the camera
+    // covers it on screen; both halves of a heart go together.
+    heartsShow_ = soap_ && !(guestHearts_->bubbles().empty() && guestHearts_->droplets().empty());
+    if (!heartsShow_) return;
+    const auto& hb = guestHearts_->bubbles();
+    heartsBehind_.assign(hb.size(), 0);
+    heartsFront_.assign(hb.size(), 1);
+    using Box = HeartBox;
+    std::vector<Box>& boxes = heartBoxes_;
+    boxes.clear();
+    for (int k = 0; k < stage_.bodyCount && std::size_t(k) < stage_.bodies.size(); ++k) {
+        const engine::dance::BodyOut& body = stage_.bodies[std::size_t(k)];
+        if (body.parts.empty()) continue;
+        const engine::dance::V3 head = engine::projectStage(stage_.cam, {body.rootFloor.x, body.headTop, body.rootFloor.z});
+        const engine::dance::V3 foot = engine::projectStage(stage_.cam, body.rootFloor);
+        if (!std::isfinite(head.x) || !std::isfinite(foot.y) || !(foot.y > head.y)) continue;
+        const double hw = 0.3 * (foot.y - head.y);
+        boxes.push_back({foot.x * A - hw, foot.x * A + hw, head.y, foot.y, body.rootFloor.z});
+    }
+    for (std::size_t i = 0; i < hb.size(); ++i) {
+        const engine::bubbles::Bubble& b = hb[i];
+        const double rd = engine::bubbles::Sim::drawnRadius(b);
+        for (const Box& bx : boxes)
+            if (bx.z > b.tag + 0.02 && b.x + rd > bx.x0 && b.x - rd < bx.x1 && b.y + 2.0 * rd > bx.y0 && b.y - rd < bx.y1)
+                heartsBehind_[i] = 1;
+    }
+    for (std::size_t i = 0; i < hb.size(); ++i)
+        if (heartsBehind_[i] && hb[i].mate)
+            for (std::size_t m = 0; m < hb.size(); ++m)
+                if (hb[m].id == hb[i].mate) heartsBehind_[m] = 1;
+    for (std::size_t i = 0; i < hb.size(); ++i) heartsFront_[i] = heartsBehind_[i] ? 0 : 1;
+    heartsLook_ = {};
+    heartsLook_.tint = 0.15f;
+    const auto col = engine::colorAt(palette_, lut_, 0.8f);
+    for (int i = 0; i < 3; ++i) heartsLook_.tintColor[i] = col[std::size_t(i)];
+}
+
+void Visualizer::stepParty(double t) {
+    stage_.props.clear();
+    if (!party_) return;
+    const double dt = partyT_ < 0 ? 1.0 / 60.0 : t - partyT_;
+    partyT_ = t;
+    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+    engine::party::Stage st;
+    st.halfWidth = float(stage_.cam.halfWidth);
+    st.eyeZ = stage_.cam.eye.z;
+    st.zBack = stage_.cam.floorBack;
+    st.zFront = engine::kFloorZMax;
+    // The frame's top edge over the middle of the floor: drops start just above it.
+    float cx = 0.0f, cy = 1.0f;
+    if (stageAt(stage_.cam, 0.5, 0.0, 0.0f, cx, cy)) st.ceiling = std::clamp(cy, 0.8f, 6.0f);
+    (void)A;
+    party_->step(dt, st, stage_.bodies.data(), std::min<int>(stage_.bodyCount, int(stage_.bodies.size())));
+    party_->parts(stage_.props);
+    party_->shadows(stage_.extraShadows);
+}
+
+bool Visualizer::stageUp() const {
+    return std::any_of(liveDancers_.begin(), liveDancers_.end(), [](const auto& d) { return !d->leaving(); });
+}
+
+void Visualizer::stepStageFx(double t) {
+    const double dt = fxT_ < 0 ? 1.0 / 60.0 : std::clamp(t - fxT_, 0.0, 0.25);
+    fxT_ = t;
+    // Nobody dancing for half a second (not just a swap): the floor's things go with the floor.
+    if (stageUp()) {
+        noStageSince_ = -1;
+        stageGoneDone_ = false;
+    } else {
+        if (noStageSince_ < 0) noStageSince_ = t;
+        if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
+            stageGoneDone_ = true;
+            const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty());
+            ball_.set(false);
+            fog_.clearAway();
+            if (party_) party_->clear();
+            if (any) rlog("[reforce] the dancers are gone: mirror ball, fog and party cleared away\n");
+        }
+    }
+    render::StageFxView& fx = stage_.fx;
+    fx.ballRadius = 0;
+    fx.fogDensity = fx.fogLinger = 0;
+    fx.jets.clear();
+    if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted()) {
+        fxDrop_ = 0;
+        return;
+    }
+    // The beat (a gentle 110 BPM without a clock, as the dancers).
+    const scene::SyncInput s = syncInput();
+    const double beat = s.bpm > 0 ? s.beat : t * 110.0 / 60.0;
+    const double bps = (s.bpm > 0 ? s.bpm : 110.0) / 60.0;
+    engine::stagefx::Stage st;
+    st.halfWidth = float(stage_.cam.halfWidth);
+    st.eyeZ = stage_.cam.eye.z;
+    st.wallZ = -2.0f;  // DancerPipeline's wall of visuals
+    st.zFront = 2.0f;
+    // The frame's top edge over the ball's spot; the ball hangs a little under a fifth of the way down.
+    float cx = 0.0f, cy = 3.0f;
+    if (stageAt(stage_.cam, 0.5, 0.0, engine::stagefx::kBallZ, cx, cy)) st.ceiling = std::clamp(cy, 1.6f, 12.0f);
+    cx = 0.0f;
+    float hy = 2.5f;
+    if (stageAt(stage_.cam, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
+
+    // CO2 on every drop (co2drops): the drop is on a beat, so it fires at once.
+    if (co2Drops_ && s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
+        fog_.fireCo2(false);
+        rlog("[reforce] CO2 on the drop\n");
+    }
+    fxDrop_ = s.drop;
+
+    ball_.step(dt, beat, bps, st);
+    const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
+    fog_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
+
+    if (ball_.active()) {
+        ball_.parts(stage_.props);
+        fx.ballCenter = ball_.center();
+        fx.ballRadius = ball_.radius();
+        const engine::dance::Frame& f = ball_.frame();
+        fx.ballX = f.x;
+        fx.ballY = f.y;
+        fx.ballZ = f.z;
+        fx.ballLight[0] = ball_.light(0);
+        fx.ballLight[1] = ball_.light(1);
+        const engine::stagefx::SpotColors sc =
+            engine::stagefx::spotColors(ballColor_).value_or(*engine::stagefx::spotColors(engine::stagefx::kDefaultSpotColor));
+        for (int k = 0; k < 2; ++k) {
+            fx.ballColor[k] = sc.color[std::size_t(k)];
+            fx.ballVisuals[k] = sc.visuals[std::size_t(k)];
+        }
+        // The floor's tiles step back while the spots are on (spots on a lit floor hardly show).
+        stage_.floorLights = float(danceFloorLights_) * (1.0f - 0.55f * std::min(1.0f, fx.ballLight[0]));
+    }
+    if (fog_.active()) {
+        fx.fogCover = fog_.cover();
+        fx.fogDensity = fog_.density();
+        fx.fogLinger = fog_.linger();
+        fx.fogTime = float(fog_.time());
+        fx.grid = fog_.cleared();
+        fx.gridX0 = fog_.gridX0();
+        fx.gridX1 = fog_.gridX1();
+        fx.gridZ0 = fog_.gridZ0();
+        fx.gridZ1 = fog_.gridZ1();
+        fog_.jets(fx.jets);
+    }
 }
 
 }  // namespace reforce::app

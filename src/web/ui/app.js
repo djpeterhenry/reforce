@@ -2020,19 +2020,49 @@
     const box = document.createElement('div');
     box.className = 'dance';
     box.innerHTML = `
-      <div class="row buttons dancerow">
-        <button class="toggle" id="dnHide" aria-pressed="false" title="Hide the dancers for now (fades them out). They keep dancing behind the scenes: guests keep their time and new ones still arrive, so showing them again brings back everyone still due. Not saved: a restart shows them.">Hide dancers</button>
-      </div>
-      <div class="row buttons dancerow">
+      <div class="dn-sec">
+        <span>Stage</span>
+        <div class="dn-grid one">
+          <button class="toggle" id="dnHide" aria-pressed="false" title="Hide the dancers for now (fades them out). They keep dancing behind the scenes: guests keep their time and new ones still arrive, so showing them again brings back everyone still due. Not saved: a restart shows them.">Hide dancers</button>
+        </div>
+        <div class="rh-grid">
+          <label class="field" title="How many generated dancers may be on stage at once (0-32; 0: none, the floor is the stream guests' alone). Stream guests don't count: they come and go regardless. A new one sends the oldest generated dancer off; lowering it sends the oldest off waving. With a crowd the camera pulls back to fit everyone. Saved to settings.json (reforce.Dancer.MaxLive).">
+            <span>Max dancers <b id="dnMaxVal">5</b></span><input type="range" id="dnMax" min="0" max="32" step="1"></label>
+        </div>
         <span class="dn-guest-status" id="dnGuestStatus"></span>
       </div>
-      <div class="rh-grid">
-        <label class="field" title="How many generated dancers may be on stage at once (1-32). Stream guests don't count: they come and go regardless. A new one sends the oldest generated dancer off; lowering it sends the oldest off waving. With a crowd the camera pulls back to fit everyone. Saved to settings.json (reforce.Dancer.MaxLive).">
-          <span>Max dancers <b id="dnMaxVal">5</b></span><input type="range" id="dnMax" min="1" max="32" step="1"></label>
-      </div>
-      <div class="dn-random" title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">
+      <div class="dn-sec" title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">
         <span>New dancer</span>
-        <div class="chips" id="dnNew"></div>
+        <div class="dn-grid" id="dnNew"></div>
+      </div>
+      <div class="dn-sec">
+        <span>Party</span>
+        <div class="dn-grid">
+          <button id="dnConfetti" title="Drop confetti on the dancers: it falls over the floor, lands and stays; their feet kick it up (beatset confetti)">Confetti</button>
+          <button id="dnBalloons" title="Drop balloons on the dancers: they float down, bounce, and the dancers knock them around (beatset balloons)">Balloons</button>
+          <button id="dnParty" title="Sweep the confetti away and pop the balloons (beatset partyclear)">Sweep up</button>
+        </div>
+      </div>
+      <div class="dn-sec">
+        <span>Mirror ball &amp; fog</span>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
+          <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
+        </div>
+        <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
+          <span>Spots</span><select id="dnBallColor">
+            <option value="white">White</option><option value="visuals">Visuals' colors</option>
+            <option value="red">Red</option><option value="blue">Blue</option><option value="redblue">Red + blue</option>
+            <option value="green">Green</option><option value="purple">Purple</option><option value="pink">Pink</option>
+            <option value="amber">Amber</option></select></label>
+      </div>
+      <div class="dn-sec">
+        <span>CO₂</span>
+        <div class="dn-grid">
+          <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">Blast</button>
+          <button id="dnCo2Chase" title="The CO2 jets one after another, left to right, a sixteenth apart (beatset co2 chase)">Chase</button>
+          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">On drops</button>
+        </div>
       </div>
       <details class="dn-more" id="dnMore">
         <summary title="Lighting, reflections, the disco floor, size, outline, how human the dancing looks and how the hair moves">Look: light, reflections, floor, size, outline, human, hair</summary>
@@ -2086,6 +2116,15 @@
       alive.append($('#dnList', box));
     }
     beatToggle($('#dnHide', box), 'dancehide');
+    $('#dnConfetti', box).addEventListener('click', () => bset('confetti', 'drop'));
+    $('#dnBalloons', box).addEventListener('click', () => bset('balloons', 'drop'));
+    $('#dnParty', box).addEventListener('click', () => bset('partyclear', 'on'));
+    beatToggle($('#dnBall', box), 'mirrorball');
+    beatToggle($('#dnFog', box), 'fog');
+    beatToggle($('#dnCo2Drops', box), 'co2drops');
+    $('#dnCo2', box).addEventListener('click', () => bset('co2', 'fire'));
+    $('#dnCo2Chase', box).addEventListener('click', () => bset('co2', 'chase'));
+    $('#dnBallColor', box).addEventListener('change', (e) => bset('ballcolor', e.target.value));
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {
@@ -2243,7 +2282,10 @@
             const brk = Object.assign(document.createElement('button'), { className: 'mini dn-bust', textContent: 'Bust a move',
               title: 'Bust a move: from their next 8-bar point, two whole break routines with floor work in them (32 bars), whatever their style; then their own moves again (beatset dancebust)' });
             brk.addEventListener('click', () => bset('dancebust', String(d.id)));
-            li.append(brk, off);
+            const heart = Object.assign(document.createElement('button'), { className: 'mini', textContent: '\u2665',
+              title: 'A bubble heart floats up from over them, as when a guest sends a heart from the page (beatset danceheart)' });
+            heart.addEventListener('click', () => bset('danceheart', String(d.id)));
+            li.append(brk, heart, off);
             if (d.guest) {
               const block = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Block',
                 title: `Send ${d.name} off and never put this guest on stage again (Unblock below). Saved to settings.json (reforce.Guests.Blocked).` });
@@ -2283,6 +2325,20 @@
     }
     if (!full) return;
     $('#dnHide').setAttribute('aria-pressed', String(!!r.danceHidden));
+    $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
+    $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
+    $('#dnCo2Drops').setAttribute('aria-pressed', String(!!r.danceCo2Drops));
+    // Max dancers 0: no new characters (stream guests only).
+    for (const b of document.querySelectorAll('#dnNew button')) {
+      b.disabled = r.danceMax === 0;
+      b.title = r.danceMax === 0 ? 'Max dancers is 0: stream guests only' : `A new ${b.textContent} dancer`;
+    }
+    // The floor's things need someone dancing (a toggle that is on can still be turned off).
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBall', 'dnFog', 'dnCo2', 'dnCo2Chase']) {
+      const b = $('#' + id);
+      b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
+    }
+    if (r.danceBallColor && document.activeElement !== $('#dnBallColor')) $('#dnBallColor').value = r.danceBallColor;
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);

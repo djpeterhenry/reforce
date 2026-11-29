@@ -816,12 +816,14 @@ clock, 120 BPM from the start.
 
 | Key | Tier | Meaning |
 |---|---|---|
-| `Src` | literal | Where they come from: `wand` (default; each bar's puff from a new seeded spot anywhere in the frame, blown towards a random point inside it), `edge` (rising in from the bottom edge), `air` (inflating in place, where there is room). |
+| `Src` | literal | Where they come from: `wand` (default; each bar's puff from a new seeded spot anywhere in the frame, blown towards a random point inside it), `edge` (rising in from the bottom edge), `air` (inflating in place, where there is room), `side` (from just off the left or right edge, seeded at the start and kept, low in the frame, blown inward and a little up), `sides` (the same from both edges at once, the bubbles alternating between the two wands, each at its own height) |
+| `Kind` | literal | What floats: `soap` (default: soap bubbles) or `ruby` (a faceted ruby glass heart that refracts the visuals, beats on every beat and flares on a drop instead of a burst; never pops; use Max 1). |
 | `Blow` | FrameOutput | Bubbles blown in per bar (6), released over the bar's first 16ths; a build up to 3x. |
 | `Size` | FrameOutput | Mean radius in pixels at 1080p (55; lognormal spread). |
 | `Pop` | FrameOutput | Bubbles popped per beat line (1, expected; each planned a beat ahead, the oldest first). A build holds them back (down to 40 %). |
 | `Life` | FrameOutput | Beats a bubble lives at most before its pop is planned (32). |
 | `Max` | Pre | Bubbles alive at most (40, up to 96); blowing stops there; a drop's burst may overfill it by half for a moment, and the extras pop on the next beat lines. |
+| `Hart` | Pre | 1: hearts. Bubbles are blown in bonded pairs, each pair drawn as one heart (two lobes sharing the wall, drawn out to a point below it), kept nearly upright, never sticking to others, popping together; `Blow` then counts hearts (0). |
 | `Clst` | Pre | The chance (0..1, .5) that two bubbles meeting gently stick together in a cluster with a flat shared wall (at most three walls each); otherwise they bounce softly. |
 | `Air`, `Rise` | FrameOutput | How strongly the air currents carry them (1) and how fast they rise (1; negative: they sink). |
 | `Wind` | FrameOutput | A breeze whose heading and strength wander slowly, 0 none .. 4 (0): the drift goes every way, not only up. |

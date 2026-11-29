@@ -1,6 +1,7 @@
 #include "engine/Commands.hpp"
 #include "engine/Dancers.hpp"
 #include "engine/FloorVibes.hpp"
+#include "engine/StageFx.hpp"
 
 #include "engine/Body.hpp"
 #include "engine/LightsSettings.hpp"
@@ -184,7 +185,9 @@ Command Command::beatSet(std::string key, std::string value) {
     c.type = CommandType::BeatSet;
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
-    if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust") c.arg = value;
+    if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
+        c.text == "danceheart")
+        c.arg = value;
     else
         for (char ch : value) c.arg.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     return c;
@@ -235,6 +238,16 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         return value.find('=') != std::string::npos ? std::string() : "dancesay: NAME=TEXT (a speech bubble over that dancer)";
     if (key == "dancehide")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "confetti" || key == "balloons")
+        return value == "drop" || number(1, 2000, v) ? std::string() : key + ": drop | a count";
+    if (key == "partyclear") return std::string();
+    if (key == "mirrorball" || key == "fog" || key == "co2drops")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "ballcolor")
+        return stagefx::spotColors(value) ? std::string()
+                                          : "ballcolor: white | visuals | red | blue | green | purple | pink | amber | redblue";
+    if (key == "co2")
+        return value == "fire" || value == "chase" || number(0.2, 8, v) ? std::string() : "co2: fire | chase | seconds";
     if (key == "guests")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "guestminutes") return number(1, 240, v) ? std::string() : "guestminutes: 1..240";
@@ -262,7 +275,9 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "guestcall") return value.empty() ? "guestcall: a past guest's id or name" : std::string();
     if (key == "dancetry") return value.empty() ? "dancetry: a mocap move's id or label, or off" : std::string();
     if (key == "dancebust") return value.empty() ? "dancebust: a dancer's id, name or #N (on stage, 1 = first)" : std::string();
-    if (key == "dancemax") return number(1, 32, v) ? std::string() : "dancemax: 1..32";
+    if (key == "danceheart")
+        return value.empty() ? "danceheart: a dancer's id, name or #N (on stage, 1 = first), or any" : std::string();
+    if (key == "dancemax") return number(0, 32, v) ? std::string() : "dancemax: 0..32 (0: stream guests only)";
     return "unknown rhythm setting \"" + key + "\"";
 }
 
@@ -506,6 +521,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancelight") t.set("reforce.Dancer.Lighting", v, false);
         if (c.text == "dancereflect") t.set("reforce.Dancer.Reflection", v, false);
         if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
+        if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
         if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
         if (c.text == "dancefloorvibes")
             t.set("reforce.Dancer.FloorVibes", floorVibeListText(parseFloorVibeList(v).value_or(kAllFloorVibes)), true);

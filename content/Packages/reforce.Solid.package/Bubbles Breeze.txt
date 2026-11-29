@@ -1,0 +1,19 @@
+Vers=100
+Meta="reforce solid: soap bubbles blown in from just off both sides of the frame, low down (Bubbles, Src sides: a wand off each edge, the bubbles alternating between them, each wand at its own height). Every bar a puff streams in from left and right across the lower part of the screen, then the bubbles slow and rise gently on the air (Rise .6), wobbling, bouncing or sticking together in clusters. Pops land on the beat, each planned a beat ahead (the film drains black from the top, then tears). A build blows in more and they tremble; a breakdown makes them slow and big; a drop pops many at once and sends a burst in from both sides. Drawn over the visuals, which keep running underneath."
+Mesh="bubbles"
+Src="sides"
+PBar="32"
+// bubbles blown in per bar, their mean radius (px at 1080p), pops per beat line, beats a bubble lives at most
+Blow="7"
+Size="50"
+Pop="1"
+Life="32"
+// they carry their blow across, then rise slowly on gentle air
+Air=".8"
+Rise=".6"
+Max="40"
+Clst=".4"
+Film="520"
+Iris="1"
+Swrl="1"
+Drn="1"

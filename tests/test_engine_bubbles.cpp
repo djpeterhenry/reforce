@@ -5,6 +5,12 @@
 //   - determinism (same seed; the same at 30 / 60 / 144 fps without a clock), seeds differ
 //   - bounded catch-up and clock jumps (re-based), junk inputs (NaN, inf, 1e300) stay finite, the count stays bounded
 //   - the air is divergence free; touching bubbles bounce or cluster (walls at the 120-degree distance); the spray
+//   - Src sides: both wands blow every bar
+//   - Src side: the wand stays on one seeded side (both occur over seeds), low, blowing inward; new bubbles aren't lost
+//     off their own side
+//   - hearts (Hart): blown in bonded pairs of equal halves that share one point below their wall, stay nearly upright,
+//     never stick to others, and pop together on one beat line
+//   - Kind ruby: one stone, inside the frame, beating on the beat, flaring on a drop, never popping
 //   - the solid's keys (Src literal, defaults, the scene files)
 #include <doctest/doctest.h>
 
@@ -473,7 +479,8 @@ TEST_CASE("bubbles: a long run stays bounded, finite and lively") {
 TEST_CASE("bubbles: the solid's keys and the content scenes") {
     namespace fs = std::filesystem;
     const fs::path pkg = fs::path(REFORCE_SOURCE_DIR) / "content/Packages/reforce.Solid.package";
-    for (const char* name : {"Bubbles Drift.txt", "Bubbles Burst.txt"}) {
+    for (const char* name : {"Bubbles Drift.txt", "Bubbles Burst.txt", "Bubbles Breeze.txt", "Bubbles Hearts.txt",
+                             "Ruby Heart.txt"}) {
         CAPTURE(name);
         std::ifstream in(pkg / name);
         REQUIRE(in);
@@ -501,8 +508,8 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
             CHECK(sp.bubbleLook.opacity >= 0.0f);
             most = std::max(most, sp.bubbles->bubbles().size());
         }
-        CHECK(most >= 3);
-        CHECK(r.bubbleSim()->tally().popped > 0);
+        CHECK(most >= (r.bubbleSettings().kind == Kind::Ruby ? 1u : 3u));
+        if (r.bubbleSettings().kind == Kind::Soap) CHECK(r.bubbleSim()->tally().popped > 0);
         CHECK(r.bubbleSim()->aspect() == doctest::Approx(kAspect));
     }
     auto compile = [](const std::string& text) {
@@ -535,4 +542,316 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
     }
     CHECK(parseMeshKind("Bubbles") == MeshKind::Bubbles);
     CHECK(std::string(meshKindName(MeshKind::Bubbles)) == "bubbles");
+}
+
+TEST_CASE("bubbles: Src side blows in low from one seeded side and keeps to it") {
+    CHECK(parseSource("side") == Source::Side);
+    CHECK(parseSource("SIDE") == Source::Side);
+    CHECK(std::string(sourceName(Source::Side)) == "side");
+    int left = 0, right = 0;
+    for (std::uint64_t seed = 1; seed <= 24; ++seed) {
+        bubbles::Settings st;
+        st.seed = seed;
+        st.source = Source::Side;
+        Sim s(st, kAspect, 0.0);
+        (s.side() < 0 ? left : right)++;
+        bubbles::Controls c;
+        c.pop = 0;
+        c.life = 4096;
+        c.rise = 0.6;
+        c.air = 0.8;
+        // The wand: off its side of the frame, in the lower part, aimed inward and not down.
+        for (std::int64_t k = 0; k < 64 * 16; k += 16) {
+            double x, y, aim;
+            s.wand(k, x, y, aim);
+            if (s.side() < 0) {
+                CHECK(x < 0.0);
+                CHECK(std::cos(aim) > 0.9);
+            } else {
+                CHECK(x > kAspect);
+                CHECK(std::cos(aim) < -0.9);
+            }
+            CHECK(y > 0.65);
+            CHECK(y < 0.95);
+            CHECK(std::sin(aim) <= 0.01);  // y down: not aimed downward
+        }
+        run(s, c, 8.0, 60.0, true);
+        CHECK(s.tally().blown >= 8);
+        // They came in: most of them inside the frame, on the wand's half, none lost off their own side yet.
+        int inside = 0, near = 0;
+        for (const Bubble& b : s.bubbles()) {
+            inside += b.x > 0 && b.x < kAspect;
+            near += s.side() < 0 ? b.x < 0.6 * kAspect : b.x > 0.4 * kAspect;
+        }
+        CHECK(inside >= int(s.bubbles().size()) * 3 / 4);
+        CHECK(near >= int(s.bubbles().size()) / 2);
+        CHECK(s.tally().exited <= s.tally().blown / 4);
+        checkBounds(s);
+    }
+    CHECK(left >= 4);
+    CHECK(right >= 4);
+    // Deterministic at any frame rate without a clock.
+    bubbles::Settings st;
+    st.seed = 9;
+    st.source = Source::Side;
+    Sim a(st, kAspect, 0.0), b(st, kAspect, 0.0);
+    bubbles::Controls c;
+    run(a, c, 12.0, 30.0, false);
+    run(b, c, 12.0, 144.0, false);
+    CHECK(same(a, b));
+}
+
+TEST_CASE("bubbles: Src sides blows in low from both sides every bar") {
+    CHECK(parseSource("sides") == Source::Sides);
+    CHECK(std::string(sourceName(Source::Sides)) == "sides");
+    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+        bubbles::Settings st;
+        st.seed = seed;
+        st.source = Source::Sides;
+        st.maxBubbles = 96;
+        Sim s(st, kAspect, 0.0);
+        bubbles::Controls c;
+        c.pop = 0;
+        c.life = 4096;
+        c.rise = 0.6;
+        c.air = 0.8;
+        // Every bar both wands blow: right after each bar's puff starts, new bubbles near both edges.
+        int bars = 0, both = 0;
+        for (int i = 1; i <= 60 * 16; ++i) {
+            const double t = i / 60.0;
+            s.step(t, c, clock120(t));
+            if (i % 120 != 60) continue;  // half way through each 2 s bar
+            ++bars;
+            int left = 0, right = 0;
+            for (const Bubble& b : s.bubbles()) {
+                if (b.age > 1.0) continue;
+                left += b.x < 0.4 * kAspect;
+                right += b.x > 0.6 * kAspect;
+            }
+            both += left > 0 && right > 0;
+        }
+        CHECK(both >= bars - 1);
+        CHECK(s.tally().exited <= s.tally().blown / 4);
+        double x, y, aim;
+        s.sideWand(64, -1, x, y, aim);
+        CHECK(x < 0);
+        CHECK(std::cos(aim) > 0.9);
+        s.sideWand(64, 1, x, y, aim);
+        CHECK(x > kAspect);
+        CHECK(std::cos(aim) < -0.9);
+        checkBounds(s);
+    }
+}
+
+TEST_CASE("bubbles: hearts are bonded pairs that share a point, stay upright and pop together") {
+    bubbles::Settings st;
+    st.seed = 4;
+    st.hearts = true;
+    st.cluster = 1;  // would stick anything that meets: hearts must not
+    st.maxBubbles = 40;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 3;
+    c.pop = 0.5;
+    c.life = 32;
+    std::int64_t maxTilt = 0;
+    double worstTilt = 0;
+    for (int i = 1; i <= 60 * 60; ++i) {
+        const double t = i / 60.0;
+        s.step(t, c, clock120(t));
+        if (i % 30 != 0) continue;
+        for (const Bubble& b : s.bubbles()) {
+            if (b.mate == 0) continue;  // its other half drifted out of the frame first
+            const Bubble* o = nullptr;
+            for (const Bubble& q : s.bubbles())
+                if (q.id == b.mate) o = &q;
+            if (!o) continue;
+            CHECK(o->mate == b.id);
+            CHECK(b.r == doctest::Approx(o->r));
+            // Only the one wall.
+            CHECK(b.bonds() <= 1);
+            if (b.pop >= 0 || o->pop >= 0) {
+                CHECK(b.pop >= 0);  // popping together
+                CHECK(o->pop >= 0);
+                continue;
+            }
+            if (b.grow < 1 || b.age < 1.5) continue;
+            double tilt = std::atan2(o->y - b.y, o->x - b.x);
+            if (tilt > 0.5 * M_PI) tilt -= M_PI;
+            if (tilt < -0.5 * M_PI) tilt += M_PI;
+            worstTilt = std::max(worstTilt, std::fabs(tilt));
+            ++maxTilt;
+            // Both halves point at the same spot, below them.
+            double ax, ay, bx, by;
+            REQUIRE(s.heartTip(b, ax, ay));
+            REQUIRE(s.heartTip(*o, bx, by));
+            CHECK(b.x + ax == doctest::Approx(o->x + bx).epsilon(1e-6));
+            CHECK(b.y + ay == doctest::Approx(o->y + by).epsilon(1e-6));
+            CHECK(ay > 0.8 * Sim::drawnRadius(b));
+        }
+    }
+    MESSAGE("hearts checked " << maxTilt << " times, worst tilt " << worstTilt << " rad");
+    CHECK(maxTilt > 50);
+    CHECK(worstTilt < 0.45);
+    CHECK(s.tally().popped >= 10);
+    CHECK(s.tally().popped % 2 == 0);
+    CHECK(s.tally().offBeatPops == 0);
+    // Pops come in pairs on the same line.
+    std::vector<std::int64_t> lines;
+    for (const PopEvent& e : s.pops()) lines.push_back(e.line);
+    std::sort(lines.begin(), lines.end());
+    for (std::size_t i = 0; i < lines.size();) {
+        std::size_t j = i;
+        while (j < lines.size() && lines[j] == lines[i]) ++j;
+        CHECK((j - i) % 2 == 0);
+        i = j;
+    }
+
+    // A placed heart: popping one half pops both on the same line, the film of both drained.
+    bubbles::Settings ps;
+    ps.seed = 2;
+    Sim p(ps, kAspect, 0.0);
+    bubbles::Controls q;
+    q.blow = 0;
+    q.pop = 0;
+    q.life = 4096;
+    q.air = 0;
+    q.rise = 0;
+    p.step(0.0, q, {});
+    const std::uint32_t id = p.placeHeart(0.8, 0.5, 0.12);
+    REQUIRE(id != 0);
+    REQUIRE(p.bubbles().size() == 2);
+    double t = 0;
+    for (int i = 0; i < 100; ++i) p.step(t += 1.0 / 120.0, q, {});
+    p.planPop(id);
+    bool bothDoomed = false;
+    while (!p.bubbles().empty() && t < 5) {
+        p.step(t += 1.0 / 120.0, q, {});
+        if (p.bubbles().size() == 2 && p.bubbles()[0].pop < 0)
+            bothDoomed = bothDoomed || (p.bubbles()[0].doom > 0.5 && p.bubbles()[1].doom > 0.5);
+    }
+    CHECK(bothDoomed);
+    CHECK(p.tally().popped == 2);
+    REQUIRE(p.pops().size() == 2);
+    CHECK(p.pops()[0].line == p.pops()[1].line);
+}
+
+TEST_CASE("bubbles: Hart and Src side keys") {
+    auto compile = [](const std::string& text) {
+        auto file = reforce::scene::parseSceneText(text, "test");
+        return std::make_shared<reforce::scene::CompiledConfig>(
+            reforce::scene::compileConfig(file, reforce::scene::SceneType::Solid));
+    };
+    reforce::scene::Environment env;
+    env.seed = 5;
+    SolidRun off(compile("Mesh=\"bubbles\"\n"), env, "b", MeshKind::Bubbles, 0.0, 1.0, 40.0, nullptr);
+    CHECK_FALSE(off.bubbleSettings().hearts);
+    SolidRun on(compile("Mesh=\"bubbles\"\nSrc=\"side\"\nHart=\"1\"\n"), env, "b", MeshKind::Bubbles, 0.0, 1.0, 40.0,
+                nullptr);
+    CHECK(on.bubbleSettings().hearts);
+    CHECK(on.bubbleSettings().source == Source::Side);
+    SolidRun two(compile("Mesh=\"bubbles\"\nSrc=\"sides\"\n"), env, "b", MeshKind::Bubbles, 0.0, 1.0, 40.0, nullptr);
+    CHECK(two.bubbleSettings().source == Source::Sides);
+}
+
+TEST_CASE("bubbles: Kind key") {
+    auto compile = [](const std::string& text) {
+        auto file = reforce::scene::parseSceneText(text, "test");
+        return std::make_shared<reforce::scene::CompiledConfig>(
+            reforce::scene::compileConfig(file, reforce::scene::SceneType::Solid));
+    };
+    reforce::scene::Environment env;
+    env.seed = 5;
+    SolidRun soap(compile("Mesh=\"bubbles\"\n"), env, "b", MeshKind::Bubbles, 0.0, 1.0, 40.0, nullptr);
+    CHECK(soap.bubbleSettings().kind == Kind::Soap);
+    SolidRun ruby(compile("Mesh=\"bubbles\"\nKind=\"ruby\"\nMax=\"1\"\n"), env, "b", MeshKind::Bubbles, 0.0, 1.0, 40.0,
+                  nullptr);
+    CHECK(ruby.bubbleSettings().kind == Kind::Ruby);
+    CHECK(ruby.bubbleSettings().maxBubbles == 1);
+    CHECK_FALSE(parseKind("foil").has_value());  // removed (Peter 2026-11-28)
+    CHECK_FALSE(parseKind("paper").has_value());
+    CHECK_FALSE(parseSource("top").has_value());
+}
+
+TEST_CASE("bubbles: the ruby heart: one stone, inside the frame, beating on the beat, flaring on a drop") {
+    CHECK(parseKind("ruby") == Kind::Ruby);
+    bubbles::Settings st;
+    st.seed = 8;
+    st.kind = Kind::Ruby;
+    st.source = Source::Air;
+    st.maxBubbles = 1;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 1;
+    c.size = 190;
+    c.air = 0.5;
+    double flareMax = 0, flareAt8 = 0;
+    double onBeat = 0, offBeat = 0;
+    int nOn = 0, nOff = 0;
+    for (int i = 1; i <= 60 * 60; ++i) {
+        const double t = i / 60.0;
+        Clock k = clock120(t);
+        k.drop = t > 20.0 && t < 23.0 ? 1.0 : 0.0;
+        s.step(t, c, k);
+        REQUIRE(s.bubbles().size() <= 1);
+        const double f = k.beat - std::floor(k.beat);
+        if (f < 0.04) {
+            onBeat += s.pulse();
+            ++nOn;
+        } else if (f > 0.55 && f < 0.95) {
+            offBeat += s.pulse();
+            ++nOff;
+        }
+        flareMax = std::max(flareMax, s.flare());
+        if (i == 60 * 28) flareAt8 = s.flare();
+        if (t > 3.0) {
+            REQUIRE(s.bubbles().size() == 1);
+            const Bubble& b = s.bubbles()[0];
+            const double rd = Sim::drawnRadius(b);
+            CHECK(b.x > 0.7 * rd);
+            CHECK(b.x < kAspect - 0.7 * rd);
+            CHECK(b.y > 0.7 * rd);
+            CHECK(b.y < 1.0 - 0.7 * rd);
+        }
+    }
+    CHECK(onBeat / nOn > 0.8);
+    CHECK(offBeat / nOff < 0.1);
+    CHECK(flareMax > 0.8);
+    CHECK(flareAt8 < 0.01);
+    CHECK(s.tally().popped == 0);
+    CHECK(s.tally().blown == 1);
+    CHECK(s.tally().bursts >= 1);
+}
+
+TEST_CASE("bubbles: blowHeart (guest hearts) blows one heart in that rises and pops as one on a beat line") {
+    bubbles::Settings st;
+    st.source = Source::Edge;
+    st.hearts = true;
+    st.cluster = 0;
+    st.maxBubbles = 48;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 0;
+    c.pop = 0;
+    c.life = 24;
+    c.air = 0.7;
+    c.rise = 2.5;
+    s.step(0.0, c, clock120(0.0));
+    REQUIRE(s.blowHeart(1.6, 1.06, 45.0 / 1080.0, 0.0, -0.25) != 0);
+    CHECK(s.bubbles().size() == 2);
+    CHECK(s.blowHeart(std::nan(""), 0.5, 0.04, 0, 0) == 0);
+    double minY = 2;
+    for (int i = 1; i <= 60 * 16; ++i) {
+        const double t = i / 60.0;
+        s.step(t, c, clock120(t));
+        for (const Bubble& b : s.bubbles()) minY = std::min(minY, b.y);
+    }
+    CHECK(minY < 0.8);  // it came up into the frame
+    CHECK(s.tally().popped + s.tally().exited == 2);
+    CHECK(s.tally().offBeatPops == 0);
+    if (s.tally().popped == 2) CHECK(s.pops()[0].line == s.pops()[1].line);
+    // The count bound: refused past Max.
+    int ok = 0;
+    for (int i = 0; i < 40; ++i) ok += s.blowHeart(0.5 + 0.02 * i, 1.06, 0.03, 0, -0.2) != 0;
+    CHECK(ok == 24);  // Max 48: 24 hearts
 }

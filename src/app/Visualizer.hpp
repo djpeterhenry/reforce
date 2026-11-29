@@ -44,6 +44,8 @@
 #include "engine/Transition.hpp"
 #include "render/ScenePipeline.hpp"
 #include "engine/Dancers.hpp"
+#include "engine/Party.hpp"
+#include "engine/StageFx.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
@@ -459,6 +461,41 @@ private:
         render::BubbleLook look;
     };
     std::vector<BubbleDraw> soapDraws_;
+    // Guest hearts (Peter 2026-11-28: viewers' hearts as bubble hearts): a guest's "heart" request (docs/guests.md) or
+    // beatset danceheart floats a soap-bubble heart up from over their dancer's name tag (from the lower right corner
+    // when they aren't on stage). Their own bubble sim, on whatever the Objects show, stepped after the solids and
+    // laid over the frame with them; they pop on beat lines after kHeartBeats. Created on the first heart.
+    static constexpr double kHeartBeats = 24;
+    static constexpr double kHeartToward = 0.2;  // stage units a second a heart comes towards the camera
+    static constexpr float kHeartFront = 2.2f;    // ... up to this stage depth (the floor's front is kFloorZMax, .3)
+    std::shared_ptr<engine::bubbles::Sim> guestHearts_;
+    std::vector<const engine::DancerRun*> heartQueue_;  // to blow in this step (nullptr: from the corner)
+    std::uint64_t heartCount_ = 0;
+    bool heartsShow_ = false;
+    std::vector<std::uint8_t> heartsBehind_, heartsFront_;  // per bubble of guestHearts_: which pass draws it
+    render::BubbleLook heartsLook_;
+    struct HeartBox { double x0, x1, y0, y1, z; };  // a dancer's screen box (frame heights) and stage depth
+    std::vector<HeartBox> heartBoxes_;
+    void stepGuestHearts(double t);
+    // Confetti and balloons dropped on the dancers by hand (engine/Party; beatset confetti / balloons / partyclear),
+    // stepped after the dancers, drawn by the stage pass as props. Created on the first drop.
+    std::unique_ptr<engine::party::Party> party_;
+    double partyT_ = -1;
+    void stepParty(double t);
+    // The floor's special moments (engine/StageFx; beatset mirrorball, fog, co2, co2drops; session only): the mirror
+    // ball (its parts join the props), low fog and CO2 jets (co2drops: fired by every detected drop). After stepParty.
+    engine::stagefx::MirrorBall ball_;
+    engine::stagefx::Fog fog_;
+    double fxT_ = -1, fxDrop_ = 0;
+    bool co2Drops_ = false;
+    // The floor's things (confetti, balloons, the mirror ball, fog, CO2) belong to the dance floor (Peter 2026-11-28):
+    // without anyone on stage they are refused, and half a second after the last dancer leaves they go too (the ball goes up,
+    // the fog thins away, the party is swept up, a waiting CO2 blast is called off).
+    bool stageUp() const;
+    double noStageSince_ = -1;
+    bool stageGoneDone_ = true;
+    std::string ballColor_ = engine::stagefx::kDefaultSpotColor;  // reforce.Dancer.BallColor
+    void stepStageFx(double t);
     // Shatter (Mesh="shatter", docs/3d-design.md "Shatter"): the glass pane over the colorized frame, after the rain.
     std::unique_ptr<render::ShatterPipeline> shatter_;
     struct ShatterDraw {

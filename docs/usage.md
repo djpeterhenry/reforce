@@ -405,6 +405,9 @@ lock; also in WaveShapes, Particles and Sprites). Ours are committed in `content
 | Rain Pool | the same floor all under water (Wet 1): every drop strikes the water and throws a crown; the rings spread, cross and interfere over the whole frame, no beads |
 | Bubbles Drift | soap bubbles over the visuals: every bar a wand at a new random spot blows a puff of bubbles in a random direction; they drift every way on slow air currents and a wandering breeze, wobble, bounce off each other or stick in clusters with a flat shared wall. Rainbow interference bands swirl and drain down each film; the middle stays clear, the rims mirror the visuals. Pops land on the beat (planned a beat ahead: the film drains black from the top, then tears and the rim runs round in a few frames, throwing a faint spray). A build blows more in and they tremble, a breakdown makes them slow and big, a drop pops many at once and sends a burst |
 | Bubbles Burst | a busy stream of small bubbles rising from the bottom edge; every kick pops a few, so the screen fizzes in time; a drop pops most of them and sends a burst racing up |
+| Bubbles Breeze | bubbles blown in low from just off both sides of the frame; every bar puffs stream in from left and right across the lower part of the screen, then they slow and rise gently |
+| Ruby Heart | one faceted ruby glass heart drifting and turning slowly over the visuals, which show through it bent and deep red; it beats lub-dub on every beat, and a drop lights it up from inside and spins it |
+| Bubbles Hearts | heart-shaped bubbles: each heart is two bubbles sharing their soap-film wall, drawn out to a point below it. A wand at a new random spot each bar blows a few hearts in; they drift and sway but stay upright, and each heart pops as one, on the beat |
 | Shatter Drop | a pane of glass in front of the visuals (docs/3d-design.md "Shatter"): four beats after the phrase line one heavy stone hits it and a dense spider web of cracks grows on every beat, glinting and bending the visuals along each crack, exploding on every phrase line (and on a drop): the shards fly out towards you, spinning, so their refraction and highlights flash; a fresh pane slides down |
 | Shatter Hail | five impacts on bar lines, every 8 bars: five small webs grow until they meet along wandering seams, then the pane explodes into many small shards |
 | Rubik Cube | solved on every 8-bar line: scrambles itself in two beats (30 turns), then undoes one turn per beat so the last lands on the next 8-bar line. Sticker colors are picked from the current ColorMap; `ColorKey=0` keeps the whole cube opaque over the camera |
@@ -547,7 +550,7 @@ and the drop cuts to a new vibe). Beatset keys: `dancefloorlights`, `dancefloorh
 
 **Starting them:** the control panel's **Dancers** card (Start next, Clear = everyone waves goodbye, the library),
 commands (`switch:dancer:NAME`, `next:dancer`, `kill:dancer`), or the **Dance Party** theme (a dancer every ~15 s).
-Up to **Max dancers** (`reforce.Dancer.MaxLive`, 5; 1-32, on the Dancers card) generated dancers on stage; another
+Up to **Max dancers** (`reforce.Dancer.MaxLive`, 5; 0-32, on the Dancers card; 0: no generated dancers, the floor is the stream guests' alone) generated dancers on stage; another
 sends the oldest off, and lowering it sends the oldest off waving. Stream guests don't count against it (the stage
 holds 32 in all; past that characters make way first).
 
@@ -581,7 +584,20 @@ and if there's no room yet it starts on the next 4- or 8-bar point; docs/dancers
 moves held still, room to go down"), **Bust a move** on each dancer in the list (from their next 8-bar point two
 whole break routines with floor work, 32 bars, whatever their style, then their own moves again; the ones they were
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
-page), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
+page), **Confetti** and **Balloons** drop them on the dancers (confetti lands on the floor and stays, feet kick it up; balloons
+float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
+sweeps the confetti and pops the balloons (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
+**Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
+the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
+back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
+blue, red + blue: one spot each, green, purple, pink, amber; changes at once; `reforce.Dancer.BallColor`, `beatset
+ballcolor NAME`), **Fog** (low fog rolls in from the sides and lies round the dancers'
+shins, lit by the tiles under it; their feet stir it; off: it thins away; `beatset fog on|off`, not saved), **CO₂ Blast** and
+**Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
+one after another a sixteenth apart; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
+hears fires them; `beatset co2drops on|off`, not saved; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
+**♥** on each dancer in the list (a soap-bubble heart floats up from over them, as when a guest taps "Send a
+heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);
 Hide dancers (beatset `dancehide`, not saved) fades the stage out while it keeps going;

@@ -115,7 +115,8 @@ bool isSolidLiteral(const std::string& key) {
     if (key == "FILE" || key == "MOVE" || key == "FRONT" || key == "UP") return true;
     if (key == "FIGS") return true;  // soma: the figures, by name (engine/Soma.hpp)
     if (key == "RAIN") return true;  // rain: window | floor
-    if (key == "SRC") return true;   // bubbles: wand | edge | air
+    if (key == "SRC") return true;   // bubbles: wand | edge | air | side | sides | top
+    if (key == "KIND") return true;  // bubbles: soap | ruby
     // Camera path keyframes and options (engine/CameraMoves.hpp): K1, K2, ..., Ease, Step, Rand, Push.
     if (key == "EASE" || key == "STEP" || key == "RAND" || key == "PUSH") return true;
     // Fractal solids (docs/3d-design.md "Fractal zoom"): the fractal and its zoom path.

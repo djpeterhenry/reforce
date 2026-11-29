@@ -57,6 +57,8 @@ add_library(reforce_engine STATIC
     src/engine/DancerScene.cpp
     src/engine/DancerInstances.cpp
     src/engine/FloorVibes.cpp
+    src/engine/Party.cpp
+    src/engine/StageFx.cpp
     src/engine/Themes.cpp
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
@@ -150,6 +152,8 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_hair.cpp
         tests/test_engine_floorslide.cpp
         tests/test_engine_floorvibes.cpp
+        tests/test_engine_party.cpp
+        tests/test_engine_stagefx.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
         tests/test_hotkeys.cpp

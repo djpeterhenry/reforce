@@ -1,0 +1,21 @@
+Vers=100
+Meta="reforce solid: heart-shaped soap bubbles over the visuals (Bubbles, Hart 1). Each heart is two bubbles joined by their shared soap-film wall, each film drawn out to the point below it, so the pair makes one heart: two round lobes on top, the bright wall down the middle to the point. Every bar a wand at a new random spot blows a few hearts into the frame; they drift on slow air, rising a little, swaying but staying upright, and bounce softly off each other (they never stick). A heart pops as one, on the beat, planned a beat ahead (both films drain black from the top, then tear together). A build blows in more and they tremble; a drop pops many at once and sends a burst. Drawn over the visuals, which keep running underneath."
+Mesh="bubbles"
+Src="wand"
+Hart="1"
+PBar="32"
+// hearts blown in per bar (two bubbles each), the halves' mean radius (px at 1080p), pops per beat line (each takes a
+// whole heart), beats a heart lives at most
+Blow="3"
+Size="60"
+Pop=".5"
+Life="32"
+Air=".8"
+Rise=".8"
+// bubbles (two per heart)
+Max="32"
+Wind=".6"
+Film="480"
+Iris="1.1"
+Swrl="1"
+Drn="1"

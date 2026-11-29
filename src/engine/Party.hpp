@@ -1,0 +1,113 @@
+#pragma once
+// reforce extension (Peter 2026-11-28, docs/dancers-design.md "Confetti and balloons"): party props dropped on the
+// dancers by hand (beatset confetti / balloons / partyclear, the Dancers card). They live on the stage, in stage
+// units (the dancers' world: x right, y up, z towards the camera, the floor at y = 0), and are drawn by the stage pass
+// as extra body parts (render/DancerPipeline), so they share the dancers' depth, light, outlines, floor reflection and
+// shadows.
+//
+//   - Confetti: small paper strips (some metallic) fall from above the frame over the floor, tumbling and fluttering
+//     (slower while they lie flat to the air), land and lie flat on the floor, and stay. A dancer's foot shuffling
+//     through kicks them up again. Cleared: they shrink away.
+//   - Balloons: glossy party balloons float down slowly (air-filled: heavy drag), bounce on the floor, roll, bump each
+//     other, and are knocked around by every moving body part (each part's capsule, with its velocity from the last
+//     step). Kept on the floor's area. Cleared: they pop.
+//
+// Time: fixed substeps (kSubstep) for the flight; contacts with the dancers once per step (the bodies move per step).
+// Seeded: the same drops and the same bodies give the same props.
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "engine/DancerRig.hpp"
+
+namespace reforce::engine::party {
+
+inline constexpr double kSubstep = 1.0 / 120.0;
+inline constexpr int kMaxConfetti = 1600;  // more: the oldest shrink away
+inline constexpr int kMaxBalloons = 40;    // more: the oldest pop
+inline constexpr int kConfettiDrop = 900;  // pieces in one drop (beatset confetti with no number)
+inline constexpr int kBalloonDrop = 24;    // balloons in one drop
+
+// Where things may be (from the stage camera; Visualizer::stepParty).
+struct Stage {
+    float halfWidth = 1.6f;  // half the visible width at z = 0
+    float eyeZ = 4.0f;       // the camera's z (the visible width grows towards the back as (eyeZ - z) / eyeZ)
+    float zBack = -0.75f, zFront = 0.3f;  // where dancers may stand
+    float ceiling = 2.0f;    // the world height of the frame's top edge over z = 0
+    float halfWidthAt(float z) const;
+};
+
+struct Confetto {
+    dance::V3 p, v;
+    dance::Frame f;          // the strip: local y along it, local z its face's normal
+    dance::V3 axis{0, 0, 1}; // tumble axis
+    float spin = 0;          // tumble rate (rad / s)
+    float flutter = 0;       // flutter phase
+    float len = 0.036f, wid = 0.017f;
+    dance::Rgb color;
+    bool metal = false;
+    bool landed = false;
+    float age = 0;
+    float gone = -1;         // < 0: here; >= 0 seconds into shrinking away (after `wait`)
+    float wait = 0;
+};
+
+struct Balloon {
+    dance::V3 p, v;
+    dance::Frame f;          // local y: from the knot up
+    dance::V3 w;             // angular velocity (rad / s, world)
+    float r = 0.12f;
+    dance::Rgb color;
+    bool metal = false;
+    float age = 0;
+    float pop = -1;          // < 0: whole; >= 0 seconds since it popped (after `wait`)
+    float wait = 0;
+};
+
+class Party {
+public:
+    explicit Party(std::uint64_t seed = 1);
+
+    // Drops: released over about a second and a half from above the frame (n <= 0: the usual amount).
+    void dropConfetti(int n = kConfettiDrop);
+    void dropBalloons(int n = kBalloonDrop);
+    // Confetti shrinks away and balloons pop, staggered over about a second; drops still to come are cancelled.
+    void clear();
+
+    // Advances by dt seconds (clamped to a quarter second). bodies[0 .. bodyCount): the dancers this step.
+    void step(double dt, const Stage& stage, const dance::BodyOut* bodies, int bodyCount);
+
+    // Appends what to draw (stage parts, the stage pass) and the balloons' floor shadows (x, z, radius, strength).
+    void parts(std::vector<dance::BodyPart>& out) const;
+    void shadows(std::vector<std::array<float, 4>>& out) const;
+
+    bool empty() const { return confetti_.empty() && balloons_.empty() && confettiQueue_ == 0 && balloonQueue_ == 0; }
+    const std::vector<Confetto>& confetti() const { return confetti_; }
+    const std::vector<Balloon>& balloons() const { return balloons_; }
+    // Kicks so far (tests): confetti kicked up by a foot, balloon hits by a body part.
+    std::int64_t kicks() const { return kicks_; }
+    std::int64_t hits() const { return hits_; }
+
+private:
+    void release(const Stage& st, double dt);
+    void spawnConfetto(const Stage& st);
+    void spawnBalloon(const Stage& st);
+    void flyConfetti(const Stage& st, double h);
+    void flyBalloons(const Stage& st, double h);
+    void touchDancers(const Stage& st, const dance::BodyOut* bodies, int bodyCount, double dt);
+    float rand01();
+
+    std::uint64_t rng_;
+    std::vector<Confetto> confetti_;
+    std::vector<Balloon> balloons_;
+    int confettiQueue_ = 0, balloonQueue_ = 0;
+    double confettiRate_ = 0, balloonRate_ = 0, confettiCarry_ = 0, balloonCarry_ = 0;
+    double carry_ = 0;  // substep remainder
+    // The bodies' parts (segment ends) and feet at the last step, for their velocities.
+    std::vector<std::vector<std::array<dance::V3, 2>>> prevParts_;
+    std::vector<std::array<dance::V3, 2>> prevFeet_;
+    std::int64_t kicks_ = 0, hits_ = 0;
+};
+
+}  // namespace reforce::engine::party

@@ -67,6 +67,23 @@ double modeHz(double r) {
 
 }  // namespace
 
+std::optional<Kind> parseKind(std::string_view s) {
+    std::string t;
+    for (char c : s)
+        if (!std::isspace(static_cast<unsigned char>(c)) && c != '"') t += char(std::tolower(static_cast<unsigned char>(c)));
+    if (t.empty() || t == "soap" || t == "0") return Kind::Soap;
+    if (t == "ruby" || t == "1") return Kind::Ruby;
+    return std::nullopt;
+}
+
+const char* kindName(Kind k) {
+    switch (k) {
+        case Kind::Ruby: return "ruby";
+        case Kind::Soap: break;
+    }
+    return "soap";
+}
+
 std::optional<Source> parseSource(std::string_view s) {
     std::string t;
     for (char c : s)
@@ -74,6 +91,8 @@ std::optional<Source> parseSource(std::string_view s) {
     if (t.empty() || t == "wand" || t == "0") return Source::Wand;
     if (t == "edge" || t == "1") return Source::Edge;
     if (t == "air" || t == "2") return Source::Air;
+    if (t == "side" || t == "3") return Source::Side;
+    if (t == "sides" || t == "4") return Source::Sides;
     return std::nullopt;
 }
 
@@ -81,6 +100,8 @@ const char* sourceName(Source s) {
     switch (s) {
         case Source::Edge: return "edge";
         case Source::Air: return "air";
+        case Source::Side: return "side";
+        case Source::Sides: return "sides";
         case Source::Wand: break;
     }
     return "wand";
@@ -118,6 +139,8 @@ Sim::Sim(const Settings& s, double aspect, double startTime) : settings_(s) {
     lines_.reserve(256);
     pick_.reserve(kMaxBubbles + kMaxPerLine);
     seed32_ = std::uint32_t(settings_.seed ^ (settings_.seed >> 32));
+    // Src side: left or right, seeded, kept for the run (Peter 2026-11-28).
+    side_ = (mix64(settings_.seed * 0x9e3779b97f4a7c15ull ^ 0x73696465ull) >> 17) & 1 ? 1 : -1;
 }
 
 double Sim::rand01(std::uint64_t& h) const {
@@ -132,6 +155,37 @@ Bubble* Sim::find(std::uint32_t id) {
     return nullptr;
 }
 
+const Bubble* Sim::find(std::uint32_t id) const {
+    if (id == 0) return nullptr;
+    for (const Bubble& b : bubbles_)
+        if (b.id == id) return &b;
+    return nullptr;
+}
+
+bool Sim::heartTip(const Bubble& b, double& tx, double& ty) const {
+    tx = ty = 0;
+    if (b.mate == 0) return false;
+    const Bubble* o = find(b.mate);
+    if (!o || (o->pop >= 0 && b.pop < 0)) return false;
+    const double r = drawnRadius(b), ro = drawnRadius(*o);
+    const double dx = o->x - b.x, dy = o->y - b.y, d = std::hypot(dx, dy);
+    if (!(d > 1e-9) || d >= r + ro || d <= std::fabs(r - ro)) return false;
+    const double wx = dx / d, wy = dy / d;
+    const double a = (d * d + r * r - ro * ro) / (2.0 * d);
+    const double rho = std::sqrt(std::max(0.0, r * r - a * a));
+    // Down along the wall (the screen's down side of it); the point lies on the wall's line, below its lower end, so
+    // both halves share it.
+    double px = -wy, py = wx;
+    if (py < 0 || (py == 0 && px < 0)) {
+        px = -px;
+        py = -py;
+    }
+    const double reach = rho + 0.9 * 0.5 * (r + ro);
+    tx = a * wx + reach * px;
+    ty = a * wy + reach * py;
+    return true;
+}
+
 void Sim::unbond(Bubble& a, std::uint32_t other) {
     for (auto& b : a.bond)
         if (b == other && other != 0) {
@@ -140,7 +194,24 @@ void Sim::unbond(Bubble& a, std::uint32_t other) {
         }
 }
 
+void Sim::sideWand(std::int64_t k, int side, double& x, double& y, double& aim) const {
+    // Just off the left or right edge, low in the frame, blowing inward and a little up (Peter 2026-11-28: blown in
+    // low, rising slowly); each bar's puff from a slightly different height (each side its own), swaying over the bar.
+    const std::int64_t bar = k >= 0 ? k / 16 : -((-k + 15) / 16);
+    std::uint64_t h = mix64(settings_.seed * 0x2545f4914f6cdd1dull ^ (side < 0 ? 0x73696465ull : 0x72696768ull) ^
+                            (std::uint64_t(bar) * 0x9e3779b97f4a7c15ull));
+    x = side < 0 ? -0.03 : aspect_ + 0.03;
+    y = 0.72 + 0.18 * rand01(h);
+    const double tilt = 0.06 + 0.14 * rand01(h);
+    const double sway = 0.07 * std::sin(2 * kPi * double(((k % 16) + 16) % 16) / 16.0);
+    aim = side < 0 ? -tilt + sway : kPi + tilt - sway;
+}
+
 void Sim::wand(std::int64_t k, double& x, double& y, double& aim) const {
+    if (settings_.source == Source::Side || settings_.source == Source::Sides) {
+        sideWand(k, side_, x, y, aim);
+        return;
+    }
     // Each bar's puff from a new seeded spot anywhere in the frame (Peter 2026-11-26: more random than one corner),
     // aimed towards a random point well inside the frame (so the puff stays in view), swaying a little over the bar.
     const std::int64_t bar = k >= 0 ? k / 16 : -((-k + 15) / 16);
@@ -174,6 +245,68 @@ std::uint32_t Sim::place(double x, double y, double r) {
     return b.id;
 }
 
+std::uint32_t Sim::blowHeart(double x, double y, double r, double vx, double vy, double tag) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(r) || !(r > 0) || !std::isfinite(vx) ||
+        !std::isfinite(vy))
+        return 0;
+    int alive = 0;
+    for (const Bubble& o : bubbles_) alive += o.pop < 0;
+    if (alive + 2 > settings_.maxBubbles || int(bubbles_.size()) + 2 > kMaxBubbles) return 0;
+    r = std::clamp(r, 4.0 * kPx, 0.3);
+    Bubble b;
+    b.id = nextId_++;
+    b.r = r;
+    b.x = std::clamp(x, -0.5, aspect_ + 0.5) - 0.5 * r;
+    b.y = std::clamp(y, -0.5, 1.5);
+    b.vx = std::clamp(vx, -2.0, 2.0);
+    b.vy = std::clamp(vy, -2.0, 2.0);
+    b.grow = 0;
+    b.film = double(b.id % 97) * 1.37;
+    b.bornLine = nextLine_ - 1;
+    b.tag = std::isfinite(tag) ? tag : 0.0;
+    Bubble o = b;
+    o.id = nextId_++;
+    o.x += r;
+    o.film += 41.3;
+    b.mate = o.id;
+    o.mate = b.id;
+    b.bond = {o.id, 0, 0};
+    o.bond = {b.id, 0, 0};
+    bubbles_.push_back(b);
+    bubbles_.push_back(o);
+    tally_.blown += 2;
+    ++tally_.bonds;
+    return b.id;
+}
+
+void Sim::reposition(std::uint32_t id, double x, double y, double r, double tag) {
+    Bubble* b = find(id);
+    if (!b || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(r) || !(r > 0) || !std::isfinite(tag)) return;
+    b->x = std::clamp(x, -1.0, aspect_ + 1.0);
+    b->y = std::clamp(y, -1.0, 2.0);
+    b->r = std::clamp(r, 2.0 * kPx, 0.45);
+    b->tag = tag;
+}
+
+std::uint32_t Sim::placeHeart(double x, double y, double r) {
+    if (int(bubbles_.size()) + 2 > kMaxBubbles) return 0;
+    const std::uint32_t a = place(x - 0.5 * r, y, r);
+    if (a == 0) return 0;
+    const std::uint32_t b = place(x + 0.5 * r, y, r);
+    if (b == 0) {
+        bubbles_.pop_back();
+        return 0;
+    }
+    Bubble& p = bubbles_[bubbles_.size() - 2];
+    Bubble& q = bubbles_.back();
+    p.mate = b;
+    q.mate = a;
+    p.bond = {b, 0, 0};
+    q.bond = {a, 0, 0};
+    ++tally_.bonds;
+    return a;
+}
+
 void Sim::planPop(std::uint32_t id) {
     Bubble* b = find(id);
     if (!b || b->pop >= 0) return;
@@ -183,17 +316,25 @@ void Sim::planPop(std::uint32_t id) {
     while (((k % 4) + 4) % 4 != 0) ++k;
     b->popLine = k;
     b->planLine = last;
+    if (Bubble* o = find(b->mate); o && o->pop < 0) {  // a heart pops as one
+        o->popLine = k;
+        o->planLine = last;
+    }
 }
 
 void Sim::blow(std::int64_t k, int n, bool burst, const Controls& c, std::uint64_t& h) {
     int alive = 0;
     for (const Bubble& b : bubbles_) alive += b.pop < 0;
-    const int limit = burst ? std::min(kMaxBubbles, settings_.maxBubbles + std::max(2, settings_.maxBubbles / 2))
+    const int cap = kMaxBubbles;
+    const int limit = burst ? std::min(cap, settings_.maxBubbles + std::max(2, settings_.maxBubbles / 2))
                             : settings_.maxBubbles;
     const double rMean = clampFinite(c.size, 4.0, 400.0, 55.0) * kPx * (1.0 + 0.6 * calm_);
     const double A = aspect_;
+    const Kind kind = settings_.kind;
+    const bool hearts = settings_.hearts && kind == Kind::Soap;
+    const int per = hearts ? 2 : 1;
     for (int i = 0; i < n && i < kMaxPerLine; ++i) {
-        if (alive >= limit || int(bubbles_.size()) >= kMaxBubbles) break;
+        if (alive + per > limit || int(bubbles_.size()) + per > cap) break;
         // Lognormal sizes around the mean (Box-Muller).
         const double u1 = std::max(1e-12, rand01(h)), u2 = rand01(h);
         const double g = std::sqrt(-2.0 * std::log(u1)) * std::cos(2 * kPi * u2);
@@ -215,6 +356,23 @@ void Sim::blow(std::int64_t k, int n, bool burst, const Controls& c, std::uint64
                 b.vy = std::sin(aim) * sp;
                 b.grow = 0;
                 // Stretched along the way it is blown, then wobbling round.
+                b.mode[0] = 0.07 * std::cos(2 * aim);
+                b.mode[1] = 0.07 * std::sin(2 * aim);
+                break;
+            }
+            case Source::Side:
+            case Source::Sides: {
+                // sides: the bubbles (a heart's halves together) alternate between the two wands
+                const int sd = settings_.source == Source::Sides ? (nextSide_ = -nextSide_) : side_;
+                double wx, wy, aim;
+                sideWand(k, sd, wx, wy, aim);
+                aim += (rand01(h) - 0.5) * (burst ? 0.9 : 0.35);
+                const double sp = burst ? 0.8 + 0.5 * rand01(h) : 0.5 + 0.3 * rand01(h);
+                b.x = wx + std::cos(aim) * 0.3 * r;
+                b.y = wy + std::sin(aim) * 0.3 * r;
+                b.vx = std::cos(aim) * sp;
+                b.vy = std::sin(aim) * sp;
+                b.grow = 0;
                 b.mode[0] = 0.07 * std::cos(2 * aim);
                 b.mode[1] = 0.07 * std::sin(2 * aim);
                 break;
@@ -253,6 +411,37 @@ void Sim::blow(std::int64_t k, int n, bool burst, const Controls& c, std::uint64
         b.mode[2] = 0.03 * (rand01(h) - 0.5);
         b.mode[3] = 0.03 * (rand01(h) - 0.5);
         b.age = 0;
+        if (kind == Kind::Ruby) {
+            // The gem keeps its shape (no wobble, nothing stretched) and grows in.
+            b.mode = {0.0, 0.0, 0.0, 0.0};
+            b.grow = 0;
+            b.spin = 2 * kPi * rand01(h);
+            b.spinV = (rand01(h) < 0.5 ? -1.0 : 1.0) * (0.3 + 0.15 * rand01(h));  // a slow turn (rad/s)
+            b.roll = 0;
+            b.rollV = 2 * kPi * rand01(h);  // the rock's phase
+        }
+        if (hearts) {
+            // A heart: two equal halves side by side at the double-bubble distance (one radius), already sharing their
+            // wall, calm (no stretch: the heart's outline is the shape).
+            Bubble o = b;
+            o.id = nextId_++;
+            o.film = rand01(h) * 100.0;
+            b.r = o.r = r * 0.85;
+            b.x -= 0.5 * b.r;
+            o.x += 0.5 * o.r;
+            b.mode = {0.0, 0.0, b.mode[2] * 0.5, b.mode[3] * 0.5};
+            o.mode = {0.0, 0.0, -b.mode[2], -b.mode[3]};
+            b.mate = o.id;
+            o.mate = b.id;
+            b.bond = {o.id, 0, 0};
+            o.bond = {b.id, 0, 0};
+            bubbles_.push_back(b);
+            bubbles_.push_back(o);
+            alive += 2;
+            tally_.blown += 2;
+            ++tally_.bonds;
+            continue;
+        }
         bubbles_.push_back(b);
         ++alive;
         ++tally_.blown;
@@ -299,6 +488,7 @@ void Sim::startPop(Bubble& b, std::int64_t line, double beat, bool planned, std:
         droplets_.push_back(d);
     }
     for (auto& id : b.bond) {
+        if (id != 0 && id == b.mate) continue;  // a heart's halves keep their wall while they pop together
         if (Bubble* o = find(id)) unbond(*o, b.id);
         id = 0;
     }
@@ -306,6 +496,8 @@ void Sim::startPop(Bubble& b, std::int64_t line, double beat, bool planned, std:
     if (((line % 4) + 4) % 4 != 0) ++tally_.offBeatPops;
     if (pops_.size() >= 256) pops_.erase(pops_.begin(), pops_.begin() + 128);
     pops_.push_back({line, beat, b.id, planned});
+    // A heart pops as one.
+    if (Bubble* o = find(b.mate); o && o->pop < 0) startPop(*o, line, beat, planned, mix64(h ^ 0x6d617465ull));
 }
 
 void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Controls& c, double /*frac*/) {
@@ -336,6 +528,16 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
         queue_ -= n;
     }
     if (!beatLine) return;
+    if (settings_.kind != Kind::Soap) {
+        // The ruby never pops: a drop flares it and kicks its turn (no burst: there is one stone).
+        if (dropArmed_) {
+            dropArmed_ = false;
+            ++tally_.bursts;
+            flare_ = 1.0;
+            for (Bubble& b : bubbles_) b.spinV += (b.spinV < 0 ? -1.0 : 1.0) * 2.5;
+        }
+        return;
+    }
     // 1. The pops planned for this line (and any overdue). A plan far ahead (the clock jumped back) is re-planned.
     for (Bubble& b : bubbles_) {
         if (b.pop >= 0 || b.popLine == 0) continue;
@@ -407,6 +609,15 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
         }
         --want;
     }
+    // A heart's halves pop together: the other half drains with it.
+    for (Bubble& b : bubbles_) {
+        if (b.pop >= 0 || b.popLine == 0 || b.mate == 0) continue;
+        Bubble* o = find(b.mate);
+        if (o && o->pop < 0 && o->popLine == 0) {
+            o->popLine = b.popLine;
+            o->planLine = b.planLine;
+        }
+    }
 }
 
 void Sim::substep(const Controls& c) {
@@ -425,6 +636,8 @@ void Sim::substep(const Controls& c) {
     }
     const double A = aspect_;
     const bool edge = settings_.source == Source::Edge;
+    const bool side = settings_.source == Source::Side || settings_.source == Source::Sides;
+    const Kind kind = settings_.kind;
     // How far each planned pop is (its film drains black from the top over the beat before it).
     const double lineF = curBeat_ * 4.0;
     for (Bubble& b : bubbles_) {
@@ -443,6 +656,26 @@ void Sim::substep(const Controls& c) {
         b.y += b.vy * h;
         if (b.pop >= 0) {
             b.pop += h;
+            continue;
+        }
+        if (kind == Kind::Ruby) {
+            // The gem: drifts slowly on the air, kept well inside the frame, turning (a kick from a drop settles back
+            // over a few seconds) and rocking a little.
+            double ax, ay;
+            airAt(b.x, b.y, t, seed32_, ax, ay);
+            const double tx = ax * air * 0.35 + wx * 0.5, ty = ay * air * 0.35 + wy * 0.5;
+            const double k = 1.0 - std::exp(-h / 2.0);
+            b.vx += (tx - b.vx) * k;
+            b.vy += (ty - b.vy) * k;
+            const double m = drawnRadius(b) * 1.25;
+            if (b.x < m) b.vx += (m - b.x) * 4.0 * h;
+            if (b.x > A - m) b.vx -= (b.x - (A - m)) * 4.0 * h;
+            if (b.y < m) b.vy += (m - b.y) * 4.0 * h;
+            if (b.y > 1.0 - m) b.vy -= (b.y - (1.0 - m)) * 4.0 * h;
+            const double base = (b.spinV < 0 ? -1.0 : 1.0) * 0.38;
+            b.spinV += (base - b.spinV) * (1.0 - std::exp(-h / 2.5));
+            b.spin = std::fmod(b.spin + b.spinV * h * (1.0 + 0.6 * tremble_), 2 * kPi);
+            b.roll = 0.14 * std::sin(0.45 * t + b.rollV) + 0.05 * std::sin(1.1 * t + 2.0 * b.rollV);
             continue;
         }
         const double rd = drawnRadius(b);
@@ -486,7 +719,7 @@ void Sim::substep(const Controls& c) {
             double dx = b.x - a.x, dy = b.y - a.y;
             const double d2 = dx * dx + dy * dy;
             const double reach = ra + rb;
-            if (d2 >= reach * reach * 1.44) continue;
+            if (d2 >= reach * reach * 1.44 && a.mate != b.id) continue;  // a heart's halves are always held
             double d = std::sqrt(d2);
             if (d < 1e-9) {
                 dx = 1;
@@ -503,7 +736,7 @@ void Sim::substep(const Controls& c) {
             if (bonded) {
                 const double target = std::sqrt(std::max(ra * ra + rb * rb - ra * rb, 1e-12));
                 const double err = d - target;
-                if (d > 1.05 * (ra + rb)) {  // torn apart by the air
+                if (d > 1.05 * (ra + rb) && a.mate != b.id) {  // torn apart by the air (a heart holds: it inflates as one)
                     unbond(a, b.id);
                     unbond(b, a.id);
                     continue;
@@ -513,11 +746,25 @@ void Sim::substep(const Controls& c) {
                 a.vy += dy * imp * wa;
                 b.vx -= dx * imp * wb;
                 b.vy -= dy * imp * wb;
+                if (a.mate == b.id) {
+                    // A heart stays nearly upright: its halves level, swaying a little (seeded, slow).
+                    const double tilt = 0.16 * std::sin(t * 0.55 + double(std::min(a.id, b.id) % 97) * 1.7);
+                    double ang = std::atan2(dy, dx);
+                    if (ang > 0.5 * kPi) ang -= kPi;
+                    if (ang < -0.5 * kPi) ang += kPi;
+                    const double px = -dy, py = dx;  // the way b moves to turn the pair (y down: clockwise on screen)
+                    const double vt = (b.vx - a.vx) * px + (b.vy - a.vy) * py;
+                    const double turn = (-160.0 * (ang - tilt) * d - 10.0 * vt) * h;
+                    a.vx -= px * turn * wa;
+                    a.vy -= py * turn * wa;
+                    b.vx += px * turn * wb;
+                    b.vy += py * turn * wb;
+                }
                 continue;
             }
             if (d >= reach) continue;
             // Stick? Once per pair (seeded), only when they meet gently and both have room for another wall.
-            if (a.grow >= 1 && b.grow >= 1 && a.bonds() < kMaxBonds && b.bonds() < kMaxBonds && std::fabs(dv) < 0.2) {
+            if (kind == Kind::Soap && a.mate == 0 && b.mate == 0 && a.grow >= 1 && b.grow >= 1 && a.bonds() < kMaxBonds && b.bonds() < kMaxBonds && std::fabs(dv) < 0.2) {
                 std::uint64_t ph = mix64(settings_.seed ^ (std::uint64_t(std::min(a.id, b.id)) << 32 | std::max(a.id, b.id)));
                 if (rand01(ph) < settings_.cluster) {
                     for (auto& s : a.bond)
@@ -542,6 +789,7 @@ void Sim::substep(const Controls& c) {
             a.vy -= dy * imp * wa;
             b.vx += dx * imp * wb;
             b.vy += dy * imp * wb;
+            if (kind != Kind::Soap) continue;  // a gem keeps its shape
             // Both squash along the contact (n = 2 mode).
             const double phi = std::atan2(dy, dx);
             // (A force towards a squash of a quarter of the overlap: the mode's spring, so it holds while they touch and rings
@@ -576,7 +824,10 @@ void Sim::substep(const Controls& c) {
     bool any = false;
     for (Bubble& b : bubbles_) {
         const double rd = drawnRadius(b);
-        const bool out = b.y + rd < -0.01 || b.x + rd < -0.02 || b.x - rd > A + 0.02 ||
+        // Src side: new bubbles come in from off their side of the frame.
+        const bool entering = side && b.age < 2.0;
+        const bool out = b.y + rd < -0.01 ||
+                         (!entering && (b.x + rd < -0.02 || b.x - rd > A + 0.02)) ||
                          b.y - rd > (edge ? 1.0 + 3.0 * b.r : 1.02) || !std::isfinite(b.x) || !std::isfinite(b.y);
         if (b.pop >= kPopSeconds || out) {
             if (out && b.pop < 0) ++tally_.exited;
@@ -591,11 +842,13 @@ void Sim::substep(const Controls& c) {
             for (auto& id : b.bond)
                 if (id != 0) {
                     const Bubble* o = find(id);
-                    if (!o || o->pop >= 0) {
+                    if (!o || (o->pop >= 0 && b.pop < 0)) {
                         id = 0;
                         ++tally_.unbonds;
                     }
                 }
+        for (Bubble& b : bubbles_)
+            if (b.mate != 0 && !find(b.mate)) b.mate = 0;
     }
 }
 
@@ -662,6 +915,13 @@ void Sim::step(double t, const Controls& c, const Clock& clock) {
     }
     lastBeat_ = beatNow;
     lastDt_ = double(n) * kSubstep;
+    // Ruby: the heartbeat on the beat clock (lub on the beat, dub .2 beat later) and the flare's fade.
+    {
+        const double f = beatNow - std::floor(beatNow);
+        pulse_ = std::exp(-f * 12.0) + (f > 0.2 ? 0.6 * std::exp(-(f - 0.2) * 12.0) : 0.0);
+        if (!std::isfinite(pulse_)) pulse_ = 0;
+        flare_ *= std::exp(-lastDt_ / 0.45);
+    }
 }
 
 }  // namespace reforce::engine::bubbles
