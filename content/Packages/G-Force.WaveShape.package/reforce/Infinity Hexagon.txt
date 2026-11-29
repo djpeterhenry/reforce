@@ -1,0 +1,16 @@
+// reforce: a hexagonal LED ring that snaps round a twelfth of a turn on every beat (eased), flashing as it turns.
+// Over a zooming FlowField each snap streams into the middle as a step; over a turning one the hexagons twist.
+Aspc=1 ConB=1 NUM=1 Stps=241
+B0="SYNC_ON * exp(-5 * wrap(SYNC_BEAT)) + (1 - SYNC_ON) * BEAT"
+B1="SYNC_ON * SYNC_BEAT + (1 - SYNC_ON) * 2 * t"
+B2="(floor(B1) + 1 - pow(1 - min(1, wrap(B1) / .3), 3)) * PI / 6"
+C0="6 * s"
+C1="floor(C0)"
+C2="C0 - C1"
+C3="B2 + C1 * PI / 3"
+C4="B2 + (C1 + 1) * PI / 3"
+X0=".88 * ((1 - C2) * cos(C3) + C2 * cos(C4))"
+Y0=".88 * ((1 - C2) * sin(C3) + C2 * sin(C4))"
+Pen=".35 + .65 * B0"
+LWdt="2.5 + 3 * B0"
+Vers=100

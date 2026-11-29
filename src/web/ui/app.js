@@ -2035,12 +2035,16 @@
         <div class="chips" id="dnNew"></div>
       </div>
       <details class="dn-more" id="dnMore">
-        <summary title="Lighting, reflections, size, outline, how human the dancing looks and how the hair moves">Look: light, reflections, size, outline, human, hair</summary>
+        <summary title="Lighting, reflections, the disco floor, size, outline, how human the dancing looks and how the hair moves">Look: light, reflections, floor, size, outline, human, hair</summary>
         <div class="rh-grid">
         <label class="field" title="How much the visuals light the dancers: 0 = a plain studio light, 1 = lit only by the colors on screen (they still never go darker than half the studio light). Saved to settings.json (reforce.Dancer.Lighting).">
           <span>Lit by visuals <b id="dnLightVal">0.75</b></span><input type="range" id="dnLight" min="0" max="1" step="0.05"></label>
         <label class="field" title="The dancers mirrored in the disco floor: 0 = none, 1 = strong; they fade with depth below the floor. Saved to settings.json (reforce.Dancer.Reflection).">
           <span>Reflections <b id="dnReflectVal">0.35</b></span><input type="range" id="dnReflect" min="0" max="1" step="0.05"></label>
+        <label class="field" title="How bright the disco floor's lit tiles are: 1 = full (the floor as it was before 2026-11-27), lower = subtler (more of the glossy reflection shows), 0 = no tile lights. Saved to settings.json (reforce.Dancer.FloorLights).">
+          <span>Floor lights <b id="dnFloorLightsVal">0.9</b></span><input type="range" id="dnFloorLights" min="0" max="1" step="0.05"></label>
+        <label class="field" title="The disco floor's vibe. Auto: a vibe holds 8 bars (reforce.Dancer.FloorHold) and changes on the 8-bar line, never the same twice in a row (Chill only when picked here). Picking one holds it until Auto (not saved).">
+          <span>Floor vibe <b id="dnVibeNow"></b></span><select id="dnVibe"><option value="auto">Auto</option></select></label>
         <label class="field" title="Dancer height as a share of the frame height. Saved to settings.json (reforce.Dancer.Height).">
           <span>Size <b id="dnHeightVal">24 %</b></span><input type="range" id="dnHeight" min="0.12" max="0.7" step="0.01"></label>
         <label class="field" title="Cartoon outline width in pixels (at 1080p; 0 = none). Saved to settings.json (reforce.Dancer.Outline).">
@@ -2095,9 +2099,13 @@
     rememberOpen($('#dnMocap', box), 'reforce.dancerMocapOpen');
     rememberOpen($('#dnPast', box), 'reforce.dancerPastOpen');
     setupMoveBrowser(box);
+    const vibeSel = $('#dnVibe', box);
+    for (const v of library.floorVibes || []) vibeSel.append(new Option(v.name, v.key));
+    vibeSel.addEventListener('change', () => bset('dancevibe', vibeSel.value));
     for (const [id, lbl, key, fmt] of [
       ['dnLight', 'dnLightVal', 'dancelight', (v) => v.toFixed(2)],
       ['dnReflect', 'dnReflectVal', 'dancereflect', (v) => v.toFixed(2)],
+      ['dnFloorLights', 'dnFloorLightsVal', 'dancefloorlights', (v) => v.toFixed(2)],
       ['dnHeight', 'dnHeightVal', 'danceheight', (v) => Math.round(v * 100) + ' %'],
       ['dnOutline', 'dnOutlineVal', 'danceoutline', (v) => v.toFixed(2).replace(/\.?0+$/, '') + ' px'],
       ['dnHuman', 'dnHumanVal', 'dancehuman', (v) => v.toFixed(2)],
@@ -2278,7 +2286,13 @@
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);
-    for (const [id, v] of [['dnLight', r.danceLighting], ['dnReflect', r.danceReflection], ['dnHeight', r.danceHeight],
+    {
+      const vibeSel = $('#dnVibe');
+      if (vibeSel && document.activeElement !== vibeSel) vibeSel.value = r.danceVibeForced ? r.danceVibe : 'auto';
+      const now = (library.floorVibes || []).find((v) => v.key === r.danceVibe);
+      setText($('#dnVibeNow'), r.danceVibeForced || !now ? '' : `(now ${now.name})`);
+    }
+    for (const [id, v] of [['dnLight', r.danceLighting], ['dnReflect', r.danceReflection], ['dnFloorLights', r.danceFloorLights], ['dnHeight', r.danceHeight],
                            ['dnOutline', r.danceOutline], ['dnHuman', r.danceHuman], ['dnHair', r.danceHair], ['dnMax', r.danceMax], ['dnGuestMin', r.guestMinutes]])
       beatSliderShow(id, v);
   }

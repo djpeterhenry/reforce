@@ -1,5 +1,6 @@
 #include "engine/Commands.hpp"
 #include "engine/Dancers.hpp"
+#include "engine/FloorVibes.hpp"
 
 #include "engine/Body.hpp"
 #include "engine/LightsSettings.hpp"
@@ -243,6 +244,14 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                                               "pop, robot, rave, retro, chill)";
     if (key == "dancelight") return number(0, 1, v) ? std::string() : "dancelight: 0..1";
     if (key == "dancereflect") return number(0, 1, v) ? std::string() : "dancereflect: 0..1";
+    if (key == "dancefloorlights") return number(0, 1, v) ? std::string() : "dancefloorlights: 0..1";
+    if (key == "dancefloorhold") return number(1, 128, v) ? std::string() : "dancefloorhold: 1..128 bars";
+    if (key == "dancefloorvibes")
+        return parseFloorVibeList(value) ? std::string() : "dancefloorvibes: all | a comma list of " + floorVibeNames();
+    if (key == "dancefloormusic")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "dancevibe")
+        return value == "auto" || parseFloorVibe(value) ? std::string() : "dancevibe: auto | " + floorVibeNames();
     if (key == "danceoutline") return number(0, 8, v) ? std::string() : "danceoutline: 0..8 px";
     if (key == "danceheight") return number(0.15, 0.9, v) ? std::string() : "danceheight: 0.15..0.9";
     if (key == "dancehuman") return number(0, 2, v) ? std::string() : "dancehuman: 0..2";
@@ -496,6 +505,11 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancerandom") t.set("reforce.Dancer.RandomStyles", normalizeRandomStyles(v).value_or("all"), true);
         if (c.text == "dancelight") t.set("reforce.Dancer.Lighting", v, false);
         if (c.text == "dancereflect") t.set("reforce.Dancer.Reflection", v, false);
+        if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
+        if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
+        if (c.text == "dancefloorvibes")
+            t.set("reforce.Dancer.FloorVibes", floorVibeListText(parseFloorVibeList(v).value_or(kAllFloorVibes)), true);
+        if (c.text == "dancefloormusic") t.set("reforce.Dancer.FloorMusic", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "danceoutline") t.set("reforce.Dancer.Outline", v, false);
         if (c.text == "danceheight") t.set("reforce.Dancer.Height", v, false);
         if (c.text == "dancehuman") t.set("reforce.Dancer.Human", v, false);

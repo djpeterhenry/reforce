@@ -55,7 +55,8 @@ all get it. Nothing is encoded while no dancer is live (goldens unchanged).
   brows, mouth (smile; opens on the beat / on drops), blush. Later: `Face="faces/name.png"` maps a portrait image on
   the face area instead (friends' faces) — the key is reserved now.
 - **Floor** (`reforce.Dancer.Floor` on/off, default on; no panel button (Peter, 2026-11-20: always wanted)): a perspective grid of tiles in the stage plane that light
-  up in palette colors on the beat (patterns change each bar: checker, chase, ripple from the center, random),
+  up in palette colors on the beat (since 2026-11-27 in vibes that hold for 8 bars: "Floor vibes" below;
+  before, four patterns changed every two bars: checker, chase, ripple from the center, random),
   fading out towards the back and the sides so it melts into the visualizer, with a soft blob shadow under each
   dancer. It fades in when the first dancer arrives and out after the last leaves.
 - **Name tags** (2026-11-20, for stream guests): `Name="Sam"` in a dancer file puts the name over the dancer's
@@ -1274,3 +1275,37 @@ move about 3.3 turns a second, a crossfade or a change of source into a turning 
 cutting in right after a routine started (two changes in a row, blended). The checks: "spin: no routine churn, no
 heading snaps, nothing fast but the moves' own spins; busts face the camera". Standing crowds look a little
 different: the heading fixes, and above all the clips turned to the audience.
+
+## Floor vibes (Peter, 2026-11-27)
+
+"Make the dance floor less repetitive. Can stay on one vibe longer, and maybe make up some more vibes. And consider
+making the floor a bit more subtle lighting overall (for me to consider)." Before, the floor hashed one of four
+patterns from the bar count every two bars (about 4 s at 120 BPM). After looking at contact sheets (2026-11-28) Peter
+chose: Floor lights .8, a 16-bar hold, no breakdown / drop effect by default, Chill in the normal rotation, and no
+Spotlights vibe (pools under the dancers; they stand near the back, where the floor fades, so the pools hardly read).
+Then, after trying it live (2026-11-28): Floor lights .9, an 8-bar hold, and Chill out of the rotation again (by hand
+or for breakdowns only), so the rotation is the other eight.
+
+- **Scheduling** (engine/FloorVibes, pure and seeded; tests/test_engine_floorvibes.cpp): a vibe holds
+  `reforce.Dancer.FloorHold` bars (8, about 15 s at 125 BPM) and changes only when the phrase-aligned bar count
+  crosses a line of its grid: 8 bars by default (holds under 16 use their own grid of 1, 2, 4 or 8 bars; 16 or more
+  change on 16-bar phrase lines, rounding up: 24 -> 32), so a vibe that started between lines (the first one) runs on
+  to the next line after its hold. The next vibe is drawn from a shuffled bag of the allowed ones
+  (`reforce.Dancer.FloorVibes`) but Chill (in the bag only when it is the only one allowed), never the one showing; each draw gets a seed 0..1 that varies it (chase direction or diagonal, ripple center, which tiles
+  twinkle, beam phase, wash hue). A change fades over two beats from the downbeat.
+- **Music** (`reforce.Dancer.FloorMusic`, off by default since 2026-11-28; kept as an option): from the drop detector
+  (SYNC_BUILD / SYNC_DROP, MusicState): build at .1 or more (a few beats into a breakdown) goes Chill on the next bar
+  line (a four-beat fade) and that Chill holds through the breakdown; the drop cuts straight to a new vibe (no fade),
+  not the one the breakdown interrupted. A drop without a breakdown changes a vibe only once it has held 8 bars; a
+  breakdown that ends without a drop leaves its Chill on the next line. A Chill picked by hand stays until Auto.
+- **Vibes** (floor_fs `vibeLight`, the same order as engine::FloorVibe; each returns how lit a tile is and how much of
+  its color is a floor-wide wash): Checker, Chase, Ripple, Confetti (the four first patterns, Chase and Ripple now
+  seeded), Twinkle (a fifth of the tiles on their own 4-bar glow clocks, 5 % flash on the beat), Wash (one color
+  across the floor from the visuals straight above it or a slow rainbow, a soft wave rolling through, breathing on the
+  beat), Beams (two slanted beams sweep across and back every four bars, crossing), Breathe (2x2 blocks in a checker
+  breathe in turn, a breath a bar), Chill (near dark, a faint glow drifting across). While a change fades, both vibes
+  are evaluated (a uniform branch, for two beats).
+- **Floor lights** (`reforce.Dancer.FloorLights`, 0..1, default .9): scales how lit the tiles are; the glossy
+  reflection fills in as the tiles dim (it is weighted by 1 - .45 lit). 1 is the floor as it was. The card's Look
+  section has the slider and the Floor vibe picker (Auto, or one vibe held: `beatset dancevibe`, not saved).
+- Cost: one float4 pair more in StageU; per pixel the same work as before outside a fade. No allocations.

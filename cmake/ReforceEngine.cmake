@@ -56,6 +56,7 @@ add_library(reforce_engine STATIC
     src/engine/Dancers.cpp
     src/engine/DancerScene.cpp
     src/engine/DancerInstances.cpp
+    src/engine/FloorVibes.cpp
     src/engine/Themes.cpp
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
@@ -132,6 +133,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_soma.cpp
         tests/test_engine_jigsaw.cpp
         tests/test_engine_shatter.cpp
+        tests/test_engine_infinity.cpp
         tests/test_engine_organics.cpp
         tests/test_engine_mandel.cpp
         tests/test_engine_arcade.cpp
@@ -147,6 +149,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_danceclips.cpp
         tests/test_engine_hair.cpp
         tests/test_engine_floorslide.cpp
+        tests/test_engine_floorvibes.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
         tests/test_hotkeys.cpp
@@ -159,7 +162,24 @@ if(REFORCE_BUILD_TESTS)
     target_compile_options(reforce_engine_tests PRIVATE ${REFORCE_WARNINGS})
     target_link_libraries(reforce_engine_tests PRIVATE reforce_engine doctest::doctest)
     target_compile_definitions(reforce_engine_tests PRIVATE REFORCE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME reforce_engine_tests COMMAND reforce_engine_tests)
+    # One binary, run as several ctest entries by source file so `ctest -j` runs them side by side (the whole binary
+    # takes ~65 s on one core). Shards 1-4 name the slow files (~8-15 s each, measured 2026-11-28 with -r=junit);
+    # the last runs every other file (-sfe), so a new test file is always run. Rebalance when one grows.
+    set(_engine_shards
+        "*/test_engine_arcade_chase.cpp"
+        "*/test_engine_dancers.cpp"
+        "*/test_engine_danceclips.cpp,*/test_engine_hair.cpp,*/test_engine_jigsaw.cpp"
+        "*/test_engine_organics.cpp,*/test_engine_rain.cpp,*/test_engine_floorslide.cpp,*/test_engine_spin.cpp,*/test_engine_labyrinth.cpp")
+    set(_engine_named "")
+    set(_i 0)
+    foreach(_files IN LISTS _engine_shards)
+        math(EXPR _i "${_i} + 1")
+        add_test(NAME reforce_engine_tests_${_i} COMMAND reforce_engine_tests "--source-file=${_files}")
+        string(APPEND _engine_named ",${_files}")
+    endforeach()
+    string(SUBSTRING "${_engine_named}" 1 -1 _engine_named)
+    math(EXPR _i "${_i} + 1")
+    add_test(NAME reforce_engine_tests_${_i} COMMAND reforce_engine_tests "--source-file-exclude=${_engine_named}")
 
     # GPU allocations and render passes go through render/GpuPoison.hpp (REFORCE_GPU_POISON).
     add_test(NAME reforce_gpu_poison_lint

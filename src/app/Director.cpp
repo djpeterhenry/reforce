@@ -71,6 +71,15 @@ Director::Director(std::unique_ptr<Visualizer> vis, const engine::Settings& pref
             rlog("[reforce] %s.Transition.Function \"%s\": %s (using t)\n", engine::layerName(ls[i]),
                          lp.transitionFunction.c_str(), d.fn->error().c_str());
         if (!opts.scenesDir.empty() && ls[i] != Layer::Object) d.catalog = engine::listScenes(opts.scenesDir, ts[i]);
+        // reforce's own G-Force-type scenes (content/Packages/G-Force.*.package, e.g. Infinity Hexagon) join
+        // after G-Force's; the first of an id wins, so a G-Force scene of the same name is never shadowed.
+        if (!opts.contentDir.empty() && ls[i] != Layer::Object && ls[i] != Layer::Dancer) {
+            for (auto& e : engine::listScenes(opts.contentDir, ts[i])) {
+                const bool dup = std::any_of(d.catalog.begin(), d.catalog.end(),
+                                             [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); });
+                if (!dup) d.catalog.push_back(std::move(e));
+            }
+        }
     }
     // Objects: solids (reforce's own content, then G-Force-style scenes/, then reforce.Solid.Dir as "Extra/...") and
     // organics (content, then scenes/); the first of an id wins.

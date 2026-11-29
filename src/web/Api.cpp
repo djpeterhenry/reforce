@@ -4,6 +4,7 @@
 #include "engine/ObjectBeat.hpp"
 
 #include "engine/DanceClips.hpp"
+#include "engine/FloorVibes.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -422,8 +423,15 @@ Library buildLibrary(const fs::path& scenesDir, const std::string& exclude, cons
                     if (std::none_of(entries.begin(), entries.end(),
                                      [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); }))
                         entries.push_back(std::move(e));
-        } else if (!scenesDir.empty()) {
-            entries = engine::listScenes(scenesDir, ti.type);
+        } else {
+            // Like the Director: G-Force's scenes/, then reforce's own G-Force-type scenes in content/ (e.g. Infinity
+            // Hexagon); the first of an id wins, so a G-Force scene of the same name is never shadowed.
+            if (!scenesDir.empty()) entries = engine::listScenes(scenesDir, ti.type);
+            if (!contentDir.empty())
+                for (auto& e : engine::listScenes(contentDir, ti.type))
+                    if (std::none_of(entries.begin(), entries.end(),
+                                     [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); }))
+                        entries.push_back(std::move(e));
         }
         if (ti.type == scene::SceneType::Sprite && !externalSpritesDir.empty())
             for (auto& e : engine::listMediaFolder(externalSpritesDir, "External/", false)) entries.push_back(std::move(e));
@@ -531,6 +539,14 @@ std::string libraryToJson(const Library& lib) {
         const auto st = engine::dance::Style(i);
         w.beginObject().field("key", std::string(engine::dance::styleName(st)))
             .field("name", std::string(engine::dance::styleLabel(st))).endObject();
+    }
+    w.endArray();
+    // The disco floor's vibes (engine/FloorVibes), for the Dancers card's Floor vibe picker.
+    w.key("floorVibes").beginArray();
+    for (int i = 0; i < engine::kFloorVibeCount; ++i) {
+        const auto v = engine::FloorVibe(i);
+        w.beginObject().field("key", std::string(engine::floorVibeName(v)))
+            .field("name", std::string(engine::floorVibeLabel(v))).endObject();
     }
     w.endArray();
     w.key("danceMoves").beginArray();
@@ -682,6 +698,9 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("lyricsOffsetMs", r.lyricsOffsetMs).field("lyricsReviewedOnly", r.lyricsReviewedOnly);
         w.field("danceFloor", r.danceFloor).field("danceLighting", r.danceLighting);
         w.field("danceReflection", r.danceReflection);
+        w.field("danceFloorLights", r.danceFloorLights).field("danceFloorHold", r.danceFloorHold);
+        w.field("danceFloorVibes", r.danceFloorVibes).field("danceFloorMusic", r.danceFloorMusic);
+        w.field("danceVibe", r.danceVibe).field("danceVibeForced", r.danceVibeForced);
         w.field("danceRandom", r.danceRandom);
         w.field("danceHidden", r.danceHidden);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)

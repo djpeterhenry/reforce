@@ -217,6 +217,11 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         danceHair_ = opts.prefs.dancerHair;
         danceLongHair_ = opts.prefs.dancerLongHair;
         danceMaxLive_ = opts.prefs.dancerMaxLive;
+        floorVibes_ = engine::FloorVibeScheduler(std::uint32_t(opts.seed) ^ 0x5eed7u);
+        floorVibes_.setHoldBars(opts.prefs.dancerFloorHold);
+        floorVibes_.setAllowed(engine::parseFloorVibeList(opts.prefs.dancerFloorVibes).value_or(engine::kAllFloorVibes));
+        floorVibes_.setMusicEvents(opts.prefs.dancerFloorMusic);
+        danceFloorLights_ = opts.prefs.dancerFloorLights;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
         for (const auto& spec : opts.solidTests) {

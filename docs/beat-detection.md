@@ -13,7 +13,7 @@ Peter's hand-gridded DJ library. Plan item: PLAN.md 5J.12. Status 2026-11-16: ki
   `build/beat-eval/` (beat_eval.py refuses an `--out` inside the library). [djtools](https://github.com/djpeterhenry/djtools) is the
   maintainer's own library tool (reference only).
 - numpy is only on `python3.11`: the training scripts need it; `beat_eval.py` runs on any python3.
-- After a finished change: tests (`ctest --test-dir build -j4`), then `scripts/install-app.sh`, no need to ask.
+- After a finished change: tests (`ctest --test-dir build -j 8`), then `scripts/install-app.sh`, no need to ask.
 - Live latency: `reforce.BeatClock.AudioOffsetMs` = 10 (the detector's own delay); Peter's Beat offset nudge
   (top bar, `reforce.BeatClock.OffsetMs`) was ~45 ms before the one-step fix, ~52 ms expected after it.
 - Measured 2026-11-27 (top bar **Flash** + `scripts/av-sync-check.py`, docs/usage.md "Sync test flash"): in the

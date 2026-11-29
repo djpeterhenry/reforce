@@ -46,9 +46,11 @@ struct StageU {
     float4x4 viewProj;
     float4 eye;              // xyz, proj11
     float4 viewport;         // width, height, outline px, lighting
-    float4 floorP;           // floor alpha, shadow strength, beat, pattern
+    float4 floorP;           // floor alpha, shadow strength, beat, -
     float4 misc;             // pulse, shadow count, horizon v, half width
     float4 floor2;           // -, wall z, reflection strength
+    float4 vibe;             // floor vibe now, the one before, fade (0 before .. 1 now), floor lights
+    float4 vibe2;            // the vibes' seeds (now, before), -, -
     float4 shadows[136];     // x, z, radius, strength (kMaxShadows)
 };
 
@@ -601,6 +603,71 @@ vertex FloorOut floor_vs(uint vid [[vertex_id]], constant StageU& U [[buffer(2)]
 
 static float3 hue(float h) { return saturate(abs(fract(h + float3(0.0f, 2.0f / 3.0f, 1.0f / 3.0f)) * 6.0f - 3.0f) - 1.0f); }
 
+// How lit a tile is (0..~1) in a floor vibe (engine::FloorVibe, the same order), and how much of its color is the
+// floor-wide wash (0 = each tile its own color). `seed` 0..1 varies the vibe each time it comes up. Lit tiles flash on
+// the beat and decay through it (`decay`), as the first floor's patterns did.
+static float vibeLight(int v, float2 cell, float beat, float seed, constant StageU& U, thread float& wash) {
+    const float bi = floor(beat), ph = fract(beat);
+    const float decay = exp(-ph * 3.0f);
+    const float2 c = (cell + 0.5f) * 0.5f;  // the tile's center (tiles are 0.5 wide)
+    const float pi = 3.14159265f;
+    wash = 0.0f;
+    switch (v) {
+    case 0: {  // Checker: alternate tiles flip on every beat
+        const float on = fmod(abs(cell.x + cell.y + bi), 2.0f) < 0.5f ? 1.0f : 0.0f;
+        return on * (0.3f + 0.7f * decay) + 0.08f;
+    }
+    case 1: {  // Chase: a lit stripe every 4 tiles runs a tile per beat; across or diagonal, either way (seed)
+        const float dir = seed < 0.5f ? 1.0f : -1.0f;
+        const float k = fract(seed * 3.7f) < 0.4f ? cell.x + cell.y : cell.x;
+        const float on = fract((k * dir - bi) / 4.0f) < 0.26f ? 1.0f : 0.0f;
+        return on * (0.3f + 0.7f * decay) + 0.08f;
+    }
+    case 2: {  // Ripple: a ring runs out every two beats, from a spot along the middle (seed)
+        const float2 o = float2((seed - 0.5f) * 2.0f, 0.0f);
+        const float on = abs(length(c - o) - fract(beat / 2.0f) * 4.5f) < 0.5f ? 1.0f : 0.0f;
+        return on * (0.3f + 0.7f * decay) + 0.08f;
+    }
+    case 3: {  // Confetti: random tiles on every beat
+        const float on = hash21(cell + bi * 17.0f + floor(seed * 64.0f)) > 0.62f ? 1.0f : 0.0f;
+        return on * (0.3f + 0.7f * decay) + 0.08f;
+    }
+    case 4: {  // Twinkle: a fifth of the tiles glow up and fade, each on its own 4-bar clock; a few flash on the beat
+        float glow = 0.0f;
+        if (hash21(cell * 1.31f + floor(seed * 64.0f)) > 0.8f) {
+            const float s = sin(2.0f * pi * (beat / 16.0f + hash21(cell + 5.3f)));
+            glow = 0.8f * pow(max(s, 0.0f), 6.0f);
+        }
+        const float flash = hash21(cell + bi * 13.0f + 2.7f) > 0.95f ? 0.9f * decay : 0.0f;
+        return max(glow, flash) + 0.04f;
+    }
+    case 5: {  // Wash: the whole floor in one slow color, a soft wave rolling through it, breathing on the beat
+        wash = 1.0f;
+        const float wave = 0.5f + 0.5f * sin(c.x * 0.9f - c.y * 0.5f + beat * pi / 8.0f);
+        return 0.2f + 0.2f * wave + 0.22f * decay;
+    }
+    case 6: {  // Beams: two broad slanted beams sweep across and back every four bars, crossing
+        const float hw = U.misc.w * 1.1f;
+        const float a = beat * pi / 8.0f + seed * 2.0f * pi;
+        const float b1 = 1.0f - smoothstep(0.25f, 0.7f, abs(c.x + 0.35f * c.y - sin(a) * hw));
+        const float b2 = 1.0f - smoothstep(0.25f, 0.7f, abs(c.x - 0.35f * c.y + sin(a * 0.75f + 1.3f) * hw));
+        return max(b1, b2) * (0.55f + 0.45f * decay) + 0.06f;
+    }
+    case 7: {  // Breathe: 2x2 blocks in a checker breathe in and out in turn, a breath a bar
+        const float2 blk = floor(cell / 2.0f);
+        const float par = fmod(abs(blk.x + blk.y), 2.0f) < 0.5f ? 0.0f : 1.0f;
+        const float s = 0.5f + 0.5f * cos(pi * (beat / 2.0f + par));
+        return 0.06f + s * s * (0.7f + 0.2f * decay);
+    }
+    case 8: {  // Chill: near dark, a faint glow drifting slowly across
+        wash = 1.0f;
+        const float d = 0.5f + 0.5f * sin(c.x * 0.6f + c.y * 0.4f - beat * pi / 16.0f);
+        return 0.03f + 0.1f * d * d;
+    }
+    default: return 0.08f;
+    }
+}
+
 fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
                          texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
                          texture2d<float> dancers [[texture(2)]]) {
@@ -619,20 +686,29 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     const float gw = max(fwidth(xz.x / tile), fwidth(xz.y / tile));
     const float g = smoothstep(0.025f, 0.025f + gw * 1.5f + 0.02f, grout);
     const float beat = U.floorP.z;
-    const float bi = floor(beat), ph = fract(beat);
-    const float decay = exp(-ph * 3.0f);
-    const int pattern = int(U.floorP.w + 0.5f) & 3;
-    float on = 0.0f;
-    if (pattern == 0) on = fmod(abs(cell.x + cell.y + bi), 2.0f) < 0.5f ? 1.0f : 0.0f;
-    else if (pattern == 1) on = fract((cell.x - bi) / 4.0f) < 0.26f ? 1.0f : 0.0f;
-    else if (pattern == 2) on = abs(length(cell + 0.5f) - fract(beat / 2.0f) * 9.0f) < 1.0f ? 1.0f : 0.0f;
-    else on = hash21(cell + bi * 17.0f) > 0.62f ? 1.0f : 0.0f;
-    const float lit = on * (0.3f + 0.7f * decay) + 0.08f;
+    const float bi = floor(beat);
+    // The vibe (engine/FloorVibes), faded in over the one before for a beat or two after a change.
+    float wash = 0.0f;
+    float lit = vibeLight(int(U.vibe.x + 0.5f), cell, beat, U.vibe2.x, U, wash);
+    if (U.vibe.z < 0.999f) {
+        float washB = 0.0f;
+        const float litB = vibeLight(int(U.vibe.y + 0.5f), cell, beat, U.vibe2.y, U, washB);
+        lit = mix(litB, lit, U.vibe.z);
+        wash = mix(washB, wash, U.vibe.z);
+    }
+    lit *= U.vibe.w;  // Floor lights (reforce.Dancer.FloorLights): 1 = full, lower = subtler
     const float lighting = U.viewport.w;
     // Tile colors from the visuals (a spot of the frame per tile), or a rainbow without them.
     float3 vc = light.sample(smp, float2(hash21(cell), hash21(cell + 3.1f)), level(4.0f)).rgb;
     vc = vc / max(max(vc.r, max(vc.g, vc.b)), 0.2f);
-    const float3 tc = mix(hue(hash21(cell * 1.7f + floor(bi / 4.0f))), vc, lighting);
+    float3 tc = mix(hue(hash21(cell * 1.7f + floor(bi / 4.0f))), vc, lighting);
+    if (wash > 0.0f) {
+        // A wash: one color drifting smoothly across the floor (the visuals straight above it, or a slow rainbow).
+        float3 wc = light.sample(smp, float2(clamp(xz.x / (2.6f * U.misc.w) + 0.5f, 0.0f, 1.0f), 0.62f), level(5.0f)).rgb;
+        wc = wc / max(max(wc.r, max(wc.g, wc.b)), 0.2f);
+        const float3 wh = hue(fract(xz.x * 0.05f - xz.y * 0.03f + beat / 64.0f + U.vibe2.x));
+        tc = mix(tc, mix(wh, wc, lighting), wash);
+    }
     // A glossy opaque floor in front of a wall of visuals: the view ray reflects off the floor (from the eye's
     // mirror image below it) and meets the wall at z = wallZ; what the camera sees at that point of the wall is
     // what the floor shows there.
@@ -734,8 +810,11 @@ struct StageU {
     float floorP[4];
     float misc[4];
     float floor2[4];
+    float vibe[4];
+    float vibe2[4];
     float shadows[kMaxShadows][4];
 };
+static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
 
 struct CapV {
     float dir[3];
@@ -1020,7 +1099,13 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     U.floorP[0] = std::clamp(st.floor, 0.0f, 1.0f);
     U.floorP[1] = std::clamp(st.shadows, 0.0f, 1.0f);
     U.floorP[2] = float(std::fmod(st.beat, 4096.0));
-    U.floorP[3] = float(st.pattern & 3);
+    U.floorP[3] = 0;
+    U.vibe[0] = float(st.vibe);
+    U.vibe[1] = float(st.vibeFrom);
+    U.vibe[2] = std::clamp(st.vibeFade, 0.0f, 1.0f);
+    U.vibe[3] = std::clamp(st.floorLights, 0.0f, 1.0f);
+    U.vibe2[0] = st.vibeSeed;
+    U.vibe2[1] = st.vibeFromSeed;
     U.misc[0] = st.pulse;
     U.misc[1] = float(shadows);
     const engine::dance::V3 hz = engine::projectStage(st.cam, {0, 0, -6.0f});

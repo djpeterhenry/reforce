@@ -237,6 +237,11 @@ struct Settings {
                                               //   when the next dancer is picked: all | none | disco,rave,...
     double dancerLighting = 0.75;             // reforce.Dancer.Lighting: 0 studio light .. 1 lit only by the visuals
     double dancerReflection = 0.35;           // reforce.Dancer.Reflection: the dancers mirrored in the floor, 0..1
+    // The disco floor's vibes (engine/FloorVibes.hpp, docs/dancers-design.md "Floor vibes"):
+    double dancerFloorLights = 0.9;           // reforce.Dancer.FloorLights: lit tiles' brightness, 1 = full .. 0 = none
+    int dancerFloorHold = 8;                  // reforce.Dancer.FloorHold: bars a vibe holds (1..128; 16+ on phrase lines)
+    std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
+    bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)
     double dancerHeight = 0.24;               // reforce.Dancer.Height: dancer height, fraction of the frame height
     double dancerHair = 1.0;                  // reforce.Dancer.Hair: 0 classic swing .. 1 hair physics .. 2 loose

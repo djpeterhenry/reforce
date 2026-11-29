@@ -12,6 +12,9 @@ reforce's own scene content, laid out like a G-Force scene root (`Packages/`, `T
   2021; https://google.github.io/aistplusplus_dataset/), whose annotations are licensed by Google LLC under
   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: retargeted to our characters, cut into 8-beat
   loops, and filtered. The motion was recorded from the AIST Dance Video Database (Tsuchida et al., ISMIR 2019).
+- `Packages/G-Force.FlowField.package/`, `G-Force.WaveShape.package/`, `G-Force.ColorMap.package/` (folder
+  `reforce/`): our own scenes of G-Force's types, read after G-Force's (`scenes/`) so a G-Force name always wins: the
+  WaveShape Infinity Hexagon (docs/usage.md "Infinity Hexagon").
 - `Themes/`: themes that join G-Force's in the theme list. `Objects` turns on an object (a solid or an organic) every
   ~30 s, `Objects: <group>` one from that group only, `Dance Party` a dancer every ~15 s.
 - `Controllers/`: DJ controller MIDI maps (faders, crossfader, assign switches, hot cue pads) for deck starts

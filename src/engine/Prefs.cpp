@@ -1,5 +1,6 @@
 #include "engine/Prefs.hpp"
 #include "engine/Dancers.hpp"
+#include "engine/FloorVibes.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -369,6 +370,11 @@ void Settings::apply(const PrefsTable& t) {
     dancerRandomStyles = normalizeRandomStyles(t.string("reforce.Dancer.RandomStyles", dancerRandomStyles)).value_or("all");
     dancerLighting = std::clamp(t.number("reforce.Dancer.Lighting", dancerLighting), 0.0, 1.0);
     dancerReflection = std::clamp(t.number("reforce.Dancer.Reflection", dancerReflection), 0.0, 1.0);
+    dancerFloorLights = std::clamp(t.number("reforce.Dancer.FloorLights", dancerFloorLights), 0.0, 1.0);
+    dancerFloorHold = std::clamp(int(std::lround(t.number("reforce.Dancer.FloorHold", dancerFloorHold))), 1, 128);
+    dancerFloorVibes = engine::floorVibeListText(
+        engine::parseFloorVibeList(t.string("reforce.Dancer.FloorVibes", dancerFloorVibes)).value_or(engine::kAllFloorVibes));
+    dancerFloorMusic = t.flag("reforce.Dancer.FloorMusic", dancerFloorMusic);
     dancerOutline = std::clamp(t.number("reforce.Dancer.Outline", dancerOutline), 0.0, 8.0);
     dancerHeight = std::clamp(t.number("reforce.Dancer.Height", dancerHeight), 0.15, 0.9);
     dancerHuman = std::clamp(t.number("reforce.Dancer.Human", dancerHuman), 0.0, 2.0);

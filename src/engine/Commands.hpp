@@ -344,6 +344,14 @@ struct RhythmState {
     bool danceLongHair = true;  // reforce.Dancer.LongHair (beatset dancelonghair): long hair bends
     std::string danceTry;      // the mocap move being tried (beatset dancetry), its id; "" = none
     double danceReflection = 0.35;  // reforce.Dancer.Reflection (beatset dancereflect)
+    // The disco floor's vibes (engine/FloorVibes): Floor lights, hold, the ones in rotation, music events, and the
+    // vibe showing now (its name) and whether it was picked by hand (beatset dancevibe).
+    double danceFloorLights = 0.9;    // reforce.Dancer.FloorLights (beatset dancefloorlights)
+    int danceFloorHold = 8;           // reforce.Dancer.FloorHold (beatset dancefloorhold)
+    std::string danceFloorVibes = "all";  // reforce.Dancer.FloorVibes (beatset dancefloorvibes)
+    bool danceFloorMusic = false;      // reforce.Dancer.FloorMusic (beatset dancefloormusic)
+    std::string danceVibe;            // the vibe now ("wash")
+    bool danceVibeForced = false;     // picked by hand (beatset dancevibe NAME; auto = back to the rotation)
     int danceMax = 5;  // reforce.Dancer.MaxLive
     std::vector<std::string> dancing;   // "Name (style): routine"
 };

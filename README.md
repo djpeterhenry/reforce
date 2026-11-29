@@ -21,7 +21,7 @@ content: it reads the scene files of a G-Force you have installed yourself (see 
 ```sh
 cmake -S . -B build                 # fetches pinned deps into build/_deps
 cmake --build build -j
-ctest --test-dir build              # unit tests (doctest)
+ctest --test-dir build -j 8         # unit tests (doctest; CTEST_PARALLEL_LEVEL=8 makes -j the default)
 open build/reforce.app
 ```
 

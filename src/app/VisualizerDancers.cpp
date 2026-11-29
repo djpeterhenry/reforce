@@ -501,7 +501,9 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         nameTags_.clear();
         stage_.shadows = 0;
         if (stage_.floor <= 0) return;
-        stage_.beat = danceMusic(t, audio).beat;
+        const engine::dance::MusicState m = danceMusic(t, audio);
+        stage_.beat = m.beat;
+        stepFloorVibe(m);
         return;
     }
     const engine::dance::MusicState m = danceMusic(t, audio);
@@ -581,8 +583,20 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     stepNameTags(dt);
     stage_.shadows = 1;
     stage_.beat = m.beat;
-    const auto twoBars = std::uint32_t(std::max(0.0, std::floor(m.bar / 2)));
-    stage_.pattern = int((twoBars * 2654435761U) >> 29) & 3;
+    stepFloorVibe(m);
+}
+
+void Visualizer::stepFloorVibe(const engine::dance::MusicState& m) {
+    // The floor's vibe holds for phrases and changes on phrase lines, breakdowns and drops (engine/FloorVibes).
+    const engine::FloorVibe before = floorVibes_.view().vibe;
+    const engine::FloorVibeView& v = floorVibes_.step(m.beat, m.bar, m.build, m.drop);
+    if (v.vibe != before) rlog("[reforce] disco floor: %s (bar %.0f)\n", engine::floorVibeLabel(v.vibe), std::floor(m.bar));
+    stage_.vibe = int(v.vibe);
+    stage_.vibeFrom = int(v.from);
+    stage_.vibeFade = v.fade;
+    stage_.vibeSeed = v.seed;
+    stage_.vibeFromSeed = v.fromSeed;
+    stage_.floorLights = float(danceFloorLights_);
 }
 
 void Visualizer::stepNameTags(double dt) {

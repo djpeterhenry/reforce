@@ -527,7 +527,23 @@ is generated to go with it. The styles are the dance genres of real recorded dan
 basic steps and whole 16-bar routines (about half the time), on the music's phrase grid. They follow the music:
 calmer moves in a breakdown, a high-energy move on the drop. (The earlier hand-made moves are still there, unused:
 `reforce.Dancer.Mocap` 0 brings them back.) An optional **disco floor** lights up on the beat in
-the visuals' colors while anyone is dancing.
+the visuals' colors while anyone is dancing, in one of nine **vibes** (below).
+
+**Disco floor vibes** (2026-11-27): checker (alternate tiles flip on the beat), chase (lit stripes run across a tile
+per beat), ripple (rings run out on the beat), confetti (random tiles), twinkle (sparse tiles glow up and fade, a few
+flash on the beat), wash (the whole floor in one slow drifting color), beams (two broad beams sweep across and back),
+breathe (blocks of tiles breathe in and out in turn, once a bar) and chill (near dark, a faint drifting glow: only when
+picked by hand, not in the rotation). A vibe holds **8 bars** and changes on the 8-bar line (of the phrase-aligned
+bar count), drawn from a shuffled order of the other eight and never the one just shown. On the Dancers card (Look):
+**Floor lights** (`reforce.Dancer.FloorLights`, 0..1, default .9; 1 = the full brightness of the floor before 2026-11-27, lower = subtler, more of the glossy reflection shows) and
+**Floor vibe** (Auto, or hold one vibe until Auto: `beatset dancevibe NAME|auto`, not saved; the label shows the vibe
+now). In settings.json only: `reforce.Dancer.FloorHold` (bars a vibe holds, 8; 1..128; 16 or more change on 16-bar
+phrase lines, rounded up to the next one, shorter ones on their own 1/2/4/8-bar grid), `reforce.Dancer.FloorVibes`
+(`all`, or a comma list such as `checker,chase,ripple,confetti`: the four first ones; chill only shows by itself when
+it is the only one listed) and `reforce.Dancer.FloorMusic` (0,
+default: the music's breakdowns and drops leave the floor alone; 1: a breakdown dims it to chill on the next bar line
+and the drop cuts to a new vibe). Beatset keys: `dancefloorlights`, `dancefloorhold`, `dancefloorvibes`,
+`dancefloormusic`.
 
 **Starting them:** the control panel's **Dancers** card (Start next, Clear = everyone waves goodbye, the library),
 commands (`switch:dancer:NAME`, `next:dancer`, `kill:dancer`), or the **Dance Party** theme (a dancer every ~15 s).
@@ -772,6 +788,15 @@ small BASS / MID / TREBLE / BEAT meters and the BPM. Details: [docs/scene-format
 Themes: reforce's own (`content/Themes/`) are listed first, then G-Force's seven (the scene root's `Themes/`) as
 "g-force: NAME". A G-Force theme's bare title still works anywhere a theme is named (`Theme.StartupTheme`,
 `--theme`, the web API), so settings saved before the prefix and G-Force's own prefs keep working.
+
+## Infinity Hexagon (reforce's own WaveShape)
+
+A hexagonal LED ring that snaps round a twelfth of a turn on every beat (eased; the beat clock, else the onset pulse)
+and flashes as it turns; over a zooming FlowField each snap streams into the middle, a twisting hexagon tunnel. After
+the LED tunnel at Audio (SF) (Peter 2026-11-27; on 2026-11-28 he kept only this one of the Infinity scenes, no theme).
+It is an ordinary G-Force-type scene in `content/Packages/G-Force.WaveShape.package/reforce/`: reforce reads reforce's
+own FlowFields, WaveShapes and ColorMaps there after G-Force's scenes (a G-Force scene of the same name wins), so it
+joins the normal slideshow. Pick it by name: `--waveshape "Infinity Hexagon"`; keep it out with `reforce.Exclude`.
 
 ## Dependencies
 

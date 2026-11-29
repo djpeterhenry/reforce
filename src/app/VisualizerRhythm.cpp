@@ -274,6 +274,17 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         danceLighting_ = num;
     } else if (key == "dancereflect") {
         danceReflection_ = num;
+    } else if (key == "dancefloorlights") {
+        danceFloorLights_ = num;
+    } else if (key == "dancefloorhold") {
+        floorVibes_.setHoldBars(int(std::lround(num)));
+    } else if (key == "dancefloorvibes") {
+        floorVibes_.setAllowed(engine::parseFloorVibeList(value).value_or(engine::kAllFloorVibes));
+    } else if (key == "dancefloormusic") {
+        floorVibes_.setMusicEvents(value == "on" || value == "1");
+    } else if (key == "dancevibe") {  // NAME: show that vibe until auto (not saved)
+        floorVibes_.force(value == "auto" ? std::nullopt : engine::parseFloorVibe(value));
+        rlog("[reforce] disco floor: %s\n", value == "auto" ? "vibes change by themselves again" : ("held on " + value).c_str());
     } else if (key == "danceoutline") {
         danceOutline_ = num;
     } else if (key == "danceheight") {
@@ -330,6 +341,12 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.guestArrivals = guestFeed_ ? guestFeed_->arrivals() : 0;
     r.danceLighting = danceLighting_;
     r.danceReflection = danceReflection_;
+    r.danceFloorLights = danceFloorLights_;
+    r.danceFloorHold = floorVibes_.holdBars();
+    r.danceFloorVibes = engine::floorVibeListText(floorVibes_.allowed());
+    r.danceFloorMusic = floorVibes_.musicEvents();
+    r.danceVibe = engine::floorVibeName(floorVibes_.view().vibe);
+    r.danceVibeForced = floorVibes_.forced().has_value();
     r.danceOutline = danceOutline_;
     r.danceHeight = danceHeight_;
     r.danceHuman = danceHuman_;

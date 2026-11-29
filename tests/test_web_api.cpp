@@ -320,6 +320,27 @@ TEST_CASE("library: solids from reforce's content/ and reforce.Solid.Dir; conten
     fs::remove_all(extra);
 }
 
+TEST_CASE("library: reforce's own G-Force-type scenes in content/ join after G-Force's (a G-Force name wins)") {
+    TempScenes scenes;
+    const fs::path content = fs::temp_directory_path() / "reforce_web_api_content_gf";
+    fs::remove_all(content);
+    fs::create_directories(content / "Packages/G-Force.WaveShape.package/reforce");
+    fs::create_directories(content / "Packages/G-Force.FlowField.package/reforce");
+    std::ofstream(content / "Packages/G-Force.WaveShape.package/reforce/Infinity Hexagon.txt") << "X0=\"s\"\nY0=\"0\"\n";
+    std::ofstream(content / "Packages/G-Force.FlowField.package/Twirl.txt") << "srcX=\"x\"\nsrcY=\"y\"\n";
+    const web::Library lib = web::buildLibrary(scenes.root, {}, {}, content);
+    const web::LibraryLayer* ws = lib.find(Layer::WaveShape);
+    REQUIRE(ws);
+    REQUIRE(ws->configs.size() == 1);
+    CHECK(ws->configs[0].name == "Infinity Hexagon");
+    CHECK(ws->configs[0].id == "reforce/Infinity Hexagon");
+    CHECK(web::parseCommandJson(R"({"layer":"ws","action":"switch","config":"Infinity Hexagon"})", &lib).ok());
+    const web::LibraryLayer* ff = lib.find(Layer::FlowField);
+    REQUIRE(ff);
+    CHECK(ff->configs.size() == 3);  // content's Twirl has G-Force's Twirl's id: listed once (G-Force's)
+    fs::remove_all(content);
+}
+
 TEST_CASE("library: organics come in groups (categories), each with the theme that plays just that group") {
     const fs::path content = fs::temp_directory_path() / "reforce_web_api_organics";
     fs::remove_all(content);
@@ -688,4 +709,16 @@ TEST_CASE("dancers: commands and the Dancers card's settings") {
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancemax","value":"32"})").ok());
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancemax","value":"33"})").ok());
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancehuman","value":"3"})").ok());
+    // The disco floor's vibes (engine/FloorVibes): Floor lights, hold, rotation, music events, a vibe by hand.
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorlights","value":"0.6"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorlights","value":"1.5"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorhold","value":"64"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorhold","value":"0"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorvibes","value":"wash,beams"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancefloorvibes","value":"wash,lava"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancefloormusic","value":"off"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"beams"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"spotlights"})").ok());  // dropped 2026-11-28
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"auto"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"lava"})").ok());
 }

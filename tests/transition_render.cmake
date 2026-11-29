@@ -1,6 +1,6 @@
 # ctest: deterministic offline render through slideshow transitions on all
 # three layers (plus a FlowField Union), using a tiny Packages tree of our own
-# configs written here (not G-Force content). Checks the switch log and that
+# configs written here (not G-Force content, and not reforce's own: --content none). Checks the switch log and that
 # frames before / mid / after the transitions are not blank.
 # Inputs: REFORCE, PNG_CHECK, WORK_DIR.
 file(REMOVE_RECURSE "${WORK_DIR}")
@@ -21,7 +21,7 @@ file(WRITE "${P}/G-Force.ColorMap.package/Cool.txt" "R=\"0\" G=\".6 * i\" B=\"i\
 
 execute_process(
     COMMAND "${REFORCE}" --no-settings --no-audio --deterministic --render-frames 300 --fps 60
-            --render-size 320x180 --scenes "${WORK_DIR}/scenes" --slideshow on
+            --render-size 320x180 --scenes "${WORK_DIR}/scenes" --content none --slideshow on
             --flowfield "Zoom In" --waveshape Circle --colormap Warm
             --set FlowField.Slideshow.Interval.Duration=1 --set FlowField.Transition.Duration=1.5
             --set WaveShape.Slideshow.Interval.Duration=1 --set WaveShape.Transition.Duration=1.5

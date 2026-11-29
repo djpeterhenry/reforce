@@ -41,7 +41,13 @@ struct DancerStage {
     float floor = 0;       // floor visibility 0..1
     float shadows = 0;     // shadow strength 0..1 (fades with the dancers)
     double beat = 0;       // for the tile patterns
-    int pattern = 0;       // floor pattern (changes every bar or two)
+    // The floor's vibe (engine::FloorVibe, engine/FloorVibes.hpp), faded in over the one before (0 .. 1), each with
+    // its variation seed 0..1.
+    int vibe = 0, vibeFrom = 0;
+    float vibeFade = 1.0f;
+    float vibeSeed = 0.0f, vibeFromSeed = 0.0f;
+    // How bright the lit tiles are (reforce.Dancer.FloorLights): 1 = full (the first floor), lower = subtler.
+    float floorLights = 1.0f;
     float lighting = 0.75f;  // 0 studio light .. 1 lit only by the visuals
     float outline = 2.0f;    // outline width, pixels at 1080p (0 = none)
     float pulse = 0;         // 0..1 beat pulse for the floor

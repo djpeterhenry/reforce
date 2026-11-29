@@ -44,6 +44,7 @@
 #include "engine/Transition.hpp"
 #include "render/ScenePipeline.hpp"
 #include "engine/Dancers.hpp"
+#include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
 #include "engine/Knight.hpp"
@@ -539,6 +540,11 @@ private:
     int danceTry_ = -1;        // beatset dancetry: the mocap move every dancer loops (a moveLibrary index), -1 none
     double danceReflection_ = 0.35;  // reforce.Dancer.Reflection
     int danceMaxLive_ = 5;
+    // The disco floor's vibes (engine/FloorVibes): which one shows, how long one holds, which are in rotation, and how
+    // bright the lit tiles are (reforce.Dancer.FloorLights / FloorHold / FloorVibes / FloorMusic).
+    engine::FloorVibeScheduler floorVibes_;
+    double danceFloorLights_ = engine::kDefaultFloorLights;
+    void stepFloorVibe(const engine::dance::MusicState& m);
     // Name tags (stream guests'): a name over each guest's head, following them about. The anchor is the
     // dancer's floor spot at a steadied head height (a low-passed head, so the tag doesn't bob with every move); the
     // tag pops in and out with the dancer. Text blocks are laid out once per name (render/TextOverlay slots).
