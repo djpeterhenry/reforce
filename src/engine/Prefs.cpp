@@ -376,6 +376,8 @@ void Settings::apply(const PrefsTable& t) {
     {
         const std::string c = t.string("reforce.Dancer.BallColor", dancerBallColor);
         if (engine::stagefx::spotColors(c)) dancerBallColor = c;
+        const std::string l = t.string("reforce.Dancer.LaserColor", dancerLaserColor);
+        if (engine::stagefx::laserColorKnown(l)) dancerLaserColor = l;
     }
     dancerFloorVibes = engine::floorVibeListText(
         engine::parseFloorVibeList(t.string("reforce.Dancer.FloorVibes", dancerFloorVibes)).value_or(engine::kAllFloorVibes));

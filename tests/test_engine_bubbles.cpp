@@ -855,3 +855,27 @@ TEST_CASE("bubbles: blowHeart (guest hearts) blows one heart in that rises and p
     for (int i = 0; i < 40; ++i) ok += s.blowHeart(0.5 + 0.02 * i, 1.06, 0.03, 0, -0.2) != 0;
     CHECK(ok == 24);  // Max 48: 24 hearts
 }
+
+TEST_CASE("bubbles: popNow pops at once (the bubble machine's touched bubbles), counted apart from off-beat pops") {
+    reforce::engine::bubbles::Settings s;
+    s.seed = 3;
+    reforce::engine::bubbles::Sim sim(s, 16.0 / 9.0, 0.0);
+    reforce::engine::bubbles::Controls c;
+    c.blow = 0;
+    reforce::engine::bubbles::Clock k;
+    k.on = true;
+    sim.step(0.1, c, k);
+    const std::uint32_t id = sim.place(0.8, 0.5, 0.05);
+    REQUIRE(id != 0);
+    k.beat = 0.37;
+    sim.step(0.2, c, k);
+    sim.popNow(id);
+    bool popped = false;
+    for (const auto& b : sim.bubbles())
+        if (b.id == id) popped = b.pop >= 0;
+    CHECK(popped);
+    CHECK(sim.tally().touchPops == 1);
+    CHECK(sim.tally().offBeatPops == 0);
+    sim.popNow(id);  // already popping: nothing more
+    CHECK(sim.tally().touchPops == 1);
+}

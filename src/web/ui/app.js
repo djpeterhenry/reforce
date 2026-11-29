@@ -2037,16 +2037,18 @@
       </div>
       <div class="dn-sec">
         <span>Party</span>
-        <div class="dn-grid">
+        <div class="dn-grid two">
           <button id="dnConfetti" title="Drop confetti on the dancers: it falls over the floor, lands and stays; their feet kick it up (beatset confetti)">Confetti</button>
           <button id="dnBalloons" title="Drop balloons on the dancers: they float down, bounce, and the dancers knock them around (beatset balloons)">Balloons</button>
-          <button id="dnParty" title="Sweep the confetti away and pop the balloons (beatset partyclear)">Sweep up</button>
+          <button class="toggle" id="dnBubbles" aria-pressed="false" title="Bubble machines just off both sides blow soap bubbles across the floor; they drift and sink, and pop when a dancer's hand, head or foot touches them or they reach the floor (beatset bubbles; not saved)">Bubbles</button>
+          <button id="dnParty" title="Sweep the confetti away, pop the balloons and the bubbles (beatset partyclear)">Sweep up</button>
         </div>
       </div>
       <div class="dn-sec">
-        <span>Mirror ball &amp; fog</span>
-        <div class="dn-grid two">
+        <span>Lights &amp; fog</span>
+        <div class="dn-grid">
           <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
+          <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross and tunnel patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
           <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
         </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
@@ -2055,13 +2057,22 @@
             <option value="red">Red</option><option value="blue">Blue</option><option value="redblue">Red + blue</option>
             <option value="green">Green</option><option value="purple">Purple</option><option value="pink">Pink</option>
             <option value="amber">Amber</option></select></label>
+        <label class="field compact dn-pick" title="The lasers' color: one color, RGB (the left projector red, the middle green, the right blue) or Cycle (a new color every 4 bars). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
+          <span>Lasers</span><select id="dnLaserColor">
+            <option value="green">Green</option><option value="red">Red</option><option value="blue">Blue</option>
+            <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option>
+            <option value="cycle">Cycle</option></select></label>
       </div>
       <div class="dn-sec">
-        <span>CO₂</span>
+        <span>CO₂ &amp; sparks</span>
         <div class="dn-grid">
-          <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">Blast</button>
-          <button id="dnCo2Chase" title="The CO2 jets one after another, left to right, a sixteenth apart (beatset co2 chase)">Chase</button>
-          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">On drops</button>
+          <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
+          <button id="dnCo2Chase" title="The CO2 jets one after another, left to right, a sixteenth apart (beatset co2 chase)">CO₂ chase</button>
+          <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
+        </div>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
+          <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
         </div>
       </div>
       <details class="dn-more" id="dnMore">
@@ -2125,6 +2136,11 @@
     $('#dnCo2', box).addEventListener('click', () => bset('co2', 'fire'));
     $('#dnCo2Chase', box).addEventListener('click', () => bset('co2', 'chase'));
     $('#dnBallColor', box).addEventListener('change', (e) => bset('ballcolor', e.target.value));
+    $('#dnLaserColor', box).addEventListener('change', (e) => bset('lasercolor', e.target.value));
+    beatToggle($('#dnLasers', box), 'lasers');
+    beatToggle($('#dnBubbles', box), 'bubbles');
+    beatToggle($('#dnSparkDrops', box), 'sparkdrops');
+    $('#dnSparks', box).addEventListener('click', () => bset('sparks', 'fire'));
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {
@@ -2334,11 +2350,15 @@
       b.title = r.danceMax === 0 ? 'Max dancers is 0: stream guests only' : `A new ${b.textContent} dancer`;
     }
     // The floor's things need someone dancing (a toggle that is on can still be turned off).
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBall', 'dnFog', 'dnCo2', 'dnCo2Chase']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnFog', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
     if (r.danceBallColor && document.activeElement !== $('#dnBallColor')) $('#dnBallColor').value = r.danceBallColor;
+    if (r.danceLaserColor && document.activeElement !== $('#dnLaserColor')) $('#dnLaserColor').value = r.danceLaserColor;
+    $('#dnLasers').setAttribute('aria-pressed', String(!!r.danceLasers));
+    $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
+    $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);

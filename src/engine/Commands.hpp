@@ -325,6 +325,10 @@ struct RhythmState {
     bool danceCo2Drops = false;       // beatset co2drops (session only)
     bool danceStage = false;          // someone is dancing (the floor's things work only then)
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)
+    bool danceLasers = false;         // beatset lasers (session only)
+    std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
+    bool danceSparkDrops = false;     // beatset sparkdrops (session only)
+    bool danceBubbles = false;        // beatset bubbles (session only)
     // Who is on stage, for the panel's Send off / Block buttons: id (beatset dancerleave ID), name, guest id.
     struct DanceRun {
         std::uint32_t id = 0;

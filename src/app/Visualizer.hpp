@@ -477,6 +477,20 @@ private:
     struct HeartBox { double x0, x1, y0, y1, z; };  // a dancer's screen box (frame heights) and stage depth
     std::vector<HeartBox> heartBoxes_;
     void stepGuestHearts(double t);
+    // Which of a stage bubble sim's bubbles go behind the dancers (a dancer nearer the camera covers it on screen;
+    // Bubble::tag is its stage depth) and which in front; a heart's halves go together.
+    void orderAgainstDancers(const engine::bubbles::Sim& sim, std::vector<std::uint8_t>& behind,
+                             std::vector<std::uint8_t>& front);
+    // The bubble machine (Peter 2026-11-28; beatset bubbles on|off, session only): machines just off both sides blow
+    // bubbles across the floor, each at its own stage depth (sized for it); they drift and sink slowly, and pop when a
+    // dancer's hand, head or foot touches them or they reach the floor. Drawn like the guests' hearts (two passes).
+    bool bubbleMachine_ = false;
+    std::shared_ptr<engine::bubbles::Sim> machineBubbles_;
+    bool machineShow_ = false;
+    std::vector<std::uint8_t> machineBehind_, machineFront_;
+    render::BubbleLook machineLook_;
+    void stepBubbleMachine(double t);
+    void popMachineBubbles();
     // Confetti and balloons dropped on the dancers by hand (engine/Party; beatset confetti / balloons / partyclear),
     // stepped after the dancers, drawn by the stage pass as props. Created on the first drop.
     std::unique_ptr<engine::party::Party> party_;
@@ -495,6 +509,12 @@ private:
     double noStageSince_ = -1;
     bool stageGoneDone_ = true;
     std::string ballColor_ = engine::stagefx::kDefaultSpotColor;  // reforce.Dancer.BallColor
+    // Lasers (beatset lasers, session; lasercolor, saved as reforce.Dancer.LaserColor) and cold sparks (beatset sparks
+    // fire|BEATS, sparkdrops on|off: every drop, session only).
+    engine::stagefx::Lasers lasers_;
+    engine::stagefx::Sparks sparks_{0x53504152ull};
+    std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
+    bool sparkDrops_ = false;
     void stepStageFx(double t);
     // Shatter (Mesh="shatter", docs/3d-design.md "Shatter"): the glass pane over the colorized frame, after the rain.
     std::unique_ptr<render::ShatterPipeline> shatter_;

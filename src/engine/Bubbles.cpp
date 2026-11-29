@@ -307,6 +307,16 @@ std::uint32_t Sim::placeHeart(double x, double y, double r) {
     return a;
 }
 
+void Sim::popNow(std::uint32_t id) {
+    Bubble* b = find(id);
+    if (!b || b->pop >= 0) return;
+    // Counted as on the last beat line (not an off-beat pop: it was touched, not planned).
+    std::int64_t line = nextLine_ - 1;
+    line -= ((line % 4) + 4) % 4;
+    ++tally_.touchPops;
+    startPop(*b, line, curBeat_, false, mix64(settings_.seed ^ (std::uint64_t(id) * 0x9e3779b97f4a7c15ull) ^ std::uint64_t(done_)));
+}
+
 void Sim::planPop(std::uint32_t id) {
     Bubble* b = find(id);
     if (!b || b->pop >= 0) return;

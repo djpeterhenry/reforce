@@ -63,6 +63,8 @@ struct StageU {
     float4 fogB;             // fog top, CO2 jets showing, grid present, -
     float4 jets[8];          // x, z, age on, age off (s; < 0: still blowing)
     float4 jets2[8];         // tilt (x per unit height), -, -, -
+    float4 lights[8];        // the spark fountains' warm light: position, level
+    float4 lightsN;          // how many, -, -, -
     float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
 };
 
@@ -502,6 +504,19 @@ static float3 ballSpots(float3 P, constant StageU& U, float3 c0, float3 c1, thre
     return out * (3.5f / (2.0f + dist));  // further away: bigger spots, dimmer
 }
 
+// The spark fountains' warm light at P (normal n; a zero normal: lit from every side, as fog).
+static float3 sparkLight(float3 P, float3 n, constant StageU& U) {
+    const int count = int(U.lightsN.x + 0.5f);
+    float s = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        const float3 d = U.lights[i].xyz - P;
+        const float r2 = dot(d, d);
+        const float facing = dot(n, n) > 0.5f ? saturate(dot(n, d * rsqrt(max(r2, 1e-6f))) * 1.2f + 0.1f) : 1.0f;
+        s += U.lights[i].w * facing / (1.0f + 6.0f * r2);
+    }
+    return float3(1.0f, 0.62f, 0.3f) * s;
+}
+
 // ---- low fog and CO2 (engine/StageFx)
 // How much fog the dancers pushed away at a floor point (the grid, bilinear).
 static float fogGrid(float2 xz, constant StageU& U, const device float* g) {
@@ -710,6 +725,7 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         return StageOut{float4(col, 1.0f), 1.0f, camDist};
     }
     // The mirror ball's spots sweeping over it (not in the floor's reflection: they belong to the real surface).
+    if (spots && U.lightsN.x > 0.5f) col += albedo * sparkLight(in.world, n, U) * 1.1f;
     if (spots && U.ballP.w > 0.0f) {
         float3 tb;
         const float3 sp = ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb);
@@ -921,6 +937,8 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     }
     col += tc * lit * 0.85f + refl * reflW * mix(0.35f, 1.0f, g) * (1.0f - 0.45f * lit);
     col = col * (1.0f - dref.a) + dref.rgb;
+    // The spark fountains' warm pools.
+    if (U.lightsN.x > 0.5f) col += sparkLight(P, float3(0.0f, 1.0f, 0.0f), U) * 0.7f;
     // The mirror ball's spots sweeping over the floor.
     if (U.ballP.w > 0.0f) {
         float3 tb;
@@ -1154,7 +1172,8 @@ static float3 fogLight(float3 P, float3 vis, float3 amb, constant StageU& U, tex
     const float3 fl = floorLight.sample(smp, fu, level(1.5f + max(P.y, 0.0f) * 6.0f)).rgb * exp(-max(P.y, 0.0f) * 3.0f);
     const float3 wash = float3(0.26f, 0.28f, 0.36f) * (0.75f + 0.5f * saturate(P.y / 0.4f));
     const float3 studio = float3(0.42f, 0.43f, 0.5f) * (0.6f + 0.5f * saturate(P.y));
-    return wash + mix(studio, 0.05f + 0.45f * vis + 0.25f * amb, U.viewport.w) + 1.5f * fl;
+    return wash + mix(studio, 0.05f + 0.45f * vis + 0.25f * amb, U.viewport.w) + 1.5f * fl +
+           (U.lightsN.x > 0.5f ? sparkLight(P, float3(0.0f), U) * 1.4f : float3(0.0f));
 }
 
 // A CO2 jet (J: x, z, age on, age off): a column blasting up along its axis (tilt), its front rising fast, wider
@@ -1304,6 +1323,99 @@ fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]
     return FogOver{float4(max(C, float3(0.0f)), a), a};
 }
 
+
+// ---- lasers, cold sparks and glow dots (engine/StageFx Streak): one quad each, added in the stage pass, depth tested
+struct StreakIn { float4 a; float4 b; float4 color; float4 misc; };  // a.w, b.w: widths; color.w: brightness; misc.x: kind, misc.y: fade the end
+struct StreakOut {
+    float4 position [[position]];
+    float3 world;
+    float2 q;       // across (-1..1), along (0 at a .. 1 at b); a dot: its disc (-1..1)
+    float bright;
+    float3 color;
+    float kind;
+    float fadeEnd;
+};
+
+vertex StreakOut streak_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                           const device StreakIn* streaks [[buffer(3)]]) {
+    const StreakIn s = streaks[iid];
+    StreakOut o;
+    o.position = float4(0.0f, 0.0f, 2.0f, 1.0f);
+    o.world = s.a.xyz;
+    o.q = float2(0.0f);
+    o.bright = 0.0f;
+    o.color = s.color.rgb;
+    o.kind = s.misc.x;
+    o.fadeEnd = s.misc.y;
+    const float2 hv = U.viewport.xy * 0.5f;
+    const float2 corner = float2((vid & 2u) != 0u ? 1.0f : -1.0f, (vid & 1u) != 0u ? 1.0f : 0.0f);
+    if (s.misc.x > 1.5f) {
+        // A dot: a glow facing the camera, at least a few pixels.
+        const float4 c = U.viewProj * float4(s.a.xyz, 1.0f);
+        if (c.w < 0.05f) return o;
+        const float px = max(s.a.w * U.eye.w * hv.y / c.w, 3.0f);
+        const float2 k = float2(corner.x, corner.y * 2.0f - 1.0f);
+        o.position = c + float4(k * px / hv * c.w, 0.0f, 0.0f);
+        o.q = k;
+        o.bright = s.color.w;
+        return o;
+    }
+    const float4 cA = U.viewProj * float4(s.a.xyz, 1.0f), cB = U.viewProj * float4(s.b.xyz, 1.0f);
+    if (cA.w < 0.05f || cB.w < 0.05f) return o;
+    float2 d2 = cB.xy / cB.w * hv - cA.xy / cA.w * hv;
+    const float l2 = length(d2);
+    d2 = l2 > 1e-4f ? d2 / l2 : float2(1.0f, 0.0f);
+    const float2 perp = float2(-d2.y, d2.x);
+    const bool end = corner.y > 0.5f;
+    const float4 c = end ? cB : cA;
+    const float px = 0.5f * (end ? s.b.w : s.a.w) * U.eye.w * hv.y / c.w;
+    const float hpx = max(px, 0.8f);
+    // Along the line: half a pixel more at each end (a spark seen end on is still a dot).
+    const float2 ext = d2 * (end ? 0.5f : -0.5f);
+    o.position = c + float4((perp * corner.x * hpx + ext) / hv * c.w, 0.0f, 0.0f);
+    o.world = end ? s.b.xyz : s.a.xyz;
+    o.q = float2(corner.x, end ? 1.0f : 0.0f);
+    o.bright = s.color.w * (px / hpx);
+    return o;
+}
+
+static float3 streakColor(StreakOut in, constant StageU& U, const device float* grid, texture3d<float> noise) {
+    float3 col;
+    if (in.kind > 1.5f) {
+        const float r2 = dot(in.q, in.q);
+        col = in.color * in.bright * (exp(-r2 * 14.0f) * 1.4f + exp(-r2 * 3.5f) * 0.25f);
+    } else if (in.kind > 0.5f) {
+        col = in.color * in.bright * exp(-in.q.x * in.q.x * 2.5f);
+    } else {
+        // A laser: a hard core, seen in the haze (patchy, drifting) and blazing in the low fog.
+        constexpr sampler s3(filter::linear, address::repeat);
+        const float3 P = in.world;
+        const float t = U.fogA.w;
+        const float haze = 0.22f * (0.3f + 1.2f * noise.sample(s3, P * 0.3f + float3(0.015f * t, 0.01f * t, 0.0f)).r);
+        const float fog = fogDensity(P, U, noise, grid) * 4.0f;
+        const float end = in.fadeEnd > 0.5f ? 1.0f - smoothstep(0.45f, 1.0f, in.q.y) : 1.0f;
+        const float prof = exp(-in.q.x * in.q.x * 3.0f);
+        col = in.color * in.bright * prof * (0.12f + haze + fog) * end * 2.6f;
+    }
+    return col;
+}
+
+fragment StageOut streak_fs(StreakOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                            const device float* grid [[buffer(2)]], texture3d<float> noise [[texture(1)]]) {
+    return StageOut{float4(streakColor(in, U, grid, noise), 0.0f), 0.0f, 0.0f};
+}
+
+// With the low fog: drawn after it (so a beam blazes in the fog instead of being hidden by it), hidden where the
+// stage's distance target has something nearer (a dancer in front).
+struct StreakOver { float4 color [[color(0)]]; float opaque [[color(1)]]; };
+
+fragment StreakOver streak_post_fs(StreakOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                                   const device float* grid [[buffer(2)]], texture3d<float> noise [[texture(1)]],
+                                   texture2d<float> dist [[texture(2)]]) {
+    const float d = dist.read(uint2(in.position.xy)).r;
+    if (d < length(in.world - U.eye.xyz) - 0.04f) discard_fragment();
+    return StreakOver{float4(streakColor(in, U, grid, noise), 0.0f), 0.0f};
+}
 )MSL";
 
 struct Inst {
@@ -1346,6 +1458,8 @@ struct StageU {
     float fogB[4];
     float jets[8][4];
     float jets2[8][4];
+    float lights[8][4];
+    float lightsN[4];
     float shadows[kMaxShadows][4];
 };
 static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
@@ -1471,7 +1585,8 @@ constexpr float kHaze = 0.3f;         // how much the beams show in the air with
 constexpr float kWallSpots = 0.5f;    // spots on the wall of visuals
 constexpr float kBeams = 0.05f;       // beam brightness
 constexpr float kGlints = 1.0f;       // stars on the ball
-constexpr float kFogTop = 0.34f;      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
+constexpr float kFogTop = 0.34f;
+constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + 256;  // sparks, laser beams and dots      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
 
 // A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
 bool invert4(const float m[16], float out[16]) {
@@ -1589,6 +1704,10 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                        MTL::ColorWriteMaskAll, false);
     glintPso_ = makePso(device_, lib, "glint_vs", "glint_fs", msaa_, true, true, "dancer ball glints", 3,
                         MTL::ColorWriteMaskAll, false);
+    streakPso_ = makePso(device_, lib, "streak_vs", "streak_fs", msaa_, true, true, "dancer lasers and sparks", 3,
+                         MTL::ColorWriteMaskAll, false);
+    streakPostPso_ = makePso(device_, lib, "streak_vs", "streak_post_fs", 1, false, true,
+                             "dancer lasers and sparks (after the fog)", 2);
     floorLightPso_ = makePso(device_, lib, "quad_vs", "floorlight_fs", 1, false, false, "dancer floor light");
     fogPso_ = makePso(device_, lib, "quad_vs", "fog_fs", 1, false, true, "dancer fog", 2);
     spotFacets_ = ballFacetCount(kSpotRows);
@@ -1676,17 +1795,22 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         if (!b) throw std::runtime_error("dancer fog grid allocation failed");
         std::memset(b->contents(), 0, b->length());
         gridRing_.push_back(b);
+        MTL::Buffer* sb = makeBuffer(device_, NS::UInteger(kMaxStreaks) * 16 * sizeof(float), MTL::ResourceStorageModeShared);
+        if (!sb) throw std::runtime_error("dancer streak allocation failed");
+        sb->setLabel(NS::String::string("dancer lasers and sparks", NS::UTF8StringEncoding));
+        streakRing_.push_back(sb);
     }
 }
 
 DancerPipeline::~DancerPipeline() {
     for (auto* b : ring_) b->release();
     for (auto* b : gridRing_) b->release();
+    for (auto* b : streakRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
                     floorLight_, noise_})
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
-                    beamPso_, glintPso_, floorLightPso_, fogPso_})
+                    beamPso_, glintPso_, floorLightPso_, fogPso_, streakPso_, streakPostPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
     if (depthWrite_) depthWrite_->release();
@@ -1705,6 +1829,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     // ---- instances
     MTL::Buffer* buf = ring_[ringNext_];
     MTL::Buffer* gridBuf = gridRing_[ringNext_];
+    MTL::Buffer* streakBuf = streakRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
     Inst* inst = static_cast<Inst*>(buf->contents());
     int n = 0;
@@ -1850,6 +1975,29 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         U.fogB[1] = float(jn);
     }
     U.fogB[0] = kFogTop;
+    {
+        const int nl = std::min<int>(int(fx.lights.size()), 8);
+        for (int i = 0; i < nl; ++i) put3(U.lights[i], fx.lights[std::size_t(i)].p, fx.lights[std::size_t(i)].level);
+        U.lightsN[0] = float(nl);
+    }
+    int streaks = 0;
+    {
+        float* d = static_cast<float*>(streakBuf->contents());
+        for (const auto& s : fx.streaks) {
+            if (streaks >= kMaxStreaks) break;
+            float* o = d + std::size_t(streaks) * 16;
+            put3(o, s.a, s.widthA);
+            put3(o + 4, s.b, s.widthB);
+            o[8] = s.color.r;
+            o[9] = s.color.g;
+            o[10] = s.color.b;
+            o[11] = s.bright;
+            o[12] = float(int(s.kind));
+            o[13] = s.fadeEnd ? 1.0f : 0.0f;
+            o[14] = o[15] = 0.0f;
+            ++streaks;
+        }
+    }
     const std::size_t cells = std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH);
     if (fog && fx.grid.size() == cells && fx.gridX1 > fx.gridX0 && fx.gridZ1 > fx.gridZ0) {
         std::memcpy(gridBuf->contents(), fx.grid.data(), cells * sizeof(float));
@@ -2017,6 +2165,18 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
                                 NS::UInteger(lookFacets_));
         }
+        // Lasers, sparks and glow dots, added (with the fog: after it, below).
+        if (streaks > 0 && !fog) {
+            enc->setDepthStencilState(depthTest_);
+            enc->setCullMode(MTL::CullModeNone);
+            enc->setVertexBytes(&U, sizeof(U), 2);
+            enc->setVertexBuffer(streakBuf, 0, 3);
+            enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setFragmentBuffer(gridBuf, 0, 2);
+            enc->setFragmentTexture(noise_, 1);
+            enc->setRenderPipelineState(streakPso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4), NS::UInteger(streaks));
+        }
         enc->endEncoding();
     }
 
@@ -2059,6 +2219,18 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setFragmentTexture(floorLight_, 2);
             enc->setFragmentTexture(noise_, 3);
             enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            if (streaks > 0) {
+                // Lasers, sparks and glow dots over the fog.
+                enc->setRenderPipelineState(streakPostPso_);
+                enc->setVertexBytes(&U, sizeof(U), 2);
+                enc->setVertexBuffer(streakBuf, 0, 3);
+                enc->setFragmentBytes(&U, sizeof(U), 1);
+                enc->setFragmentBuffer(gridBuf, 0, 2);
+                enc->setFragmentTexture(noise_, 1);
+                enc->setFragmentTexture(dist_, 2);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                                    NS::UInteger(streaks));
+            }
             enc->endEncoding();
         }
     }

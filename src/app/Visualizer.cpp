@@ -223,6 +223,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         floorVibes_.setMusicEvents(opts.prefs.dancerFloorMusic);
         danceFloorLights_ = opts.prefs.dancerFloorLights;
         ballColor_ = opts.prefs.dancerBallColor;
+        laserColor_ = opts.prefs.dancerLaserColor;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
         for (const auto& spec : opts.solidTests) {
@@ -566,6 +567,7 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepGuestHearts(t);
     stepParty(t);
     stepStageFx(t);
+    stepBubbleMachine(t);
     stepBody(t);  // hand trails join the line segments
     timings_.segments = segments_.size();
 
@@ -671,6 +673,10 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     if (soap_ && heartsShow_ && guestHearts_)
         soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha || backdrop,
                                overlays ? &heartsBehind_ : nullptr, !overlays);
+    // The bubble machine's bubbles behind the dancers, likewise.
+    if (soap_ && machineShow_ && machineBubbles_)
+        soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha || backdrop,
+                               overlays ? &machineBehind_ : nullptr, !overlays);
     // 3D models in color (look B) over the colorized frame, likewise.
     if (models_)
         for (const auto& d : modelColorDraws_) models_->encodeColor(cmd, output, d, trackAlpha || backdrop);
@@ -698,6 +704,8 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // ... and the ones in front of them (they bend and mirror the dancers too).
     if (soap_ && heartsShow_ && guestHearts_)
         soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, &heartsFront_, true);
+    if (soap_ && machineShow_ && machineBubbles_)
+        soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha && !backdrop, &machineFront_, true);
     encodeNameTags(cmd, output);
     encodeLyrics(cmd, output);
     encodeNowPlaying(cmd, output);

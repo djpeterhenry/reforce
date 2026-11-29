@@ -243,6 +243,12 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "partyclear") return std::string();
     if (key == "mirrorball" || key == "fog" || key == "co2drops")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "lasers" || key == "bubbles" || key == "sparkdrops")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "sparks") return value == "fire" || number(1, 64, v) ? std::string() : "sparks: fire | beats";
+    if (key == "lasercolor")
+        return stagefx::laserColorKnown(value) ? std::string()
+                                               : "lasercolor: green | red | blue | cyan | magenta | rgb | cycle";
     if (key == "ballcolor")
         return stagefx::spotColors(value) ? std::string()
                                           : "ballcolor: white | visuals | red | blue | green | purple | pink | amber | redblue";
@@ -522,6 +528,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancereflect") t.set("reforce.Dancer.Reflection", v, false);
         if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
         if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
+        if (c.text == "lasercolor") t.set("reforce.Dancer.LaserColor", v, true);
         if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
         if (c.text == "dancefloorvibes")
             t.set("reforce.Dancer.FloorVibes", floorVibeListText(parseFloorVibeList(v).value_or(kAllFloorVibes)), true);

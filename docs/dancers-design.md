@@ -1412,3 +1412,38 @@ tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pa
   swept up, a CO2 blast still waiting for its beat is called off. CO₂ on drops fires only with someone dancing. The
   guests' hearts are not floor things: they still float up from the corner with nobody on stage.
 
+## Lasers, cold sparks and a bubble machine (Peter 2026-11-28)
+
+Picked from a second list of ideas ("lasers through the fog, cold-spark fountain, and bubble machine"). The card's
+sections are now Party (Confetti, Balloons, Bubbles, Sweep up), Lights & fog (Mirror ball, Lasers, Fog; the Spots and
+Lasers colors) and CO₂ & sparks (CO₂, CO₂ chase, Sparks; CO₂ on drops, Sparks on drops). All of them follow the dance
+floor rule above (refused with nobody dancing, gone with the last dancer).
+
+- **Lasers** (engine::stagefx::Lasers): three projectors at the back over the dancers' heads (the middle one higher),
+  their apertures glowing. Patterns hold 4 bars, then the next (seeded, never the same twice): sweep (fans of 9 beams
+  swinging side to side), scan (wide fans tilting from the floor to over the camera on one beat and back on the next,
+  snapping then gliding), cross (single beams from the outer projectors crossing, the middle one swinging the other
+  way), tunnel (a turning cone of 14 beams from the middle aimed just above the camera, seen down its length). On from
+  the next beat; off at once. A little flash every beat; a drop changes the pattern at once with a bigger flash. A beam
+  ends on the floor or the wall with a glow dot, or fades out in the air short of the camera. Colors:
+  `reforce.Dancer.LaserColor` (green, red, blue, cyan, magenta, rgb: one projector each, cycle: a new color every 4
+  bars; saved).
+- **Streak pass** (render/DancerPipeline): laser beams, sparks and glow dots are one instanced quad each, added in the
+  stage pass and depth tested against the dancers. A laser shows in the haze (faint, patchy, drifting) and blazes in the
+  low fog. With the fog on they are drawn after it (hidden behind dancers by the distance target), so a beam blazes in
+  the fog instead of being covered by it.
+- **Cold sparks** (engine::stagefx::Sparks): seven fountains (five along the back, one at each front corner) spray for
+  2 bars from the next beat (`beatset sparks BEATS` for another length): about 520 sparks a second each, up a narrow
+  cone at 3-4.5 units a second (about a dancer's height), arcing over under gravity (5.8 units / s², a dancer being
+  about 1.7 m), bouncing low off the floor and skittering, cooling from white to gold to orange over .7-1.4 s, drawn as
+  short streaks along their motion. While they spray each fountain is a flickering warm light (up to 8) that lights the
+  floor, the dancers (by their normals) and the fog. **Sparks on drops** fires them on every drop.
+- **Bubble machine** (Visualizer::stepBubbleMachine): an engine::bubbles::Sim with Src sides (a wand just off each
+  side, low, blowing in), 14 a bar, 30 px, sinking slowly (Rise -.35), at most 70. Each new bubble gets its own stage
+  depth over the floor where the dancers are (seeded by its id) and the size for it; it pops at once (Sim::popNow,
+  Tally::touchPops) when a dancer's hand, foot (7 cm) or head (15 cm) touches it or it reaches the floor, and otherwise
+  after 48 beats. Drawn like the guests' hearts: behind the dancers nearer the camera that cover it, in front of the
+  others (Visualizer::orderAgainstDancers, shared with the hearts). Sweep up pops them all.
+- Cost at 1080p (offline, five dancers, the mirror ball, lasers, fog and bubbles on, two spark bursts): 2.4 ms GPU on
+  average, 3.0 ms p99 (the stage alone .7).
+

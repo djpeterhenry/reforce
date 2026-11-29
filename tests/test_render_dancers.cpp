@@ -306,6 +306,58 @@ TEST_CASE("dancers: mirror ball spots on the floor and the wall; low fog on the 
     q->release();
 }
 
+TEST_CASE("dancers: lasers and sparks draw where they are; the fountains light the floor warm") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto px = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{v[i + 2], v[i + 1], v[i]};  // r, g, b
+    };
+    const auto plain = renderWith(base);
+    render::DancerStage st = base;
+    engine::stagefx::Streak laser;
+    laser.kind = engine::stagefx::Streak::Laser;
+    laser.a = {-1.0f, 1.2f, -1.0f};
+    laser.b = {1.0f, 0.4f, 0.0f};
+    laser.widthA = laser.widthB = 0.02f;
+    laser.color = {0.1f, 1.0f, 0.2f};
+    laser.bright = 3.0f;
+    st.fx.streaks.push_back(laser);
+    engine::stagefx::Streak spark;
+    spark.kind = engine::stagefx::Streak::Spark;
+    spark.a = {0.8f, 0.9f, -0.5f};
+    spark.b = {0.8f, 1.0f, -0.5f};
+    spark.widthA = spark.widthB = 0.03f;
+    spark.color = {1.0f, 0.7f, 0.3f};
+    spark.bright = 2.0f;
+    st.fx.streaks.push_back(spark);
+    st.fx.lights.push_back({{-1.0f, 0.25f, 0.0f}, 1.0f});
+    const auto lit = renderWith(st);
+    const auto lMid = px(lit, {0.0f, 0.8f, -0.5f}), lPlain = px(plain, {0.0f, 0.8f, -0.5f});
+    INFO("laser " << lMid[0] << "," << lMid[1] << "," << lMid[2]);
+    CHECK(lMid[1] > lPlain[1] + 40);
+    CHECK(lMid[1] > lMid[0] + 20);  // green
+    const auto sp = px(lit, {0.8f, 0.95f, -0.5f});
+    CHECK(sp[0] > px(plain, {0.8f, 0.95f, -0.5f})[0] + 40);
+    // The fountain's light: the floor under it warmer than before, the floor far from it as it was.
+    const auto near = px(lit, {-1.0f, 0.0f, 0.1f}), nearPlain = px(plain, {-1.0f, 0.0f, 0.1f});
+    CHECK(near[0] > nearPlain[0] + 20);
+    CHECK(near[0] - near[2] > nearPlain[0] - nearPlain[2] + 10);
+    out->release();
+    q->release();
+}
+
 TEST_CASE("dancers: cost at 1920x1080 with five dancers and the floor; no render-thread allocations") {
     if (!device()) return;
     const int W = 1920, H = 1080;

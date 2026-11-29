@@ -241,6 +241,7 @@ struct Settings {
     double dancerFloorLights = 0.9;           // reforce.Dancer.FloorLights: lit tiles' brightness, 1 = full .. 0 = none
     int dancerFloorHold = 8;                  // reforce.Dancer.FloorHold: bars a vibe holds (1..128; 16+ on phrase lines)
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
+    std::string dancerLaserColor = "green";   // reforce.Dancer.LaserColor: the lasers (engine::stagefx::laserColorNames)
     std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
     bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)

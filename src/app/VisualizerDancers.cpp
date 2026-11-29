@@ -895,33 +895,7 @@ void Visualizer::stepGuestHearts(double t) {
     // covers it on screen; both halves of a heart go together.
     heartsShow_ = soap_ && !(guestHearts_->bubbles().empty() && guestHearts_->droplets().empty());
     if (!heartsShow_) return;
-    const auto& hb = guestHearts_->bubbles();
-    heartsBehind_.assign(hb.size(), 0);
-    heartsFront_.assign(hb.size(), 1);
-    using Box = HeartBox;
-    std::vector<Box>& boxes = heartBoxes_;
-    boxes.clear();
-    for (int k = 0; k < stage_.bodyCount && std::size_t(k) < stage_.bodies.size(); ++k) {
-        const engine::dance::BodyOut& body = stage_.bodies[std::size_t(k)];
-        if (body.parts.empty()) continue;
-        const engine::dance::V3 head = engine::projectStage(stage_.cam, {body.rootFloor.x, body.headTop, body.rootFloor.z});
-        const engine::dance::V3 foot = engine::projectStage(stage_.cam, body.rootFloor);
-        if (!std::isfinite(head.x) || !std::isfinite(foot.y) || !(foot.y > head.y)) continue;
-        const double hw = 0.3 * (foot.y - head.y);
-        boxes.push_back({foot.x * A - hw, foot.x * A + hw, head.y, foot.y, body.rootFloor.z});
-    }
-    for (std::size_t i = 0; i < hb.size(); ++i) {
-        const engine::bubbles::Bubble& b = hb[i];
-        const double rd = engine::bubbles::Sim::drawnRadius(b);
-        for (const Box& bx : boxes)
-            if (bx.z > b.tag + 0.02 && b.x + rd > bx.x0 && b.x - rd < bx.x1 && b.y + 2.0 * rd > bx.y0 && b.y - rd < bx.y1)
-                heartsBehind_[i] = 1;
-    }
-    for (std::size_t i = 0; i < hb.size(); ++i)
-        if (heartsBehind_[i] && hb[i].mate)
-            for (std::size_t m = 0; m < hb.size(); ++m)
-                if (hb[m].id == hb[i].mate) heartsBehind_[m] = 1;
-    for (std::size_t i = 0; i < hb.size(); ++i) heartsFront_[i] = heartsBehind_[i] ? 0 : 1;
+    orderAgainstDancers(*guestHearts_, heartsBehind_, heartsFront_);
     heartsLook_ = {};
     heartsLook_.tint = 0.15f;
     const auto col = engine::colorAt(palette_, lut_, 0.8f);
@@ -963,18 +937,26 @@ void Visualizer::stepStageFx(double t) {
         if (noStageSince_ < 0) noStageSince_ = t;
         if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
             stageGoneDone_ = true;
-            const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty());
+            const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty()) || lasers_.wanted() ||
+                             bubbleMachine_ || sparks_.active();
             ball_.set(false);
             fog_.clearAway();
             if (party_) party_->clear();
-            if (any) rlog("[reforce] the dancers are gone: mirror ball, fog and party cleared away\n");
+            lasers_.set(false);
+            sparks_.clear();
+            bubbleMachine_ = false;
+            popMachineBubbles();
+            if (any) rlog("[reforce] the dancers are gone: the floor's effects and party cleared away\n");
         }
     }
     render::StageFxView& fx = stage_.fx;
     fx.ballRadius = 0;
     fx.fogDensity = fx.fogLinger = 0;
     fx.jets.clear();
-    if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted()) {
+    fx.streaks.clear();
+    fx.lights.clear();
+    if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() &&
+        !sparks_.active() && !sparkDrops_ && !co2Drops_) {
         fxDrop_ = 0;
         return;
     }
@@ -995,13 +977,24 @@ void Visualizer::stepStageFx(double t) {
     if (stageAt(stage_.cam, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
 
     // CO2 on every drop (co2drops): the drop is on a beat, so it fires at once.
-    if (co2Drops_ && s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
-        fog_.fireCo2(false);
-        rlog("[reforce] CO2 on the drop\n");
+    if (s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
+        if (co2Drops_) {
+            fog_.fireCo2(false);
+            rlog("[reforce] CO2 on the drop\n");
+        }
+        if (sparkDrops_) {
+            sparks_.fire(8.0);
+            rlog("[reforce] cold sparks on the drop\n");
+        }
     }
     fxDrop_ = s.drop;
 
     ball_.step(dt, beat, bps, st);
+    lasers_.step(dt, beat, s.drop);
+    sparks_.step(dt, beat, bps, st);
+    lasers_.streaks(st, laserColor_, fx.streaks);
+    sparks_.streaks(fx.streaks);
+    sparks_.lights(fx.lights);
     const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
     fog_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
 
@@ -1036,6 +1029,122 @@ void Visualizer::stepStageFx(double t) {
         fx.gridZ1 = fog_.gridZ1();
         fog_.jets(fx.jets);
     }
+}
+
+void Visualizer::orderAgainstDancers(const engine::bubbles::Sim& sim, std::vector<std::uint8_t>& behind,
+                                     std::vector<std::uint8_t>& front) {
+    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+    const auto& hb = sim.bubbles();
+    behind.assign(hb.size(), 0);
+    front.assign(hb.size(), 1);
+    std::vector<HeartBox>& boxes = heartBoxes_;
+    boxes.clear();
+    for (int k = 0; k < stage_.bodyCount && std::size_t(k) < stage_.bodies.size(); ++k) {
+        const engine::dance::BodyOut& body = stage_.bodies[std::size_t(k)];
+        if (body.parts.empty()) continue;
+        const engine::dance::V3 head = engine::projectStage(stage_.cam, {body.rootFloor.x, body.headTop, body.rootFloor.z});
+        const engine::dance::V3 foot = engine::projectStage(stage_.cam, body.rootFloor);
+        if (!std::isfinite(head.x) || !std::isfinite(foot.y) || !(foot.y > head.y)) continue;
+        const double hw = 0.3 * (foot.y - head.y);
+        boxes.push_back({foot.x * A - hw, foot.x * A + hw, head.y, foot.y, body.rootFloor.z});
+    }
+    for (std::size_t i = 0; i < hb.size(); ++i) {
+        const engine::bubbles::Bubble& b = hb[i];
+        const double rd = engine::bubbles::Sim::drawnRadius(b);
+        for (const HeartBox& bx : boxes)
+            if (bx.z > b.tag + 0.02 && b.x + rd > bx.x0 && b.x - rd < bx.x1 && b.y + 2.0 * rd > bx.y0 && b.y - rd < bx.y1)
+                behind[i] = 1;
+    }
+    for (std::size_t i = 0; i < hb.size(); ++i)
+        if (behind[i] && hb[i].mate)
+            for (std::size_t m = 0; m < hb.size(); ++m)
+                if (hb[m].id == hb[i].mate) behind[m] = 1;
+    for (std::size_t i = 0; i < hb.size(); ++i) front[i] = behind[i] ? 0 : 1;
+}
+
+void Visualizer::popMachineBubbles() {
+    if (!machineBubbles_) return;
+    for (const auto& b : machineBubbles_->bubbles())
+        if (b.pop < 0) machineBubbles_->popNow(b.id);
+}
+
+void Visualizer::stepBubbleMachine(double t) {
+    machineShow_ = false;
+    if (!bubbleMachine_ && !machineBubbles_) return;
+    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+    if (!machineBubbles_) {
+        engine::bubbles::Settings st;
+        st.source = engine::bubbles::Source::Sides;  // a machine just off each side, low, blowing in
+        st.cluster = 0.2;
+        st.maxBubbles = 70;
+        st.seed = 0x6d616368696e65ull;
+        machineBubbles_ = std::make_shared<engine::bubbles::Sim>(st, A, t);
+    }
+    engine::bubbles::Controls c;
+    c.blow = bubbleMachine_ ? 14.0 : 0.0;
+    c.size = 30.0;
+    c.pop = 0.0;    // they pop when touched, on the floor, or old
+    c.life = 48.0;
+    c.air = 0.8;
+    c.rise = -0.35;  // sinking slowly
+    const scene::SyncInput s = syncInput();
+    engine::bubbles::Clock k;
+    k.on = s.on > 0.5;
+    k.beat = s.beat;
+    k.bar = s.bar;
+    k.phrase = s.phrase;
+    k.build = s.build;
+    k.drop = s.drop;
+    machineBubbles_->step(t, c, k);
+    // Each new bubble gets a stage depth (seeded by its id, over the floor where the dancers are) and the size for it.
+    const engine::StageCamera& cam = stage_.cam;
+    const double D = std::max(1.0, double(cam.eye.z));
+    const double halfTan = std::tan(cam.fovY * 3.14159265358979 / 360.0);
+    std::vector<std::array<double, 5>> moves;
+    std::vector<std::uint32_t> pops;
+    for (const engine::bubbles::Bubble& b : machineBubbles_->bubbles()) {
+        if (b.pop >= 0) continue;
+        if (b.tag == 0.0) {
+            const double j = std::fmod(double(b.id) * 0.618034, 1.0);
+            const double z = double(cam.floorBack) + 0.1 + j * (double(engine::kFloorZMax) + 0.25 - double(cam.floorBack));
+            moves.push_back({double(b.id), b.x, b.y, b.r * D / (D - z), z == 0.0 ? 1e-3 : z});
+            continue;
+        }
+        // Where it is on stage, and how big (world units per frame height at its depth).
+        const float z = float(b.tag);
+        float xw = 0.0f, yw = 1.0f;
+        if (!stageAt(cam, b.x / A, b.y, z, xw, yw)) continue;
+        const double rw = engine::bubbles::Sim::drawnRadius(b) * 2.0 * halfTan * (D - z);
+        if (b.grow < 0.6) continue;
+        if (yw - rw < 0.01) {  // on the floor
+            pops.push_back(b.id);
+            continue;
+        }
+        const engine::dance::V3 p{xw, yw, z};
+        for (int d = 0; d < stage_.bodyCount && std::size_t(d) < stage_.bodies.size(); ++d) {
+            const engine::dance::BodyOut& body = stage_.bodies[std::size_t(d)];
+            if (body.parts.empty()) continue;
+            auto near = [&](engine::dance::V3 q, double reach) { return engine::dance::length(q - p) < rw + reach; };
+            if (near(body.hands[0], 0.07) || near(body.hands[1], 0.07) || near(body.headCenter, 0.15) ||
+                near(body.feet[0], 0.07) || near(body.feet[1], 0.07)) {
+                pops.push_back(b.id);
+                break;
+            }
+        }
+    }
+    for (const auto& m : moves) machineBubbles_->reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
+    for (std::uint32_t id : pops) machineBubbles_->popNow(id);
+    machineShow_ = soap_ && !(machineBubbles_->bubbles().empty() && machineBubbles_->droplets().empty());
+    if (!machineShow_) {
+        if (!bubbleMachine_) machineBubbles_.reset();
+        return;
+    }
+    orderAgainstDancers(*machineBubbles_, machineBehind_, machineFront_);
+    machineLook_ = {};
+    machineLook_.tint = 0.15f;
+    const auto col = engine::colorAt(palette_, lut_, 0.8f);
+    for (int i = 0; i < 3; ++i) machineLook_.tintColor[i] = col[std::size_t(i)];
+    machineLook_.opacity = stage_.opacity;
 }
 
 }  // namespace reforce::app

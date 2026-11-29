@@ -375,9 +375,9 @@ details.library[open] > * + * { margin-top: 8px; }
 .dn-grid.two { grid-template-columns: repeat(2, 1fr); }
 .dn-grid.one { grid-template-columns: 1fr; }
 .dn-grid button { min-width: 0; padding: 3px 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dn-pick { width: 100%; }
-.dn-pick span { flex: 0 0 auto; }
-.dn-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
+.field.compact.dn-pick { width: 100%; }
+.field.compact.dn-pick span { flex: 0 0 3.4em; }
+.field.compact.dn-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
 .dn-more > summary { cursor: pointer; color: var(--faint); font-size: 12px; }
 /* The card is narrow: the floor toggle on its own line, then Moves and Social each a full-width row. */
 .row.dancerow { flex-wrap: wrap; row-gap: 6px; }

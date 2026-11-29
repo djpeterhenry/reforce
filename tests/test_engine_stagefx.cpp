@@ -281,3 +281,112 @@ TEST_CASE("stagefx: fog cleared away with the dance floor thins in about 2 s, wh
     runFog(f, beat, 4.5);
     CHECK(f.density() == doctest::Approx(0.5f).epsilon(0.05));  // the usual 9 s thinning
 }
+
+TEST_CASE("stagefx: lasers come on at the next beat, hold a pattern 4 bars, change on a drop, end on surfaces") {
+    Lasers l;
+    double beat = 0.5;
+    auto run = [&](double seconds, double drop = 0) {
+        for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            l.step(1.0 / 60.0, beat, drop);
+        }
+    };
+    l.set(true);
+    l.step(1.0 / 60.0, beat, 0);
+    CHECK(l.level() == 0.0f);  // waits for the beat
+    run(0.3);
+    CHECK(l.level() == 1.0f);
+    std::vector<Streak> s;
+    l.streaks(stage(), "green", s);
+    REQUIRE(!s.empty());
+    int lasers = 0, onSurface = 0;
+    for (const Streak& k : s) {
+        if (k.kind != Streak::Laser) continue;
+        ++lasers;
+        CHECK(k.color.g > 0.9f);
+        CHECK(k.b.z <= stage().eyeZ - 2.5f + 1e-3f);  // never past the camera
+        if (!k.fadeEnd) {
+            ++onSurface;
+            CHECK((std::fabs(k.b.y) < 1e-3f || std::fabs(k.b.z - stage().wallZ) < 1e-3f));
+        }
+    }
+    CHECK(lasers >= 5);
+    // A pattern holds about 4 bars; over 16 bars it changes, never to itself.
+    const auto first = l.pattern();
+    int changes = 0;
+    auto last = first;
+    for (int i = 0; i < 16 * 4 * 30; ++i) {
+        beat += 2.0 / 60.0;
+        l.step(1.0 / 60.0, beat, 0);
+        if (l.pattern() != last) {
+            ++changes;
+            last = l.pattern();
+        }
+    }
+    CHECK(changes >= 3);
+    CHECK(changes <= 5);
+    // A drop changes it at once.
+    const auto before = l.pattern();
+    run(0.05, 1.0);
+    CHECK(l.pattern() != before);
+    // Every color name works; rgb gives the projectors different colors.
+    for (const std::string& n : laserColorNames()) CHECK(laserColorKnown(n));
+    CHECK_FALSE(laserColorKnown("plaid"));
+    CHECK(laserColor("rgb", 0, 0).r > 0.9f);
+    CHECK(laserColor("rgb", 2, 0).b > 0.9f);
+    CHECK(laserColor("cycle", 0, 0).g != doctest::Approx(laserColor("cycle", 0, 4).g).epsilon(0.01));
+    // Off: dark at once.
+    l.set(false);
+    run(0.2);
+    CHECK(!l.active());
+    s.clear();
+    l.streaks(stage(), "green", s);
+    CHECK(s.empty());
+}
+
+TEST_CASE("stagefx: cold sparks spray from the next beat for two bars, arc, bounce, cool and light the floor") {
+    Sparks sp(5);
+    const Stage st = stage();
+    double beat = 3.4;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            sp.step(1.0 / 60.0, beat, 2.0, st);
+        }
+    };
+    sp.fire();
+    run(1.0 / 60.0);
+    CHECK(sp.emitted() == 0);
+    CHECK(sp.active());
+    while (beat < 3.98) run(1.0 / 60.0);
+    CHECK(sp.emitted() == 0);
+    run(0.1);
+    CHECK(sp.spraying());
+    CHECK(sp.emitted() > 50);
+    REQUIRE(sp.fountains().size() == std::size_t(kSparkFountains));
+    std::vector<SparkLight> lights;
+    sp.lights(lights);
+    CHECK(lights.size() == std::size_t(kSparkFountains));
+    run(1.5);
+    std::vector<Streak> s;
+    sp.streaks(s);
+    REQUIRE(!s.empty());
+    float top = 0;
+    for (const Streak& k : s) {
+        CHECK(k.kind == Streak::Spark);
+        CHECK(k.b.y >= 0.0f);
+        top = std::max(top, k.b.y);
+    }
+    CHECK(top > 0.6f);   // shot up about a dancer's height
+    CHECK(top < 2.0f);
+    CHECK(sp.bounces() > 0);
+    // Two bars (4 s at 120 BPM) in all, then the last sparks fall and fade.
+    run(2.5);
+    CHECK(!sp.spraying());
+    lights.clear();
+    sp.lights(lights);
+    CHECK(lights.empty());
+    run(2.0);
+    CHECK(!sp.active());
+    CHECK(sp.count() == 0);
+}

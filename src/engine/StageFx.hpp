@@ -14,6 +14,7 @@
 //   - CO2: cryo jets (four along the back, in front of the visuals, and one at each front corner, leaning in) blast
 //     up for 1.6 s from the next beat (all at once), or one after another a sixteenth apart (chase). What they leave
 //     sinks to the floor as a little fog for a while, with or without the fog machine.
+//   - Lasers and cold-spark fountains (below; Peter 2026-11-28).
 //
 // Stage units: the dancers' world (x right, y up, z towards the camera, the floor at y = 0, a dancer about 1 tall).
 
@@ -165,6 +166,107 @@ private:
     bool beatSeen_ = false;
     int bursts_ = 0;
     std::vector<std::array<dance::V3, 2>> prevFeet_;
+};
+
+// ---- lasers and cold sparks (Peter 2026-11-28)
+
+// A line of light to draw (render/DancerPipeline's streak pass): a laser beam, a spark (a short streak along its
+// motion) or a dot (where a laser lands, a projector's aperture: a glow at `a`, radius widthA).
+struct Streak {
+    enum Kind : std::uint8_t { Laser = 0, Spark = 1, Dot = 2 };
+    dance::V3 a, b;
+    float widthA = 0.01f, widthB = 0.01f;  // world units across, at each end
+    dance::Rgb color;
+    float bright = 1.0f;
+    Kind kind = Laser;
+    bool fadeEnd = false;  // a laser that ends in the air (not on a surface): faded out towards its end
+};
+
+// The lasers' colors (reforce.Dancer.LaserColor, the Dancers card's Lasers): green (the default), red, blue, cyan,
+// magenta, rgb (the left projector red, the middle green, the right blue), cycle (all the same, a new color every 4
+// bars).
+const std::vector<std::string>& laserColorNames();
+bool laserColorKnown(std::string_view name);
+// Projector p (0 left, 1 middle, 2 right) in color `name` at bar `bar`.
+dance::Rgb laserColor(std::string_view name, int p, double bar);
+inline constexpr const char* kDefaultLaserColor = "green";
+
+// Lasers: three projectors at the back of the stage, over the dancers' heads, throw fans of thin beams out over the
+// floor towards the camera. On: from the next beat; off: at once. A pattern holds 4 bars, then the next (seeded, never
+// the same twice): sweep (fans swing side to side), scan (wide fans tilting from the floor to over the camera and back
+// on the beats), cross (single beams crossing between the projectors), tunnel (a turning cone of beams from the
+// middle, seen down its length). Each beat a little flash; a drop changes the pattern at once with a bigger one.
+class Lasers {
+public:
+    enum class Pattern { Sweep, Scan, Cross, Tunnel };
+    static constexpr int kPatterns = 4;
+    static const char* patternName(Pattern p);
+
+    void set(bool on) { want_ = on; }
+    bool wanted() const { return want_; }
+    bool active() const { return level_ > 0.0f || want_; }
+    float level() const { return level_; }
+    Pattern pattern() const { return pattern_; }
+    // drop: SYNC_DROP (a rise past .5 is a drop).
+    void step(double dt, double beat, double drop);
+    // The beams (and their dots) for colors `color` at the beat of the last step.
+    void streaks(const Stage& st, std::string_view color, std::vector<Streak>& out) const;
+
+private:
+    bool want_ = false, armed_ = false;
+    float level_ = 0, flash_ = 0;
+    double beat_ = 0, lastBeat_ = -1, patternBar_ = 0, lastDrop_ = 0;
+    bool beatSeen_ = false;
+    Pattern pattern_ = Pattern::Sweep;
+    std::uint32_t picks_ = 0;
+};
+
+// Cold-spark fountains: five along the back in front of the visuals and one at each front corner. A burst starts on
+// the next beat (now when the press came just after one) and sprays for `beats` beats (2 bars by default): sparks shoot
+// up in a narrow cone, arc over, bounce and skitter on the floor, cooling from white to gold to orange. While they
+// spray the fountains light the floor, the dancers and the fog warm (lights()).
+inline constexpr int kMaxSparks = 6000;
+inline constexpr int kSparkFountains = 7;
+
+struct SparkLight {
+    dance::V3 p;
+    float level = 0;  // 0..~1.2 (flickering)
+};
+
+class Sparks {
+public:
+    explicit Sparks(std::uint64_t seed = 1);
+    void fire(double beats = 8.0);
+    void step(double dt, double beat, double beatsPerSecond, const Stage& st);
+    void clear();  // stop spraying (the sparks in the air fall and fade)
+    bool active() const { return !sparks_.empty() || pending_ || spraying(); }
+    bool spraying() const { return time_ < until_; }
+    void streaks(std::vector<Streak>& out) const;
+    void lights(std::vector<SparkLight>& out) const;
+    const std::vector<dance::V3>& fountains() const { return fountains_; }
+    std::int64_t emitted() const { return emitted_; }
+    std::int64_t bounces() const { return bounces_; }
+    std::size_t count() const { return sparks_.size(); }
+
+private:
+    struct Spark {
+        dance::V3 p, v;
+        float age = 0, life = 1;
+        float heat = 1;  // brightness scale (each spark a little different)
+    };
+    float rand01();
+    void layout(const Stage& st);
+
+    std::uint64_t rng_;
+    std::vector<Spark> sparks_;
+    std::vector<dance::V3> fountains_;
+    double time_ = 0, until_ = -1, start_ = -1;
+    double carry_ = 0;
+    bool pending_ = false, fresh_ = false;
+    double pendingBeats_ = 8;
+    double lastBeat_ = -1;
+    bool beatSeen_ = false;
+    std::int64_t emitted_ = 0, bounces_ = 0;
 };
 
 }  // namespace reforce::engine::stagefx

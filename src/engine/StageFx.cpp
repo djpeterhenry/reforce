@@ -20,6 +20,13 @@ float smoother(float t) {
     return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
 }
 
+std::uint64_t mix64(std::uint64_t z) {
+    z += 0x9e3779b97f4a7c15ull;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
 // The beat count crossed a multiple of `every` between a and b (a < b).
 bool crossed(double a, double b, double every) { return std::floor(b / every) > std::floor(a / every); }
 
@@ -348,6 +355,308 @@ void Fog::jets(std::vector<JetView>& out) const {
         v.ageOn = float(time_ - jt.on);
         v.ageOff = time_ >= jt.off ? float(time_ - jt.off) : -1.0f;
         out.push_back(v);
+    }
+}
+
+// ---- lasers
+
+const std::vector<std::string>& laserColorNames() {
+    static const std::vector<std::string> names{"green", "red", "blue", "cyan", "magenta", "rgb", "cycle"};
+    return names;
+}
+
+bool laserColorKnown(std::string_view name) {
+    for (const std::string& n : laserColorNames())
+        if (n == name) return true;
+    return false;
+}
+
+dance::Rgb laserColor(std::string_view name, int p, double bar) {
+    const dance::Rgb green{0.15f, 1.0f, 0.2f}, red{1.0f, 0.08f, 0.06f}, blue{0.15f, 0.3f, 1.0f},
+        cyan{0.1f, 0.9f, 1.0f}, magenta{1.0f, 0.15f, 0.9f};
+    if (name == "red") return red;
+    if (name == "blue") return blue;
+    if (name == "cyan") return cyan;
+    if (name == "magenta") return magenta;
+    if (name == "rgb") return p == 0 ? red : p == 1 ? green : blue;
+    if (name == "cycle") {
+        static const dance::Rgb cycle[] = {green, cyan, magenta, red, blue, {1.0f, 0.75f, 0.1f}};
+        const auto k = std::int64_t(std::floor(bar / 4.0));
+        return cycle[std::size_t(((k % 6) + 6) % 6)];
+    }
+    return green;
+}
+
+const char* Lasers::patternName(Pattern p) {
+    switch (p) {
+    case Pattern::Sweep: return "sweep";
+    case Pattern::Scan: return "scan";
+    case Pattern::Cross: return "cross";
+    case Pattern::Tunnel: return "tunnel";
+    }
+    return "?";
+}
+
+void Lasers::step(double dt, double beat, double drop) {
+    dt = std::clamp(dt, 0.0, 0.25);
+    const bool beatLine = beatSeen_ && crossed(lastBeat_, beat, 1.0);
+    const bool fourBars = beatSeen_ && crossed(lastBeat_, beat, 16.0);
+    const bool dropNow = drop > 0.5 && lastDrop_ <= 0.5;
+    lastDrop_ = drop;
+    lastBeat_ = beat;
+    beatSeen_ = true;
+    beat_ = beat;
+    auto next = [&] {
+        // The next pattern: seeded by how many came before, never the same twice.
+        std::uint64_t h = mix64(0x6c61736572ull + ++picks_);
+        const int k = int(h % std::uint64_t(kPatterns - 1));
+        pattern_ = Pattern((int(pattern_) + 1 + k) % kPatterns);
+        patternBar_ = std::floor(beat / 4.0);
+    };
+    if (want_ && level_ == 0.0f && !armed_) armed_ = true;  // on: from the next beat
+    if (armed_ && (beatLine || !want_)) {
+        armed_ = false;
+        if (want_) {
+            level_ = 1.0f;
+            flash_ = 1.0f;
+            patternBar_ = std::floor(beat / 4.0);
+        }
+    }
+    if (!want_) level_ = std::max(0.0f, level_ - float(dt / 0.08));
+    if (level_ > 0.0f) {
+        if (fourBars && std::floor(beat / 4.0) - patternBar_ >= 3.5) next();  // a 4-bar line, held 4 bars
+        if (dropNow) {
+            next();
+            flash_ = 1.6f;
+        } else if (beatLine) {
+            flash_ = std::max(flash_, 0.45f);
+        }
+    }
+    flash_ *= float(std::exp(-dt / 0.12));
+}
+
+void Lasers::streaks(const Stage& st, std::string_view color, std::vector<Streak>& out) const {
+    if (level_ <= 0.0f) return;
+    constexpr double kPi2 = 2.0 * kPi;
+    const double b = beat_;
+    const double ph = b - std::floor(b);
+    const float zp = st.wallZ + 0.3f;
+    const float wp = st.halfWidthAt(zp) * 0.55f;
+    const dance::V3 proj[3] = {{-wp, 1.55f, zp}, {0.0f, 1.85f, zp}, {wp, 1.55f, zp}};
+    const float bright = level_ * (0.85f + 0.4f * flash_);
+    const double bar = b / 4.0;
+    auto beam = [&](int p, double yaw, double pitch, float k) {
+        const dance::V3 o = proj[p];
+        const dance::V3 d{float(std::sin(yaw) * std::cos(pitch)), float(std::sin(pitch)),
+                          float(std::cos(yaw) * std::cos(pitch))};
+        float t = 14.0f;
+        bool hit = false;
+        if (d.y < -1e-4f && -o.y / d.y < t) {
+            t = -o.y / d.y;
+            hit = true;
+        }
+        if (d.z < -1e-4f && (st.wallZ - o.z) / d.z < t) {
+            t = (st.wallZ - o.z) / d.z;
+            hit = true;
+        }
+        if (d.z > 1e-4f && (st.eyeZ - 2.5f - o.z) / d.z < t) {
+            t = (st.eyeZ - 2.5f - o.z) / d.z;
+            hit = false;
+        }
+        Streak s;
+        s.kind = Streak::Laser;
+        s.a = o;
+        s.b = o + d * t;
+        s.widthA = 0.006f;
+        s.widthB = 0.006f + 0.004f * t;
+        s.color = laserColor(color, p, bar);
+        s.bright = bright * k;
+        s.fadeEnd = !hit;
+        out.push_back(s);
+        if (hit) {
+            Streak dot;
+            dot.kind = Streak::Dot;
+            dot.a = dot.b = s.b;
+            dot.widthA = dot.widthB = 0.035f;
+            dot.color = s.color;
+            dot.bright = s.bright * 0.8f;
+            out.push_back(dot);
+        }
+    };
+    const double sweep = std::sin(kPi2 * b / 8.0);
+    switch (pattern_) {
+    case Pattern::Sweep:
+        for (int p = 0; p < 3; ++p) {
+            const double side = p - 1;
+            const double centre = 0.45 * std::sin(kPi2 * b / 8.0 + side * 0.6) - side * 0.2;
+            const double pitch = -0.1 + 0.05 * std::sin(kPi2 * b / 4.0);
+            for (int i = 0; i < 9; ++i) beam(p, centre + 0.8 * (i / 8.0 - 0.5), pitch, 1.0f);
+        }
+        break;
+    case Pattern::Scan: {
+        // Tilting from the floor to over the camera on one beat, back on the next (eased: snaps then glides).
+        const double e = 1.0 - std::pow(1.0 - ph, 3.0);
+        const bool up = (std::int64_t(std::floor(b)) & 1) == 0;
+        const double lo = -0.26, hi = 0.06;
+        const double pitch = up ? lo + (hi - lo) * e : hi + (lo - hi) * e;
+        for (int p = 0; p < 3; ++p)
+            for (int i = 0; i < 7; ++i) beam(p, (p - 1) * 0.25 + 1.1 * (i / 6.0 - 0.5), pitch, 1.0f);
+        break;
+    }
+    case Pattern::Cross:
+        // Single beams from the outer projectors crossing over the middle, the middle one swinging the other way.
+        for (int i = 0; i < 4; ++i) {
+            const double w = std::sin(kPi2 * b / 4.0 + i * 0.9);
+            beam(0, 0.25 + 0.35 * w, -0.12 - 0.03 * i, 1.0f);
+            beam(2, -0.25 - 0.35 * w, -0.12 - 0.03 * i, 1.0f);
+        }
+        beam(1, -0.5 * sweep, -0.08, 1.0f);
+        break;
+    case Pattern::Tunnel: {
+        // A cone of beams from the middle projector, aimed just above the camera, turning a quarter a bar.
+        const double half = 0.11 + 0.03 * std::sin(kPi2 * b / 8.0);
+        const double turn = kPi2 * b / 16.0;
+        const double baseYaw = 0.0, basePitch = std::atan2(st.eyeZ * 0.18, st.eyeZ - zp) - 0.08;
+        for (int i = 0; i < 14; ++i) {
+            const double a = turn + kPi2 * i / 14.0;
+            beam(1, baseYaw + half * std::cos(a), basePitch + half * std::sin(a), 0.85f);
+        }
+        break;
+    }
+    }
+    // The apertures glow while they shine.
+    for (int p = 0; p < 3; ++p) {
+        Streak ap;
+        ap.kind = Streak::Dot;
+        ap.a = ap.b = proj[p];
+        ap.widthA = ap.widthB = 0.05f;
+        ap.color = laserColor(color, p, bar);
+        ap.bright = bright * 0.6f;
+        out.push_back(ap);
+    }
+}
+
+// ---- cold sparks
+
+Sparks::Sparks(std::uint64_t seed) : rng_(mix64(seed ^ 0x737061726bull)) { sparks_.reserve(kMaxSparks); }
+
+float Sparks::rand01() {
+    rng_ = mix64(rng_);
+    return float(rng_ >> 40) / float(1u << 24);
+}
+
+void Sparks::fire(double beats) {
+    pending_ = true;
+    fresh_ = true;
+    pendingBeats_ = std::clamp(beats, 1.0, 64.0);
+}
+
+void Sparks::clear() {
+    pending_ = false;
+    until_ = std::min(until_, time_);
+}
+
+void Sparks::layout(const Stage& st) {
+    fountains_.clear();
+    const float zb = st.wallZ + 0.12f, wb = st.halfWidthAt(zb) * 0.9f;
+    for (float f : {-0.95f, -0.5f, 0.0f, 0.5f, 0.95f}) fountains_.push_back({f * wb, 0.0f, zb});
+    const float zf = 0.55f, wf = st.halfWidthAt(zf) * 0.88f;
+    fountains_.push_back({-wf, 0.0f, zf});
+    fountains_.push_back({wf, 0.0f, zf});
+}
+
+void Sparks::step(double dt, double beat, double beatsPerSecond, const Stage& st) {
+    dt = std::clamp(dt, 0.0, 0.25);
+    const double bps = beatsPerSecond > 0 ? beatsPerSecond : 2.0;
+    const bool beatLine = beatSeen_ && crossed(lastBeat_, beat, 1.0);
+    lastBeat_ = beat;
+    beatSeen_ = true;
+    if (fountains_.empty()) layout(st);
+    time_ += dt;
+    if (pending_) {
+        const double ph = beat - std::floor(beat);
+        if ((fresh_ && ph < 1.0 / 6.0) || beatLine) {
+            layout(st);
+            start_ = time_;
+            until_ = time_ + pendingBeats_ / bps;
+            pending_ = false;
+        }
+        fresh_ = false;
+    }
+    // Emit: each fountain about 520 sparks a second, ramping up over the first tenth of a second.
+    if (spraying()) {
+        const double ramp = std::clamp((time_ - start_) / 0.1, 0.0, 1.0);
+        carry_ += dt * 520.0 * ramp * double(fountains_.size());
+        const int n = int(carry_);
+        carry_ -= n;
+        for (int i = 0; i < n; ++i) {
+            if (int(sparks_.size()) >= kMaxSparks) break;
+            const dance::V3 f = fountains_[std::size_t(i) % fountains_.size()];
+            Spark s;
+            const float a = 2.0f * float(kPi) * rand01(), c = 0.16f * std::sqrt(rand01());
+            const float sp = 3.0f + 1.5f * rand01();
+            s.v = {std::cos(a) * std::sin(c) * sp, std::cos(c) * sp, std::sin(a) * std::sin(c) * sp};
+            s.p = f + dance::V3{0.0f, 0.03f, 0.0f} + s.v * float(dt * rand01());
+            s.life = 0.7f + 0.7f * rand01();
+            s.heat = 0.7f + 0.5f * rand01();
+            sparks_.push_back(s);
+            ++emitted_;
+        }
+    } else {
+        carry_ = 0;
+    }
+    // Fly: gravity (a dancer is about 1.7 m: 5.8 units / s^2), a little drag; bounce low off the floor and skitter.
+    const float h = float(dt);
+    for (Spark& s : sparks_) {
+        s.age += h;
+        s.v.y -= 5.8f * h;
+        const float drag = std::exp(-0.6f * h);
+        s.v = s.v * drag;
+        s.p = s.p + s.v * h;
+        if (s.p.y < 0.0f) {
+            s.p.y = 0.0f;
+            if (s.v.y < -0.3f) ++bounces_;
+            s.v.y = -s.v.y * 0.3f;
+            s.v.x *= 0.7f;
+            s.v.z *= 0.7f;
+        }
+    }
+    sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.age >= s.life; }),
+                  sparks_.end());
+}
+
+void Sparks::streaks(std::vector<Streak>& out) const {
+    for (const Spark& s : sparks_) {
+        const float t = s.age / s.life;
+        // White hot, then gold, then orange, dimming.
+        dance::Rgb c;
+        if (t < 0.25f) {
+            const float k = t / 0.25f;
+            c = {1.0f, 0.95f - 0.2f * k, 0.8f - 0.5f * k};
+        } else {
+            const float k = std::min(1.0f, (t - 0.25f) / 0.75f);
+            c = {1.0f, 0.75f - 0.4f * k, 0.3f - 0.24f * k};
+        }
+        Streak st;
+        st.kind = Streak::Spark;
+        st.b = s.p;
+        st.a = s.p - s.v * 0.04f;  // a short streak along its motion
+        st.widthA = 0.004f;
+        st.widthB = 0.009f;
+        st.color = c;
+        st.bright = s.heat * std::pow(1.0f - t, 1.4f) * 1.5f;
+        out.push_back(st);
+    }
+}
+
+void Sparks::lights(std::vector<SparkLight>& out) const {
+    if (!spraying()) return;
+    const double ramp = std::clamp((time_ - start_) / 0.1, 0.0, 1.0);
+    for (std::size_t i = 0; i < fountains_.size(); ++i) {
+        // A quick seeded flicker per fountain.
+        const double k = std::floor(time_ * 30.0);
+        const float flick = 0.85f + 0.3f * float(mix64(std::uint64_t(k) * 31u + i) >> 40) / float(1u << 24);
+        out.push_back({fountains_[i] + dance::V3{0.0f, 0.25f, 0.0f}, float(ramp) * flick});
     }
 }
 

@@ -141,6 +141,7 @@ struct Droplet {
 struct Tally {
     std::int64_t blown = 0, popped = 0, exited = 0, lines = 0, bonds = 0, unbonds = 0, dropPops = 0, bursts = 0;
     std::int64_t offBeatPops = 0;  // pops that started anywhere but on a beat line (never, the tests check)
+    std::int64_t touchPops = 0;    // popped now by the caller (popNow)
 };
 
 // A pop, as it started (the tests check they land on beat lines).
@@ -174,6 +175,9 @@ public:
     std::uint32_t placeHeart(double x, double y, double r);
     // Plans the bubble `id` to pop on the next beat line (tests).
     void planPop(std::uint32_t id);
+    // Pops the bubble `id` now, off the beat (touched: the bubble machine's bubbles popped by a dancer or the floor;
+    // Tally::touchPops, not an off-beat pop).
+    void popNow(std::uint32_t id);
 
     const Settings& settings() const { return settings_; }
     double aspect() const { return aspect_; }

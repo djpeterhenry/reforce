@@ -278,8 +278,9 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
-    } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" ||
-                              ((key == "mirrorball" || key == "fog") && (value == "on" || value == "1")))) {
+    } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" ||
+                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "bubbles") &&
+                               (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
         return key + ": nobody is dancing (bring on a dancer first)";
     } else if (key == "confetti" || key == "balloons" || key == "partyclear") {
@@ -288,7 +289,10 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         const int n = value == "drop" ? 0 : int(num);
         if (key == "confetti") party_->dropConfetti(n);
         else if (key == "balloons") party_->dropBalloons(n);
-        else party_->clear();
+        else {
+            party_->clear();
+            popMachineBubbles();
+        }
         rlog("[reforce] %s\n", key == "partyclear" ? "party cleared" : key == "confetti" ? "confetti drop" : "balloon drop");
     } else if (key == "mirrorball") {
         // The floor's special moments (engine/StageFx): the mirror ball comes down / goes back up.
@@ -300,6 +304,21 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "co2") {
         fog_.fireCo2(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kJetSeconds : num);
         rlog("[reforce] CO2 %s on the next beat\n", value == "chase" ? "chase" : "blast");
+    } else if (key == "lasers") {
+        lasers_.set(value == "on" || value == "1");
+        rlog("[reforce] lasers %s\n", lasers_.wanted() ? "on from the next beat" : "off");
+    } else if (key == "lasercolor") {
+        if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
+        rlog("[reforce] lasers: %s\n", laserColor_.c_str());
+    } else if (key == "sparks") {
+        sparks_.fire(value == "fire" ? 8.0 : num);
+        rlog("[reforce] cold sparks on the next beat\n");
+    } else if (key == "sparkdrops") {
+        sparkDrops_ = value == "on" || value == "1";
+        rlog("[reforce] cold sparks on drops %s\n", sparkDrops_ ? "on" : "off");
+    } else if (key == "bubbles") {
+        bubbleMachine_ = value == "on" || value == "1";
+        rlog("[reforce] bubble machine %s\n", bubbleMachine_ ? "on" : "off");
     } else if (key == "ballcolor") {
         if (engine::stagefx::spotColors(value)) ballColor_ = value;
         rlog("[reforce] mirror ball spots: %s\n", ballColor_.c_str());
@@ -380,6 +399,10 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceCo2Drops = co2Drops_;
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
+    r.danceLasers = lasers_.wanted();
+    r.danceLaserColor = laserColor_;
+    r.danceSparkDrops = sparkDrops_;
+    r.danceBubbles = bubbleMachine_;
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
     r.guestStatus = !guestsOn_            ? std::string()

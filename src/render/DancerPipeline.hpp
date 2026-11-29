@@ -48,9 +48,12 @@ struct StageFxView {
     float gridX0 = 0, gridX1 = 0, gridZ0 = 0, gridZ1 = 0;
     std::vector<float> grid;
     std::vector<engine::stagefx::JetView> jets;
+    // Lasers, sparks and glow dots (the streak pass), and the spark fountains' warm light (at most 8).
+    std::vector<engine::stagefx::Streak> streaks;
+    std::vector<engine::stagefx::SparkLight> lights;
     bool ball() const { return ballRadius > 0; }
     bool fog() const { return fogDensity > 0.001f || fogLinger > 0.002f || !jets.empty(); }
-    bool any() const { return ball() || fog(); }
+    bool any() const { return ball() || fog() || !streaks.empty() || !lights.empty(); }
 };
 
 }  // namespace reforce::render
@@ -138,10 +141,13 @@ private:
     MTL::Texture* floorLight_ = nullptr;
     MTL::Texture* noise_ = nullptr;
     std::vector<MTL::Buffer*> gridRing_;
+    std::vector<MTL::Buffer*> streakRing_;  // lasers, sparks, dots (engine::stagefx::Streak), per frame
     int spotFacets_ = 0, lookFacets_ = 0;
     MTL::RenderPipelineState* wallPso_ = nullptr;
     MTL::RenderPipelineState* beamPso_ = nullptr;
     MTL::RenderPipelineState* glintPso_ = nullptr;
+    MTL::RenderPipelineState* streakPso_ = nullptr;
+    MTL::RenderPipelineState* streakPostPso_ = nullptr;  // after the fog (1 sample, hidden by the distance target)
     MTL::RenderPipelineState* floorLightPso_ = nullptr;
     MTL::RenderPipelineState* fogPso_ = nullptr;
     MTL::DepthStencilState* depthTest_ = nullptr;

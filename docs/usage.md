@@ -586,7 +586,15 @@ whole break routines with floor work, 32 bars, whatever their style, then their 
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
 page), **Confetti** and **Balloons** drop them on the dancers (confetti lands on the floor and stays, feet kick it up; balloons
 float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
-sweeps the confetti and pops the balloons (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
+sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
+**Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a
+dancer's hand, head or foot touches them or they reach the floor; `beatset bubbles on|off`, not saved), **Lasers** (three
+projectors at the back throw fans of beams over the dancers, blazing in the fog: sweep, scan, cross and tunnel patterns, 4
+bars each, a new one on a drop; on from the next beat; `beatset lasers on|off`, not saved) with their color (green, red,
+blue, cyan, magenta, RGB: one projector each, Cycle: a new color every 4 bars; `reforce.Dancer.LaserColor`, `beatset
+lasercolor NAME`), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
+from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
+drops** (`beatset sparkdrops on|off`, not saved),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
