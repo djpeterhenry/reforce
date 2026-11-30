@@ -47,6 +47,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/Party.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/Drone.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
@@ -528,6 +529,12 @@ private:
     std::string laserDropColor_;
     std::uint32_t laserDropPicks_ = 0x4c415352u;
     void stepStageFx(double t);
+    // The camera drone (engine/Drone; beatset drone on|off, droneshot NAME; session only, Peter 2026-11-29): flies over
+    // the dancers, its camera a picture in picture in the bottom right corner; its downwash pushes the fog away and
+    // blows the party about. After stepStageFx. Goes with the dance floor like the rest.
+    engine::drone::Drone drone_{0x64726f6eull};
+    double droneT_ = -1;
+    void stepDrone(double t);
     // Shatter (Mesh="shatter", docs/3d-design.md "Shatter"): the glass pane over the colorized frame, after the rain.
     std::unique_ptr<render::ShatterPipeline> shatter_;
     struct ShatterDraw {

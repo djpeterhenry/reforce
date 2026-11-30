@@ -2116,10 +2116,11 @@
       </div>
       <div class="dn-sec">
         <span>Lights &amp; fog</span>
-        <div class="dn-grid">
+        <div class="dn-grid two">
           <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
           <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
           <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
+          <button class="toggle" id="dnDrone" aria-pressed="false" title="A little camera drone flies in over the dancers; what its camera sees shows as a picture in picture in the bottom right corner. A new shot every 4 bars: overhead, fly-through, orbit, reveal, follow (shown here while it flies). Its downwash pushes the fog away and blows the balloons and confetti about. Off: it flies up and away (beatset drone; not saved)">Drone</button>
         </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
           <span>Spots</span><select id="dnBallColor">
@@ -2203,6 +2204,7 @@
     $('#dnParty', box).addEventListener('click', () => bset('partyclear', 'on'));
     beatToggle($('#dnBall', box), 'mirrorball');
     beatToggle($('#dnFog', box), 'fog');
+    beatToggle($('#dnDrone', box), 'drone');
     beatToggle($('#dnCo2Drops', box), 'co2drops');
     $('#dnCo2', box).addEventListener('click', () => bset('co2', 'fire'));
     $('#dnCo2Chase', box).addEventListener('click', () => bset('co2', 'chase'));
@@ -2415,6 +2417,8 @@
     $('#dnHide').setAttribute('aria-pressed', String(!!r.danceHidden));
     $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
+    $('#dnDrone').setAttribute('aria-pressed', String(!!r.danceDrone));
+    setText($('#dnDrone'), r.danceDrone && r.danceDroneShot ? `Drone · ${r.danceDroneShot}` : 'Drone');
     $('#dnCo2Drops').setAttribute('aria-pressed', String(!!r.danceCo2Drops));
     // Max dancers 0: no new characters (stream guests only).
     for (const b of document.querySelectorAll('#dnNew button')) {
@@ -2422,7 +2426,7 @@
       b.title = r.danceMax === 0 ? 'Max dancers is 0: stream guests only' : `A new ${b.textContent} dancer`;
     }
     // The floor's things need someone dancing (a toggle that is on can still be turned off).
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnFog', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }

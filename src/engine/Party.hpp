@@ -77,6 +77,9 @@ public:
 
     // Advances by dt seconds (clamped to a quarter second). bodies[0 .. bodyCount): the dancers this step.
     void step(double dt, const Stage& stage, const dance::BodyOut* bodies, int bodyCount);
+    // Air blown down from `from` (the camera drone's downwash; after step), `strength` 0..1: balloons and confetti in
+    // the air in the cone under it are pushed down and out, confetti lying under it is lifted now and then.
+    void blow(dance::V3 from, float strength, double dt);
 
     // Appends what to draw (stage parts, the stage pass) and the balloons' floor shadows (x, z, radius, strength).
     void parts(std::vector<dance::BodyPart>& out) const;
@@ -88,6 +91,7 @@ public:
     // Kicks so far (tests): confetti kicked up by a foot, balloon hits by a body part.
     std::int64_t kicks() const { return kicks_; }
     std::int64_t hits() const { return hits_; }
+    std::int64_t blown() const { return blown_; }  // confetti lifted off the floor by blow (tests)
 
 private:
     void release(const Stage& st, double dt);
@@ -107,7 +111,7 @@ private:
     // The bodies' parts (segment ends) and feet at the last step, for their velocities.
     std::vector<std::vector<std::array<dance::V3, 2>>> prevParts_;
     std::vector<std::array<dance::V3, 2>> prevFeet_;
-    std::int64_t kicks_ = 0, hits_ = 0;
+    std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0;
 };
 
 }  // namespace reforce::engine::party

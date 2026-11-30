@@ -1454,3 +1454,55 @@ floor rule above (refused with nobody dancing, gone with the last dancer).
 - Cost at 1080p (offline, five dancers, the mirror ball, lasers, fog and bubbles on, two spark bursts): 2.4 ms GPU on
   average, 3.0 ms p99 (the stage alone .7).
 
+## Camera drone (Peter 2026-11-29)
+
+"Sometimes at a show there's a small drone that flies over the crowd": render the drone flying round the 3D dance
+floor, and show its camera's view as a small picture in picture. Peter's calls: started by hand only (the Dancers
+card's **Drone**, `beatset drone on|off`, session only), a cartoon drone, the bottom right corner, and it is fine for its
+camera to mostly avoid looking backwards (the room behind the stage camera is not built). It follows the dance floor
+rule above (refused with nobody dancing, gone with the last dancer).
+
+- **Flight** (engine/Drone, pure, seeded; tests/test_engine_drone.cpp): a spring towards a goal that moves with the
+  shot (slightly under damped: it lags and settles like a real one, at most 5.5 units / s²), tilted into its
+  acceleration (thrust = acceleration + exaggerated gravity), turned to face where its camera looks, with a small hover
+  wobble. It flies in from above one side of the frame and leaves up and out over the other (its picture goes first).
+  It stays over the heads (y 1.6 and up), in the room, in front of the laser projectors unless over them, and a ball's
+  width and more from the mirror ball and its cable.
+- **Shots**, 4 bars each, changing on a bar line (seeded, never the same twice running): **overhead** (a slow pass
+  side to side straight over the crowd, looking down and a little towards the wall), **fly-through** (low over the
+  heads from the front towards the wall, pulling up over the back row), **orbit** (an arc round the front of the crowd,
+  looking in), **reveal** (from close over one dancer, rising and pulling back to the whole floor and the wall),
+  **follow** (in front of one dancer and a little above, staying with them). The camera is on a gimbal: it turns
+  smoothly by itself, keeps the horizon level, and never points back at the audience (forward z at most .2). The
+  button shows the shot; `beatset droneshot NAME` picks one now (until the next change).
+- **The drone** (stage parts, drawn like the dancers' props, about .47 across the props): a rounded white pod with a
+  coral canopy, four dark arms, coral motors, spinning two-blade props (7 turns a second), a red light on the left
+  front motor and a green one on the right (glowing, the neon fabric), a white strobe at the back on every beat, a
+  blinking red REC light, skids, and the camera on a gimbal ball under the front, its lens on what it films. A soft
+  shadow on the floor, fainter the higher it flies.
+- **Downwash** (Fog::blow, Party::blow): under it the low fog is pushed away (a patch .3 + .12 x its height across,
+  stronger the lower it flies), balloons in the cone of air under it are pushed down and out, confetti in the air is
+  blown out and confetti lying under it is lifted now and then.
+- **Its view** (render/DancerPipeline): the same stage drawn a second time from its camera (54 degrees high) into its
+  own targets, a quarter of the frame's width, 16:9, 4x MSAA, before the stage is composited (so the visuals are still
+  alone in the frame). Its own parts are left out; the dancers' reflections are left out (the floor still mirrors the
+  wall); the mirror ball, its spots and beams, the lasers, sparks, low fog and CO2 are all there. What the stage camera
+  sees is decoupled from the camera drawing the view (StageU frameViewProj, frameUV): the visuals' light on the dancers,
+  the fog and the floor's reflection of the wall all look up the frame by where a point is in the stage camera's view
+  (in the stage camera's own view, exactly the pixel as before; the floor reflection's dancers-only half-size pass now
+  takes its light from the right place too).
+- **The room** (only the drone sees it; room_fs): a dark box round the stage, as wide as the disco floor reaches (1.6
+  x the visible half width at z = 0), its top 1.7 over the frame's top edge at the wall, its front behind the stage
+  camera. The **wall of visuals is a screen**: where a point of the back wall lies inside the stage camera's frame it
+  shows the frame there (emissive), LED pixels showing as round dots when the drone is close (only where they are 4+
+  pixels apart, else moire), a thin lit edge and dark wall round it. The other walls take the screen's glow (fading
+  away from it), uplights along the side walls in the visuals' colors on that side, the mirror ball's spots and the
+  sparks' light; faint truss lines cross the ceiling.
+- **The picture in picture** (pip_fs): bottom right, a quarter of the frame's width, 16:9, 3 % of the height in from the
+  edges: rounded corners, a thin light edge and a soft shadow, the middle a little magnified like a wide lens, a
+  vignette, viewfinder corners and a small cross, a blinking red dot and REC. While the signal comes in (the first half
+  second) static and lines torn sideways. It fades with Hide dancers; with the Syphon alpha it is opaque.
+- Cost at 1920x1080 (offline, five dancers): about .05 ms GPU more than the stage alone (the view is 480 x 270).
+- Snapshot sheets of every shot (the frame and the drone's view): `REFORCE_DRONE_VIEWS=dir reforce_render_tests
+  -tc="*drone views*" --no-skip` (REFORCE_DRONE_FOG=1: in the low fog; REFORCE_DRONE_FULL=1: full frames too).
+- Not yet: the dancers looking up at it or waving (the rig has no head pitch), the room behind the stage camera.

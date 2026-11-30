@@ -4,6 +4,7 @@
 //   - cost with five dancers and the floor at 1920x1080, and no render-thread allocations
 //   - the mirror ball's spots on the floor and the wall; the low fog lies on the floor, textured, the air above clear;
 //     a CO2 jet shows (engine/StageFx)
+//   - the camera drone draws on the stage and its view in a picture in picture in the bottom right (engine/Drone)
 #include <doctest/doctest.h>
 
 #include "PerfBudget.hpp"
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "engine/Dancers.hpp"
+#include "engine/Drone.hpp"
 #include "engine/Perf.hpp"
 #include "render/DancerPipeline.hpp"
 #include "render/ImageFiles.hpp"
@@ -605,6 +607,201 @@ TEST_CASE("dancers: laser pattern views" * doctest::skip()) {
         const std::string path = std::string(dir) + "/" + std::to_string(k) + "_" + Lasers::patternName(pat) + ".png";
         CHECK(render::writePngBgra8(path, sheet.data(), W * 2, H * 2, std::size_t(W) * 2 * 4));
     }
+    out->release();
+    q->release();
+}
+
+// ---- the camera drone (engine/Drone; docs/dancers-design.md "Camera drone")
+namespace {
+// A colorful frame of visuals: diagonal bands over a gradient (so the wall of visuals reads in the drone's view).
+void fillVisuals(MTL::Texture* t) {
+    const int W = int(t->width()), H = int(t->height());
+    std::vector<std::uint8_t> px(std::size_t(W * H * 4));
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const float u = float(x) / float(W), v = float(y) / float(H);
+            const float band = 0.5f + 0.5f * std::sin((u * 9.0f + v * 5.0f) * 3.14159f);
+            const std::size_t i = std::size_t(y * W + x) * 4;
+            px[i] = std::uint8_t(40 + 180 * band * (1.0f - u));
+            px[i + 1] = std::uint8_t(20 + 120 * (1.0f - band) * v);
+            px[i + 2] = std::uint8_t(60 + 160 * u * band);
+            px[i + 3] = 255;
+        }
+    t->replaceRegion(MTL::Region(0, 0, NS::UInteger(W), NS::UInteger(H)), 0, px.data(), NS::UInteger(W * 4));
+}
+engine::drone::Stage droneStage(const render::DancerStage& s) {
+    engine::drone::Stage st;
+    st.halfWidth = float(s.cam.halfWidth);
+    st.eyeZ = s.cam.eye.z;
+    st.floorBack = s.cam.floorBack;
+    st.ceiling = 2.3f;
+    return st;
+}
+// The drone flown `seconds` at 120 BPM over the stage's dancers, in shot `shot` from the start; its parts and camera
+// put on the stage.
+void flyDrone(render::DancerStage& s, engine::drone::Shot shot, double seconds, std::uint64_t seed = 3) {
+    engine::drone::Drone d(seed);
+    d.set(true);
+    const engine::drone::Stage st = droneStage(s);
+    double beat = 0.2;
+    for (int i = 0; i < int(seconds * 60); ++i) {
+        beat += 2.0 / 60.0;
+        if (i == 1) d.setShot(shot);
+        d.step(1.0 / 60.0, beat, 2.0, st, s.bodies.data(), s.bodyCount);
+    }
+    s.drone.clear();
+    d.parts(s.drone);
+    const engine::drone::View v = d.view();
+    s.droneCam.feed = d.feed();
+    s.droneCam.eye = v.eye;
+    s.droneCam.forward = v.forward;
+    s.droneCam.up = v.up;
+    s.droneCam.fovY = v.fovY;
+    s.droneCam.roomHalfWidth = float(s.cam.halfWidth) * 1.6f;
+    s.droneCam.roomTop = 4.0f;
+    s.droneCam.roomFront = s.cam.eye.z + 0.8f;
+}
+}  // namespace
+
+TEST_CASE("dancers: the camera drone: drawn on the stage, its view in a picture in picture bottom right") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(3, W, H, 1.0f);
+    fillVisuals(out);
+    encodeOnce(p, q, out, base);
+    const auto plain = read(out);
+    CHECK(!p.lastDroneView());
+
+    render::DancerStage s = base;
+    flyDrone(s, engine::drone::Shot::Overhead, 6.0);
+    REQUIRE(s.droneCam.feed == doctest::Approx(1.0f));
+    REQUIRE(!s.drone.empty());
+    fillVisuals(out);
+    encodeOnce(p, q, out, s);
+    CHECK(p.lastDroneView());
+    const auto with = read(out);
+    const auto r = p.pipRect();
+    CHECK(r[2] <= float(W));
+    CHECK(r[3] <= float(H));
+    CHECK(r[0] > float(W) * 0.6f);  // bottom right
+    CHECK(r[1] > float(H) * 0.5f);
+    // Inside the picture: (nearly) all of it changed; outside it, only where the drone (and its shadow) are.
+    int inChanged = 0, inAll = 0, outChanged = 0, outAll = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const std::size_t i = std::size_t(y * W + x) * 4;
+            const int diff = std::abs(int(with[i]) - int(plain[i])) + std::abs(int(with[i + 1]) - int(plain[i + 1])) +
+                             std::abs(int(with[i + 2]) - int(plain[i + 2]));
+            const bool in = float(x) > r[0] + 3 && float(x) < r[2] - 3 && float(y) > r[1] + 3 && float(y) < r[3] - 3;
+            const bool nearPip = float(x) > r[0] - 20 && float(y) > r[1] - 20;  // its shadow
+            if (in) {
+                ++inAll;
+                inChanged += diff > 12;
+            } else if (!nearPip) {
+                ++outAll;
+                outChanged += diff > 12;
+            }
+        }
+    CHECK(inChanged > inAll * 0.9);
+    CHECK(outChanged > 30);              // the drone itself
+    CHECK(outChanged < outAll * 0.05);   // and not much else
+
+    // No feed: no picture (the drone still drawn).
+    s.droneCam.feed = 0.0f;
+    fillVisuals(out);
+    encodeOnce(p, q, out, s);
+    CHECK(!p.lastDroneView());
+    const auto noPip = read(out);
+    const std::size_t mid = std::size_t(int((r[1] + r[3]) / 2) * W + int((r[0] + r[2]) / 2)) * 4;
+    CHECK(noPip[mid] == plain[mid]);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: the camera drone's view costs little at 1920x1080") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage plain = stageWith(5, W, H, 1.0f);
+    render::DancerStage with = plain;
+    flyDrone(with, engine::drone::Shot::Orbit, 6.0);
+    auto avg = [&](const render::DancerStage& s) {
+        double sum = 0;
+        for (int i = 0; i < 3; ++i) encodeOnce(p, q, out, s);  // warm up
+        for (int i = 0; i < 20; ++i) sum += encodeOnce(p, q, out, s);
+        return sum / 20.0;
+    };
+    const double a = avg(plain), b = avg(with);
+    MESSAGE("stage alone " << a << " ms, with the drone and its view " << b << " ms");
+    CHECK(b - a < 2.0);
+    out->release();
+    q->release();
+}
+
+// Not part of the suite: each drone shot at four moments (1, 2.5, 4.5 and 7 s in), the frame with its picture in
+// picture and, larger, the drone's view alone (REFORCE_DRONE_VIEWS=dir).
+// Run: REFORCE_DRONE_VIEWS=/tmp/x reforce_render_tests -tc="*drone views*" --no-skip
+TEST_CASE("dancers: drone views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_DRONE_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 1280, H = 720;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    MTL::Texture* view = makeOutput(int(p.droneView()->width()), int(p.droneView()->height()));
+    const int VW = int(view->width()), VH = int(view->height());
+    render::DancerStage base = stageWith(5, W, H, 1.0f);
+    const bool fog = std::getenv("REFORCE_DRONE_FOG") != nullptr;
+    if (fog) {
+        base.fx.fogCover = base.fx.fogDensity = 1.0f;
+        base.fx.fogTime = 3.0f;
+        base.fx.grid.assign(std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH), 0.0f);
+        base.fx.gridX0 = -float(base.cam.halfWidth) * 1.6f;
+        base.fx.gridX1 = float(base.cam.halfWidth) * 1.6f;
+        base.fx.gridZ0 = -2.0f;
+        base.fx.gridZ1 = 2.0f;
+    }
+    const double moments[4] = {1.0, 2.5, 4.5, 7.0};
+    for (int k = 0; k < engine::drone::kShots; ++k) {
+        const auto shot = engine::drone::Shot(k);
+        std::vector<std::uint8_t> sheet(std::size_t(W) * H * 4, 0), views(std::size_t(VW) * 2 * VH * 2 * 4, 0);
+        for (int m = 0; m < 4; ++m) {
+            render::DancerStage s = base;
+            flyDrone(s, shot, 4.0 + moments[m]);
+            fillVisuals(out);
+            MTL::CommandBuffer* cmd = q->commandBuffer();
+            p.encode(cmd, out, s, false);
+            MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+            blit->copyFromTexture(p.droneView(), view);
+            blit->endEncoding();
+            cmd->commit();
+            cmd->waitUntilCompleted();
+            const auto px = read(out);
+            const auto vp = read(view);
+            if (std::getenv("REFORCE_DRONE_FULL"))
+                render::writePngBgra8(std::string(dir) + "/" + std::to_string(k) + "_full" + std::to_string(m) + ".png",
+                                      px.data(), W, H, std::size_t(W) * 4);
+            // The frame at half size in its quarter of the sheet.
+            const int ox = (m % 2) * (W / 2), oy = (m / 2) * (H / 2);
+            for (int y = 0; y < H / 2; ++y)
+                for (int x = 0; x < W / 2; ++x)
+                    std::copy_n(px.begin() + (std::ptrdiff_t(y * 2) * W + x * 2) * 4, 4,
+                                sheet.begin() + (std::ptrdiff_t(oy + y) * W + ox + x) * 4);
+            const int vx = (m % 2) * VW, vy = (m / 2) * VH;
+            for (int y = 0; y < VH; ++y)
+                std::copy_n(vp.begin() + std::ptrdiff_t(y) * VW * 4, VW * 4,
+                            views.begin() + (std::ptrdiff_t(vy + y) * VW * 2 + vx) * 4);
+        }
+        const std::string name = std::string(dir) + "/" + std::to_string(k) + "_" + engine::drone::shotName(shot);
+        CHECK(render::writePngBgra8(name + "_frame.png", sheet.data(), W, H, std::size_t(W) * 4));
+        CHECK(render::writePngBgra8(name + "_view.png", views.data(), VW * 2, VH * 2, std::size_t(VW) * 2 * 4));
+    }
+    view->release();
     out->release();
     q->release();
 }

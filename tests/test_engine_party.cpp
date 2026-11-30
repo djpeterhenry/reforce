@@ -145,3 +145,40 @@ TEST_CASE("party: caps, junk time, determinism") {
     REQUIRE(a.balloons().size() == b.balloons().size());
     for (std::size_t i = 0; i < a.balloons().size(); ++i) CHECK(a.balloons()[i].p.y == b.balloons()[i].p.y);
 }
+
+TEST_CASE("party: the drone's downwash lifts confetti under it and pushes balloons down and out") {
+    Party p(9);
+    p.dropConfetti(900);
+    p.dropBalloons(24);
+    run(p, 25.0);  // all landed, the balloons settled
+    const V3 drone{0.0f, 1.6f, -0.2f};
+    // Balloons under it: how far they are from straight under it, before and after.
+    auto spread = [&] {
+        float sum = 0;
+        int n = 0;
+        for (const Balloon& b : p.balloons()) {
+            const float d = std::hypot(b.p.x - drone.x, b.p.z - drone.z);
+            if (d < 0.6f) {
+                sum += d;
+                ++n;
+            }
+        }
+        return n ? sum / float(n) : 1.0f;
+    };
+    const float before = spread();
+    for (int i = 0; i < 180; ++i) {
+        p.step(1.0 / 60.0, stage(), nullptr, 0);
+        p.blow(drone, 0.7f, 1.0 / 60.0);
+    }
+    CHECK(p.blown() > 5);
+    CHECK(spread() >= before);
+    // Nothing far from it is touched.
+    Party q(9);
+    q.dropConfetti(900);
+    run(q, 25.0);
+    for (int i = 0; i < 180; ++i) {
+        q.step(1.0 / 60.0, stage(), nullptr, 0);
+        q.blow({40.0f, 1.6f, 0.0f}, 0.7f, 1.0 / 60.0);
+    }
+    CHECK(q.blown() == 0);
+}

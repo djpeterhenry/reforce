@@ -1,0 +1,125 @@
+#pragma once
+// reforce extension (Peter 2026-11-29, docs/dancers-design.md "Camera drone"): a small cartoon camera drone flies
+// over the dancers, and what its camera sees is shown as a picture in picture in the bottom right corner
+// (render/DancerPipeline draws the stage a second time from its camera). Set off by hand (the Dancers card; beatset
+// drone on|off; session only), only with the dance floor. Pure C++ (no Metal), seeded, unit-tested
+// (tests/test_engine_drone.cpp); this module only decides where the drone is, where its camera looks, and what it
+// looks like (stage parts, drawn like the dancers' body parts).
+//
+//   - Flight: a spring towards a goal that moves with the shot, so it lags and overshoots a little like a real one;
+//     it tilts into its acceleration and hovers with a small wobble. It flies in from above one side of the frame and
+//     leaves up and out the other.
+//   - Shots, a new one every 4 bars (on a bar line, seeded, never the same twice running), all looking towards the
+//     wall of visuals or down at the floor, never back towards the audience (the room behind the stage camera is not
+//     built): overhead (a slow pass straight over the crowd, looking down), fly-through (low over the heads towards
+//     the wall, pulling up at the end), orbit (an arc round the front of the crowd, looking in), reveal (from close
+//     over one dancer, rising and pulling back to the whole floor and the wall), follow (hovering in front of one
+//     dancer, staying with them as they move).
+//   - The camera is on a gimbal: it turns smoothly on its own and keeps the horizon level (looking straight down, the
+//     top of the picture is towards the wall).
+//   - Downwash: under it the low fog is pushed away and balloons and confetti are blown about (Visualizer).
+//
+// Stage units: the dancers' world (x right, y up, z towards the camera, the floor at y = 0, a dancer about 1 tall).
+
+#include <cstdint>
+#include <vector>
+
+#include "engine/DancerRig.hpp"
+
+namespace reforce::engine::drone {
+
+// Where things are (from the stage camera; Visualizer::stepDrone).
+struct Stage {
+    float halfWidth = 1.6f;   // half the visible width at z = 0
+    float eyeZ = 8.0f;        // the stage camera's z (the visible width grows towards the back)
+    float ceiling = 3.0f;     // world height of the frame's top edge over z = 0
+    float wallZ = -2.0f;      // the wall of visuals
+    float floorBack = -0.75f, floorFront = 0.3f;  // where the dancers stand
+    // The mirror ball (radius 0: none): kept clear of, its cable too.
+    dance::V3 ball{0, 0, 0};
+    float ballRadius = 0;
+    float halfWidthAt(float z) const;
+};
+
+enum class Shot : std::uint8_t { Overhead, FlyThrough, Orbit, Reveal, Follow };
+inline constexpr int kShots = 5;
+const char* shotName(Shot s);
+inline constexpr double kShotBeats = 16;  // 4 bars
+inline constexpr float kSize = 1.3f;      // the drone's size (1: about 0.36 across the props; a dancer is about 1 tall)
+
+// The drone's camera (gimbal stabilized): where it is, where it looks, which way is up in its picture.
+struct View {
+    dance::V3 eye{0, 1.5f, 2.0f};
+    dance::V3 forward{0, 0, -1};
+    dance::V3 up{0, 1, 0};
+    float fovY = 54.0f;  // degrees
+};
+
+class Drone {
+public:
+    enum class Phase { Gone, Arriving, Flying, Leaving };
+
+    explicit Drone(std::uint64_t seed = 1);
+    void set(bool on);
+    bool wanted() const { return want_; }
+    bool active() const { return phase_ != Phase::Gone; }
+    Phase phase() const { return phase_; }
+    // Gone with the dance floor: it leaves (as turned off).
+    void clearAway() { set(false); }
+
+    Shot shot() const { return shot_; }
+    // This shot now, until the next change (tests; beatset droneshot).
+    void setShot(Shot s);
+
+    // beat: the running beat count; beatsPerSecond: the tempo (<= 0: 2). bodies[0 .. bodyCount): the dancers.
+    void step(double dt, double beat, double beatsPerSecond, const Stage& st, const dance::BodyOut* bodies,
+              int bodyCount);
+
+    // The drone as stage parts (body, arms, motors, spinning props, lights, the camera on its gimbal).
+    void parts(std::vector<dance::BodyPart>& out) const;
+    dance::V3 position() const { return p_; }
+    dance::V3 velocity() const { return v_; }
+    const dance::Frame& frame() const { return frame_; }
+    View view() const;
+    // 0..1: how much of the picture in picture shows (comes in once it is on its way, goes as it leaves).
+    float feed() const { return feed_; }
+    // 0..1: how hard its downwash reaches the floor under it (lower: stronger).
+    float wash() const;
+    // The dancer (body index) a follow or reveal shot is on (-1: none).
+    int subject() const { return subject_; }
+    double flown() const { return time_; }  // seconds since it came on (tests)
+
+private:
+    struct Crowd {
+        float cx = 0, cz = -0.3f, x0 = -0.5f, x1 = 0.5f;
+        int n = 0;
+    };
+    float rand01();
+    void pickShot(double beat, const Crowd& crowd, int bodyCount);
+    dance::V3 goal(const Stage& st, const Crowd& crowd, const dance::BodyOut* bodies, int bodyCount,
+                   dance::V3& look) const;
+    dance::V3 keepClear(const Stage& st, dance::V3 p) const;
+
+    std::uint64_t rng_;
+    bool want_ = false;
+    Phase phase_ = Phase::Gone;
+    Shot shot_ = Shot::Overhead;
+    bool shotForced_ = false;
+    double shotStart_ = 0, shotEnd_ = 0, beat_ = 0;
+    float side_ = 1;      // the shot's direction (+1 / -1)
+    float offset_ = 0;    // the shot's sideways offset (-1..1)
+    int subject_ = -1;
+    float entrySide_ = 1;
+    double time_ = 0, phaseTime_ = 0;
+    dance::V3 p_{0, 3, 0}, v_{0, 0, 0}, accel_{0, 0, 0};
+    dance::V3 up_{0, 1, 0};
+    float yaw_ = 0;          // heading (rad, about y; 0 = facing -z, the wall)
+    dance::V3 camFwd_{0, -0.3f, -1};
+    float rotor_ = 0;
+    float feed_ = 0;
+    float strobe_ = 0, rec_ = 0;
+    dance::Frame frame_;
+    bool started_ = false;
+};
+
+}  // namespace reforce::engine::drone

@@ -95,6 +95,18 @@ struct DancerStage {
     // Props on the stage drawn like body parts (engine/Party: confetti, balloons; the mirror ball), after the dancers.
     std::vector<engine::dance::BodyPart> props;
     StageFxView fx;
+    // The camera drone (engine/Drone; docs/dancers-design.md "Camera drone"): its parts (drawn in the stage camera's
+    // view, not in its own), and its camera, shown as a picture in picture in the bottom right corner (feed 0: none).
+    std::vector<engine::dance::BodyPart> drone;
+    struct DroneCam {
+        float feed = 0;  // 0..1: the picture coming in (static, torn lines) .. clear
+        engine::dance::V3 eye{0, 1.5f, 2.0f}, forward{0, 0, -1}, up{0, 1, 0};
+        float fovY = 54.0f;
+        // The room round the stage the drone sees (only it): half its width, its top, its front (stage z).
+        float roomHalfWidth = 4.0f, roomTop = 4.0f, roomFront = 7.0f;
+        bool rec = true;  // the REC light (blinking)
+        double time = 0;  // seconds (the static)
+    } droneCam;
 };
 
 class DancerPipeline {
@@ -111,8 +123,15 @@ public:
     bool encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha = false);
     // Parts drawn by the last encode (tests, perf).
     int lastParts() const { return lastParts_; }
+    // The camera drone's view (its own size, BGRA8): drawn by the last encode (tests: its picture alone).
+    bool lastDroneView() const { return lastDroneView_; }
+    MTL::Texture* droneView() const { return droneTarget_; }
+    // Where the picture in picture goes in the frame (pixels: x0, y0, x1, y1).
+    std::array<float, 4> pipRect() const;
 
 private:
+    void encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha);
+
     MTL::Device* device_;
     uint32_t width_, height_;
     int msaa_ = 4;
@@ -161,6 +180,20 @@ private:
     MTL::DepthStencilState* depthWrite_ = nullptr;
     MTL::DepthStencilState* depthFloor_ = nullptr;
     int lastParts_ = 0;
+    // The camera drone's view: its own targets (droneW_ x droneH_, 16:9), the room round the stage, the picture in
+    // picture.
+    uint32_t droneW_ = 0, droneH_ = 0;
+    MTL::Texture* droneTarget_ = nullptr;
+    MTL::Texture* droneMsaa_ = nullptr;
+    MTL::Texture* droneOpaque_ = nullptr;
+    MTL::Texture* droneMsaaOpaque_ = nullptr;
+    MTL::Texture* droneDepth_ = nullptr;
+    MTL::Texture* droneDist_ = nullptr;
+    MTL::Texture* droneMsaaDist_ = nullptr;
+    MTL::RenderPipelineState* roomPso_ = nullptr;
+    MTL::RenderPipelineState* pipPso_ = nullptr;
+    MTL::RenderPipelineState* pipAlphaPso_ = nullptr;
+    bool lastDroneView_ = false;
 };
 
 }  // namespace reforce::render

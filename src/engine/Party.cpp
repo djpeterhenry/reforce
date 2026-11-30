@@ -370,6 +370,48 @@ void Party::step(double dt, const Stage& stage, const BodyOut* bodies, int bodyC
     else prevParts_.clear();
 }
 
+void Party::blow(V3 from, float strength, double dt) {
+    strength = std::clamp(strength, 0.0f, 1.0f);
+    const float h = float(std::clamp(dt, 0.0, 0.25));
+    if (strength <= 0.0f || h <= 0.0f) return;
+    // The cone of air under it: wider further down.
+    auto reach = [&](V3 p, V3& out) {
+        const float below = from.y - p.y;
+        if (below <= 0.0f) return 0.0f;
+        const float r = 0.22f + 0.32f * below;
+        const float dx = p.x - from.x, dz = p.z - from.z;
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d >= r) return 0.0f;
+        out = d > 1e-4f ? V3{dx / d, 0, dz / d} : V3{1, 0, 0};
+        const float k = 1.0f - d / r;
+        return strength * k * k;
+    };
+    for (Balloon& b : balloons_) {
+        if (b.pop >= 0) continue;
+        V3 o;
+        const float f = reach(b.p, o);
+        if (f <= 0.0f) continue;
+        b.v = b.v + (V3{0, -2.6f, 0} + o * 1.8f) * (f * h);
+    }
+    for (Confetto& c : confetti_) {
+        if (c.gone >= 0) continue;
+        V3 o;
+        const float f = reach(c.p, o);
+        if (f <= 0.0f) continue;
+        if (!c.landed) {
+            c.v = c.v + (V3{0, -1.2f, 0} + o * 4.0f) * (f * h * 3.0f);
+        } else if (rand01() < f * h * 1.4f) {
+            // Lifted off the floor and blown out from under it.
+            c.landed = false;
+            c.p.y = 0.01f;
+            c.v = {o.x * (0.6f + 0.8f * rand01()), 0.35f + 0.5f * rand01() * f, o.z * (0.6f + 0.8f * rand01())};
+            c.axis = dance::normalize({rand01() - 0.5f, rand01() - 0.5f, rand01() - 0.5f}, {1, 0, 0});
+            c.spin = (rand01() < 0.5f ? -1.0f : 1.0f) * (8.0f + 8.0f * rand01());
+            ++blown_;
+        }
+    }
+}
+
 void Party::parts(std::vector<BodyPart>& out) const {
     for (const Confetto& c : confetti_) {
         const float s = c.gone < 0 ? 1.0f : std::max(0.0f, 1.0f - c.gone / 1.2f);

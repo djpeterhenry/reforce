@@ -571,6 +571,7 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepGuestHearts(t);
     stepParty(t);
     stepStageFx(t);
+    stepDrone(t);
     stepBubbleMachine(t);
     stepBody(t);  // hand trails join the line segments
     timings_.segments = segments_.size();
@@ -702,7 +703,8 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // stays behind the dancers); the frame is opaque from here on.
     if (backdrop) encodeBackdrop(cmd, output);
     // Dancers (PLAN 5P): in full color over the finished frame, lit by it.
-    if (dancers_ && (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || stage_.fx.any()) &&
+    if (dancers_ &&
+        (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any()) &&
         stage_.opacity > 0.001f)
         dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
     // ... and the ones in front of them (they bend and mirror the dancers too).

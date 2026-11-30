@@ -436,3 +436,16 @@ TEST_CASE("stagefx: every laser pattern draws beams that stay in the room, and a
     }
     CHECK(int(seen.size()) == Lasers::kPatterns);
 }
+
+TEST_CASE("stagefx: air blown onto the fog pushes it away there, and it fills back in") {
+    Fog f;
+    double beat = 0.5;
+    f.set(true);
+    runFog(f, beat, 10.0);
+    CHECK(cell(f, 0.3f, -0.4f) < 0.05f);
+    f.blow(0.3f, -0.4f, 0.4f, 0.8f);
+    CHECK(cell(f, 0.3f, -0.4f) > 0.7f);
+    CHECK(cell(f, 1.5f, -0.4f) < 0.05f);  // only there
+    runFog(f, beat, 6.0);
+    CHECK(cell(f, 0.3f, -0.4f) < 0.1f);
+}

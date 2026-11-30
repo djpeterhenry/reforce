@@ -603,7 +603,12 @@ the floor, the dancers and the visuals, its beams showing in the haze; off: the 
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
 blue, red + blue: one spot each, green, purple, pink, amber; changes at once; `reforce.Dancer.BallColor`, `beatset
 ballcolor NAME`), **Fog** (low fog rolls in from the sides and lies round the dancers'
-shins, lit by the tiles under it; their feet stir it; off: it thins away; `beatset fog on|off`, not saved), **CO₂ Blast** and
+shins, lit by the tiles under it; their feet stir it; off: it thins away; `beatset fog on|off`, not saved), **Drone** (a
+little cartoon camera drone flies in over the dancers and what its camera sees shows as a picture in picture in the
+bottom right corner, a new shot every 4 bars: overhead, fly-through, orbit, reveal, follow, shown on the button while it
+flies; its downwash pushes the fog away and blows the balloons and confetti about; off: it flies up and away;
+`beatset drone on|off`, not saved; `beatset droneshot overhead|fly-through|orbit|reveal|follow` changes the shot now;
+docs/dancers-design.md "Camera drone"), **CO₂ Blast** and
 **Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
 one after another a sixteenth apart; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
 hears fires them; `beatset co2drops on|off`, not saved; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),

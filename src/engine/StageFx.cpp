@@ -289,6 +289,25 @@ void Fog::step(double dt, double beat, double beatsPerSecond, const Stage& st, c
     stir(st, bodies, bodyCount, dt);
 }
 
+void Fog::push(float px, float pz, float radius, float amount) {
+    const float cw = (gx1_ - gx0_) / float(kGridW), ch = (gz1_ - gz0_) / float(kGridH);
+    if (amount <= 0.0f) return;
+    const int x0 = int(std::floor((px - radius - gx0_) / cw)), x1 = int(std::ceil((px + radius - gx0_) / cw));
+    const int z0 = int(std::floor((pz - radius - gz0_) / ch)), z1 = int(std::ceil((pz + radius - gz0_) / ch));
+    for (int z = std::max(0, z0); z <= std::min(kGridH - 1, z1); ++z)
+        for (int x = std::max(0, x0); x <= std::min(kGridW - 1, x1); ++x) {
+            const float cx = gx0_ + (float(x) + 0.5f) * cw, cz = gz0_ + (float(z) + 0.5f) * ch;
+            const float d2 = ((cx - px) * (cx - px) + (cz - pz) * (cz - pz)) / (radius * radius);
+            if (d2 >= 1.0f) continue;
+            float& g = grid_[std::size_t(z * kGridW + x)];
+            g = std::max(g, amount * (1.0f - d2) * (1.0f - d2));
+        }
+}
+
+void Fog::blow(float x, float z, float radius, float amount) {
+    if (radius > 0.0f) push(x, z, radius, std::clamp(amount, 0.0f, 1.0f));
+}
+
 void Fog::stir(const Stage& st, const BodyOut* bodies, int bodyCount, double dt) {
     (void)st;
     // Fills back in (about 2 s) and spreads a little.
@@ -307,20 +326,6 @@ void Fog::stir(const Stage& st, const BodyOut* bodies, int bodyCount, double dt)
         }
     grid_.swap(scratch_);
 
-    const float cw = (gx1_ - gx0_) / float(kGridW), ch = (gz1_ - gz0_) / float(kGridH);
-    auto push = [&](float px, float pz, float radius, float amount) {
-        if (amount <= 0.0f) return;
-        const int x0 = int(std::floor((px - radius - gx0_) / cw)), x1 = int(std::ceil((px + radius - gx0_) / cw));
-        const int z0 = int(std::floor((pz - radius - gz0_) / ch)), z1 = int(std::ceil((pz + radius - gz0_) / ch));
-        for (int z = std::max(0, z0); z <= std::min(kGridH - 1, z1); ++z)
-            for (int x = std::max(0, x0); x <= std::min(kGridW - 1, x1); ++x) {
-                const float cx = gx0_ + (float(x) + 0.5f) * cw, cz = gz0_ + (float(z) + 0.5f) * ch;
-                const float d2 = ((cx - px) * (cx - px) + (cz - pz) * (cz - pz)) / (radius * radius);
-                if (d2 >= 1.0f) continue;
-                float& g = grid_[std::size_t(z * kGridW + x)];
-                g = std::max(g, amount * (1.0f - d2) * (1.0f - d2));
-            }
-    };
     if (int(prevFeet_.size()) < bodyCount) prevFeet_.resize(std::size_t(bodyCount));
     for (int b = 0; b < bodyCount; ++b) {
         const BodyOut& body = bodies[b];

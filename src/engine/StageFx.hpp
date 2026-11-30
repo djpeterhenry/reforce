@@ -129,6 +129,9 @@ public:
 
     void step(double dt, double beat, double beatsPerSecond, const Stage& st, const dance::BodyOut* bodies,
               int bodyCount);
+    // Air blown down onto the floor (the camera drone's downwash; after step): the fog pushed away round (x, z),
+    // `amount` 0..1 at the middle.
+    void blow(float x, float z, float radius, float amount);
 
     bool active() const;          // anything to draw
     float cover() const { return cover_; }      // 0..1 how far it has rolled in from the sides
@@ -152,6 +155,7 @@ private:
     };
     void layoutJets(const Stage& st);
     void stir(const Stage& st, const dance::BodyOut* bodies, int bodyCount, double dt);
+    void push(float px, float pz, float radius, float amount);
 
     bool want_ = false, quick_ = false;
     float cover_ = 0, density_ = 0, linger_ = 0;

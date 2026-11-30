@@ -683,6 +683,8 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceRandom", r.danceRandom);
         w.field("danceHidden", r.danceHidden);
         w.field("danceBall", r.danceBall);
+        w.field("danceDrone", r.danceDrone);
+        w.field("danceDroneShot", r.danceDroneShot);
         w.field("danceFog", r.danceFog);
         w.field("danceCo2Drops", r.danceCo2Drops);
         w.field("danceStage", r.danceStage);

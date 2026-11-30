@@ -931,8 +931,9 @@ void Visualizer::stepStageFx(double t) {
         if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
             stageGoneDone_ = true;
             const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty()) || lasers_.wanted() ||
-                             bubbleMachine_ || sparks_.active();
+                             bubbleMachine_ || sparks_.active() || drone_.wanted();
             ball_.set(false);
+            drone_.clearAway();
             fog_.clearAway();
             if (party_) party_->clear();
             lasers_.set(false);
@@ -1048,6 +1049,63 @@ void Visualizer::stepStageFx(double t) {
         fx.gridZ1 = fog_.gridZ1();
         fog_.jets(fx.jets);
     }
+}
+
+void Visualizer::stepDrone(double t) {
+    const double dt = droneT_ < 0 ? 1.0 / 60.0 : std::clamp(t - droneT_, 0.0, 0.25);
+    droneT_ = t;
+    stage_.drone.clear();
+    stage_.droneCam.feed = 0;
+    if (!drone_.active()) return;
+    const scene::SyncInput s = syncInput();
+    const double beat = s.bpm > 0 ? s.beat : t * 110.0 / 60.0;
+    const double bps = (s.bpm > 0 ? s.bpm : 110.0) / 60.0;
+    const engine::StageCamera& cam = stage_.cam;
+    engine::drone::Stage st;
+    st.halfWidth = float(cam.halfWidth);
+    st.eyeZ = cam.eye.z;
+    st.wallZ = -2.0f;  // DancerPipeline's wall of visuals
+    st.floorBack = cam.floorBack;
+    st.floorFront = engine::kFloorZMax;
+    float cx = 0.0f, cy = 3.0f;
+    if (stageAt(cam, 0.5, 0.0, 0.0f, cx, cy)) st.ceiling = std::clamp(cy, 1.6f, 8.0f);
+    if (ball_.active()) {
+        st.ball = ball_.center();
+        st.ballRadius = ball_.radius();
+    }
+    const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
+    const engine::drone::Shot before = drone_.shot();
+    const bool was = drone_.active();
+    drone_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
+    if (drone_.shot() != before) rlog("[reforce] drone: %s\n", engine::drone::shotName(drone_.shot()));
+    if (!drone_.active()) {
+        if (was) rlog("[reforce] drone landed (gone)\n");
+        return;
+    }
+    drone_.parts(stage_.drone);
+    const engine::dance::V3 p = drone_.position();
+    // Its shadow, soft and faint from up there.
+    stage_.extraShadows.push_back({p.x, p.z, 0.16f + 0.06f * p.y, 0.45f * std::clamp(1.0f - (p.y - 1.2f) / 2.6f, 0.0f, 1.0f)});
+    // The downwash: the fog pushed away under it, the balloons and confetti blown about.
+    const float w = drone_.wash();
+    fog_.blow(p.x, p.z, 0.3f + 0.12f * p.y, w);
+    if (party_) party_->blow(p, w, dt);
+    // Its camera, and the room round the stage it sees: as wide as the disco floor reaches, its top over the frame's
+    // top edge at the wall and the mirror ball's cable, its front behind the stage camera.
+    const engine::drone::View v = drone_.view();
+    render::DancerStage::DroneCam& dc = stage_.droneCam;
+    dc.feed = drone_.feed();
+    dc.eye = v.eye;
+    dc.forward = v.forward;
+    dc.up = v.up;
+    dc.fovY = v.fovY;
+    dc.roomHalfWidth = float(cam.halfWidth) * 1.6f;
+    float wx = 0.0f, wy = 3.0f;
+    if (!stageAt(cam, 0.5, 0.0, st.wallZ, wx, wy)) wy = st.ceiling;
+    dc.roomTop = std::max(wy, st.ceiling) + 1.7f;
+    dc.roomFront = cam.eye.z + 0.8f;
+    dc.rec = std::fmod(t, 1.0) < 0.6;
+    dc.time = t;
 }
 
 void Visualizer::orderAgainstDancers(const engine::bubbles::Sim& sim, std::vector<std::uint8_t>& behind,

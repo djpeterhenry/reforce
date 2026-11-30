@@ -65,8 +65,21 @@ struct StageU {
     float4 jets2[8];         // tilt (x per unit height), -, -, -
     float4 lights[8];        // the spark fountains' warm light: position, level
     float4 lightsN;          // how many, -, -, -
+    // The view being drawn: the stage camera's (0), or the camera drone's (1; the picture in picture). The frame of
+    // visuals is always what the stage camera sees (frameViewProj): the light, the wall of visuals.
+    float4x4 frameViewProj;
+    float4 view;             // drone view (0 / 1), the stage camera's z, the room's half width, the room's top
+    float4 room;             // the room's front z, -, -, -
     float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
 };
+
+// Where a world point is in the frame of visuals (0..1, top left; the stage camera's view): the dancers' light, the
+// wall of visuals. In the stage camera's own view, the pixel's position.
+static float2 frameUV(float3 w, constant StageU& U) {
+    const float4 c = U.frameViewProj * float4(w, 1.0f);
+    const float iw = 1.0f / max(c.w, 1e-4f);
+    return float2(c.x * iw * 0.5f + 0.5f, 0.5f - c.y * iw * 0.5f);
+}
 
 struct BodyOut {
     float4 position [[position]];
@@ -542,7 +555,7 @@ static float fogDensity(float3 P, constant StageU& U, texture3d<float> noise, co
     const float h = top * (0.5f + 0.95f * noise.sample(s3, float3(P.x * 0.22f + 0.012f * t, 0.37f, P.z * 0.22f - 0.01f * t)).r);
     // (Edges always low to high: smoothstep is undefined for edge0 >= edge1, and fast and safe math disagree on it.)
     float d = (1.0f - smoothstep(h * 0.15f, h, P.y)) * (0.12f + 1.5f * smoothstep(0.3f, 0.75f, n));
-    const float hw = U.misc.w * max(0.5f, (U.eye.z - P.z) / max(U.eye.z, 0.1f)) * 1.35f;
+    const float hw = U.misc.w * max(0.5f, (U.view.y - P.z) / max(U.view.y, 0.1f)) * 1.35f;
     const float reach = saturate(abs(P.x) / hw);  // 0 the middle .. 1 the edges
     const float edge = 1.0f - U.fogA.x * 1.3f + (n - 0.5f) * 0.35f;
     d *= smoothstep(edge - 0.08f, edge + 0.2f, reach) * U.fogA.y;
@@ -615,7 +628,7 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
     }
 
     const float3 V = normalize(U.eye.xyz - in.world);
-    const float2 uv = in.position.xy / U.viewport.xy;
+    const float2 uv = frameUV(in.world, U);
     const float2 ns = float2(n.x, -n.y);
     const float lighting = U.viewport.w;
     if (fabric == 4) {
@@ -634,7 +647,7 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         const float3 nf = normalize(I.n0.xyz * cb.x + I.n1.xyz * cb.y + I.n2.xyz * cb.z);
         const float3 Vb = normalize(U.eye.xyz - in.world);
         const float3 Rr = reflect(-Vb, nf);
-        const float2 uvb = in.position.xy / U.viewport.xy;
+        const float2 uvb = frameUV(in.world, U);
         const float3 env = light.sample(smp, clamp(uvb + float2(Rr.x, -Rr.y) * 0.35f, 0.0f, 1.0f), level(2.0f)).rgb;
         const float3 studioEnv = mix(float3(0.08f, 0.08f, 0.1f), float3(0.95f, 0.95f, 1.0f), smoothstep(-0.2f, 0.7f, Rr.y));
         const float hv = hash21(cell + 0.5f);
@@ -924,8 +937,7 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     float3 refl = float3(0.0f);
     if (dr.z < -1e-4f && P.z > wallZ) {
         const float3 W = P + dr * ((wallZ - P.z) / dr.z);
-        const float4 c = U.viewProj * float4(W, 1.0f);
-        float2 uvR = float2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f);
+        float2 uvR = frameUV(W, U);
         const float edge = smoothstep(-0.02f, 0.03f, min(min(uvR.x, 1.0f - uvR.x), min(uvR.y, 1.0f - uvR.y)));
         uvR = clamp(uvR, 0.0f, 1.0f);
         constexpr sampler fs(filter::linear, address::clamp_to_edge);
@@ -933,7 +945,8 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         refl = mix(frame.sample(fs, uvR).rgb, light.sample(smp, uvR, level(1.0f)).rgb, 0.3f);
         // Fresnel: stronger at grazing angles (towards the back).
         const float3 V = normalize(E - P);
-        reflW = (0.4f + 0.5f * pow(1.0f - saturate(V.y), 3.0f)) * mix(0.55f, 1.0f, edge);
+        // (From the drone: past the frame's edge the wall is dark, so is its reflection.)
+        reflW = (0.4f + 0.5f * pow(1.0f - saturate(V.y), 3.0f)) * mix(U.view.x > 0.5f ? 0.0f : 0.55f, 1.0f, edge);
     }
     col += tc * lit * 0.85f + refl * reflW * mix(0.35f, 1.0f, g) * (1.0f - 0.45f * lit);
     col = col * (1.0f - dref.a) + dref.rgb;
@@ -1071,7 +1084,7 @@ vertex BeamOut beam_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constan
         float t = 12.0f;
         if (r.y < -1e-4f) t = min(t, -B.y / r.y);
         if (r.z < -1e-4f) t = min(t, (U.floor2.y - B.z) / r.z);
-        if (r.z > 1e-4f) t = min(t, (U.eye.z - 2.5f - B.z) / r.z);  // never close past the camera
+        if (r.z > 1e-4f) t = min(t, (U.view.y - 2.5f - B.z) / r.z);  // never close past the stage camera
         Ep = B + r * t;
         wA = 0.015f;
         wE = 0.015f + 2.0f * U.ballK.x * t;
@@ -1260,7 +1273,8 @@ fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]
     if (dir.y < -1e-5f) tEnd = min(tEnd, -E.y / dir.y);
     if (dir.z < -1e-5f) tEnd = min(tEnd, (U.floor2.y - E.z) / dir.z);
     // Lit from behind by the visuals: the wall just above the floor's back edge, in this column of the frame.
-    const float3 vis = light.sample(smp, float2(in.uv.x, min(in.uv.y, 0.6f)), level(5.0f)).rgb;
+    const float2 vuv = U.view.x > 0.5f ? saturate(frameUV(E + dir * min(tEnd, 8.0f), U)) : in.uv;
+    const float3 vis = light.sample(smp, float2(vuv.x, min(vuv.y, 0.6f)), level(5.0f)).rgb;
     const float3 amb = light.sample(smp, float2(0.5f), level(9.0f)).rgb;
     const float jitter = fract(52.9829189f * fract(dot(in.position.xy, float2(0.06711056f, 0.00583715f))));
     float T = 1.0f;
@@ -1416,6 +1430,164 @@ fragment StreakOver streak_post_fs(StreakOut in [[stage_in]], constant StageU& U
     if (d < length(in.world - U.eye.xyz) - 0.04f) discard_fragment();
     return StreakOver{float4(streakColor(in, U, grid, noise), 0.0f), 0.0f};
 }
+// ---- the camera drone's view (engine/Drone; docs/dancers-design.md "Camera drone")
+// The room round the stage, seen only from the drone: a dark box (instance: the floor under the disco floor, the
+// wall of visuals, the left and right walls, the ceiling, the front), opaque, drawn first. The wall of visuals is a
+// screen: what the stage camera sees there (the frame) where it lies inside the frame, LED pixels showing close up, a
+// dark surround past its edges. The walls take the visuals' glow, uplights in the visuals' colors on each side, the
+// mirror ball's spots and the sparks' light.
+struct RoomOut { float4 position [[position]]; float3 world; float3 n [[flat]]; int face [[flat]]; };
+
+vertex RoomOut room_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]]) {
+    const float2 c[6] = {float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 0), float2(1, 1), float2(0, 1)};
+    const float2 k = c[vid];
+    const float W = U.view.z, H = U.view.w, zb = U.floor2.y, zf = U.room.x;
+    float3 p, n;
+    switch (iid) {
+    case 0: p = float3(mix(-W, W, k.x), 0.0f, mix(zf, zb, k.y)); n = float3(0, 1, 0); break;
+    case 1: p = float3(mix(-W, W, k.x), mix(0.0f, H, k.y), zb); n = float3(0, 0, 1); break;
+    case 2: p = float3(-W, mix(0.0f, H, k.y), mix(zf, zb, k.x)); n = float3(1, 0, 0); break;
+    case 3: p = float3(W, mix(0.0f, H, k.y), mix(zb, zf, k.x)); n = float3(-1, 0, 0); break;
+    case 4: p = float3(mix(-W, W, k.x), H, mix(zb, zf, k.y)); n = float3(0, -1, 0); break;
+    default: p = float3(mix(W, -W, k.x), mix(0.0f, H, k.y), zf); n = float3(0, 0, -1); break;
+    }
+    RoomOut o;
+    o.position = U.viewProj * float4(p, 1.0f);
+    o.world = p;
+    o.n = n;
+    o.face = int(iid);
+    return o;
+}
+
+fragment StageOut room_fs(RoomOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                          texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    constexpr sampler fs(filter::linear, address::clamp_to_edge);
+    const float3 P = in.world;
+    const float3 n = in.n;
+    const float3 amb = light.sample(smp, float2(0.5f), level(9.0f)).rgb;
+    float3 col = float3(0.016f, 0.016f, 0.022f);
+    // The screen's glow on the room, fading away from it.
+    const float fromWall = P.z - U.floor2.y;
+    if (in.face != 1) col += amb * 0.14f * exp(-fromWall * 0.5f) * (in.face == 5 ? 0.3f : 1.0f);
+    if (in.face == 1) {
+        const float2 uv = frameUV(P, U);
+        const float e = min(min(uv.x, 1.0f - uv.x), min(uv.y, 1.0f - uv.y));
+        if (e > 0.0f) {
+            float3 v = frame.sample(fs, uv).rgb;
+            // LED pixels: a grid of round dots, seen close up only (faded out where they get smaller than a pixel).
+            const float pitch = 0.016f;
+            const float2 g = fract(P.xy / pitch) - 0.5f;
+            const float fw = max(fwidth(P.x), fwidth(P.y)) / pitch;
+            const float dots = 1.0f - smoothstep(0.3f, 0.5f, length(g));
+            v *= mix(0.3f + 0.95f * dots, 1.0f, saturate((fw - 0.1f) * 6.0f));  // dots 4+ pixels apart only
+            col = v * 1.05f;
+        } else {
+            // The screen's frame (a thin lit edge), then the dark wall round it.
+            const float ew = max(fwidth(e), 1e-5f);
+            col += float3(0.06f, 0.06f, 0.07f) * (1.0f - smoothstep(0.003f, 0.003f + ew * 2.0f, -e));
+        }
+    }
+    if (in.face == 2 || in.face == 3) {
+        // Uplights along the side walls, in the visuals' colors on that side.
+        float3 c = light.sample(smp, float2(in.face == 2 ? 0.08f : 0.92f, 0.45f), level(6.0f)).rgb;
+        c = c / max(max(c.r, max(c.g, c.b)), 0.2f);
+        const float period = 1.2f;
+        const float dz = P.z - (floor(P.z / period) + 0.5f) * period;
+        const float spread = 0.07f + 0.14f * P.y;
+        col += c * exp(-dz * dz / (spread * spread)) * exp(-P.y * 0.5f) * (0.08f / spread) * 0.35f;
+    }
+    if (in.face == 4) {
+        // Truss lines across the ceiling, catching a little of the screen's light.
+        const float t = abs(fract(P.z / 1.1f) - 0.5f);
+        col += amb * 0.25f * (1.0f - smoothstep(0.02f, 0.04f + fwidth(P.z / 1.1f), t)) * exp(-fromWall * 0.4f);
+    }
+    if (U.lightsN.x > 0.5f) col += float3(0.05f) * sparkLight(P, n, U);
+    if (U.ballP.w > 0.0f) {
+        float3 tb;
+        const float3 sp = ballSpots(P, U, ballColor(0, light, U), ballColor(1, light, U), tb);
+        col += sp * saturate(dot(n, tb) * 1.5f) * (in.face == 1 ? U.ballW.x : 0.45f);
+    }
+    return StageOut{float4(col, 1.0f), 1.0f, length(P - U.eye.xyz)};
+}
+
+// The picture in picture: the drone's view in a rounded box (bottom right), a little barrel of a wide lens, a
+// vignette, viewfinder corners, a blinking REC, a soft shadow; static and torn lines while the signal comes in.
+struct PipU {
+    float4 rect;   // x0, y0, x1, y1 (pixels of the frame)
+    float4 p;      // feed (0..1), time (s), REC light on, opacity
+    float4 q;      // pixel scale (frame height / 1080), frame width, frame height, -
+};
+struct PipOut { float4 position [[position]]; float2 px; };
+
+vertex PipOut pip_vs(uint vid [[vertex_id]], constant PipU& P [[buffer(0)]]) {
+    const float2 c = float2(float(vid & 1u), float((vid >> 1) & 1u));
+    const float m = 16.0f * P.q.x;  // room for the shadow
+    const float2 px = mix(P.rect.xy - m, P.rect.zw + m, c);
+    PipOut o;
+    o.position = float4(px.x / P.q.y * 2.0f - 1.0f, 1.0f - px.y / P.q.z * 2.0f, 0.0f, 1.0f);
+    o.px = px;
+    return o;
+}
+
+static float glyph(int bits, float2 q) {  // q: 0..3 across, 0..5 down
+    if (q.x < 0.0f || q.y < 0.0f || q.x >= 3.0f || q.y >= 5.0f) return 0.0f;
+    const int i = int(q.y) * 3 + int(q.x);
+    return float((bits >> (14 - i)) & 1);
+}
+
+fragment float4 pip_fs(PipOut in [[stage_in]], constant PipU& P [[buffer(0)]], texture2d<float> cam [[texture(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    const float s = P.q.x;
+    const float2 px = in.px;
+    const float2 c0 = P.rect.xy, c1 = P.rect.zw;
+    const float2 mid = 0.5f * (c0 + c1), halfSize = 0.5f * (c1 - c0);
+    const float rad = 9.0f * s;
+    const float2 d = abs(px - mid) - (halfSize - rad);
+    const float sd = length(max(d, 0.0f)) + min(max(d.x, d.y), 0.0f) - rad;
+    const float inside = saturate(0.5f - sd);
+    const float shadow = (1.0f - smoothstep(-2.0f * s, 15.0f * s, sd)) * 0.5f;
+    const float feed = P.p.x, t = P.p.y;
+    const float2 uv = (px - c0) / (c1 - c0);
+    // A wide lens: the middle a little magnified, the corners where they are.
+    const float2 cc = uv - 0.5f;
+    const float k = 0.16f;
+    float2 suv = 0.5f + cc * (1.0f + k * dot(cc, cc)) / (1.0f + k * 0.5f);
+    // The signal coming in: lines torn sideways, static over it.
+    const float glitch = 1.0f - smoothstep(0.55f, 1.0f, feed);
+    const float line = hash21(float2(floor(px.y / (3.0f * s)), floor(t * 24.0f)));
+    suv.x += (line - 0.5f) * 0.12f * glitch * step(0.6f, line);
+    float3 col = cam.sample(smp, saturate(suv)).rgb;
+    col *= 1.0f - 0.38f * smoothstep(0.12f, 0.5f, dot(cc, cc));
+    const float stat = hash21(floor(px / (2.0f * s)) + float2(floor(t * 30.0f) * 7.13f, 3.1f));
+    col = mix(col, float3(0.15f + 0.5f * stat), glitch * 0.85f);
+    // Viewfinder corners, a small cross in the middle.
+    const float2 e = min(px - c0, c1 - px);
+    const float in1 = 12.0f * s, len = 22.0f * s, w = 2.0f * s;
+    const bool bracket = (e.x > in1 && e.x < in1 + w && e.y > in1 && e.y < in1 + len) ||
+                         (e.y > in1 && e.y < in1 + w && e.x > in1 && e.x < in1 + len);
+    const float2 dm = abs(px - mid);
+    const bool cross = (dm.x < 0.75f * s && dm.y < 7.0f * s && dm.y > 2.0f * s) ||
+                       (dm.y < 0.75f * s && dm.x < 7.0f * s && dm.x > 2.0f * s);
+    float3 ui = float3(0.0f);
+    float ua = 0.0f;
+    if (bracket) { ui = float3(1.0f); ua = 0.85f; }
+    if (cross) { ui = float3(1.0f); ua = max(ua, 0.45f); }
+    // REC: a blinking red dot and the letters, top left inside the corner.
+    const float2 dotC = c0 + float2(in1 + 13.0f * s, in1 + 12.0f * s);
+    if (P.p.z > 0.5f && length(px - dotC) < 4.5f * s) { ui = float3(1.0f, 0.15f, 0.12f); ua = 1.0f; }
+    const float cell = 1.6f * s;
+    const float2 tq = (px - (dotC + float2(8.0f * s, -4.0f * cell * 0.5f - 0.5f * cell))) / cell;
+    const float txt = glyph(27565, tq) + glyph(31143, tq - float2(4.0f, 0.0f)) + glyph(14627, tq - float2(8.0f, 0.0f));
+    if (txt > 0.5f) { ui = float3(1.0f); ua = max(ua, 0.9f); }
+    col = mix(col, ui, ua * (1.0f - glitch * 0.6f));
+    // A thin light edge.
+    col = mix(col, float3(0.92f), 0.55f * (1.0f - smoothstep(0.6f * s, 1.6f * s, abs(sd + 0.8f * s))));
+    const float op = P.p.w * smoothstep(0.0f, 0.25f, feed);
+    const float a = inside * op;
+    const float sa = shadow * op * (1.0f - a);
+    return float4(col * a, a + sa);
+}
 )MSL";
 
 struct Inst {
@@ -1460,6 +1632,9 @@ struct StageU {
     float jets2[8][4];
     float lights[8][4];
     float lightsN[4];
+    float frameViewProj[16];
+    float view[4];
+    float room[4];
     float shadows[kMaxShadows][4];
 };
 static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
@@ -1664,6 +1839,39 @@ void put3(float* d, engine::dance::V3 v, float w) {
     d[3] = w;
 }
 
+// The camera drone's view and projection (its gimbal's eye, forward and up; fovY degrees); eye: its eye and the
+// projection's y scale (StageU::eye).
+engine::Mat4 droneViewProj(const DancerStage::DroneCam& c, double aspect, float* eye) {
+    using engine::dance::V3;
+    const V3 f = engine::dance::normalize(c.forward, {0, 0, -1});
+    const V3 s = engine::dance::normalize(engine::dance::cross(f, c.up), {1, 0, 0});
+    const V3 u = engine::dance::cross(s, f);
+    engine::Mat4 view = engine::Mat4::identity();
+    view.m[0] = s.x;
+    view.m[4] = s.y;
+    view.m[8] = s.z;
+    view.m[1] = u.x;
+    view.m[5] = u.y;
+    view.m[9] = u.z;
+    view.m[2] = -f.x;
+    view.m[6] = -f.y;
+    view.m[10] = -f.z;
+    view.m[12] = -engine::dance::dot(s, c.eye);
+    view.m[13] = -engine::dance::dot(u, c.eye);
+    view.m[14] = engine::dance::dot(f, c.eye);
+    const double half = std::tan(std::clamp(double(c.fovY), 20.0, 100.0) * 3.14159265358979 / 360.0);
+    const double nearZ = 0.03, farZ = 40.0;
+    engine::Mat4 proj{};
+    const double k = 1.0 / half;
+    proj.m[0] = float(k / aspect);
+    proj.m[5] = float(k);
+    proj.m[10] = float(farZ / (nearZ - farZ));
+    proj.m[11] = -1.0f;
+    proj.m[14] = float(nearZ * farZ / (nearZ - farZ));
+    put3(eye, c.eye, float(k));
+    return proj * view;
+}
+
 }  // namespace
 
 DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t height, const DancerPipelineOptions& opts)
@@ -1713,6 +1921,11 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     spotFacets_ = ballFacetCount(kSpotRows);
     lookFacets_ = ballFacetCount(kLookRows);
     lightPso_ = makePso(device_, lib, "quad_vs", "light_fs", 1, false, false, "dancer light");
+    roomPso_ = makePso(device_, lib, "room_vs", "room_fs", msaa_, true, true, "dancer drone room", 3);
+    pipPso_ = makePso(device_, lib, "pip_vs", "pip_fs", 1, false, true, "dancer drone picture", false,
+                      MTL::ColorWriteMask(MTL::ColorWriteMaskRed | MTL::ColorWriteMaskGreen | MTL::ColorWriteMaskBlue));
+    pipAlphaPso_ = makePso(device_, lib, "pip_vs", "pip_fs", 1, false, true, "dancer drone picture (Syphon alpha)",
+                           false, MTL::ColorWriteMaskAlpha);
     // Color only: the frame's alpha is 1, or the tracked Syphon alpha (compositeAlphaPso_).
     compositePso_ = makePso(device_, lib, "quad_vs", "composite_fs", 1, false, true, "dancer composite", false,
                             MTL::ColorWriteMask(MTL::ColorWriteMaskRed | MTL::ColorWriteMaskGreen |
@@ -1772,6 +1985,18 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     dist_ = tex(MTL::PixelFormatR16Float, width_, height_, false, false, "dancer distance");
     if (msaa_ > 1) msaaDist_ = tex(MTL::PixelFormatR16Float, width_, height_, true, false, "dancer MSAA distance");
     floorLight_ = tex(MTL::PixelFormatBGRA8Unorm, 128, 64, false, true, "dancer floor light");
+    // The camera drone's view: a quarter of the frame's width, 16:9.
+    droneW_ = std::max(64u, uint32_t(std::lround(double(width_) * 0.25)));
+    droneH_ = std::max(36u, uint32_t(std::lround(double(droneW_) * 9.0 / 16.0)));
+    droneTarget_ = tex(MTL::PixelFormatBGRA8Unorm, droneW_, droneH_, false, false, "dancer drone view");
+    droneOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, false, false, "dancer drone opaque");
+    droneDepth_ = tex(MTL::PixelFormatDepth32Float, droneW_, droneH_, true, false, "dancer drone depth");
+    droneDist_ = tex(MTL::PixelFormatR16Float, droneW_, droneH_, false, false, "dancer drone distance");
+    if (msaa_ > 1) {
+        droneMsaa_ = tex(MTL::PixelFormatBGRA8Unorm, droneW_, droneH_, true, false, "dancer drone MSAA color");
+        droneMsaaOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, true, false, "dancer drone MSAA opaque");
+        droneMsaaDist_ = tex(MTL::PixelFormatR16Float, droneW_, droneH_, true, false, "dancer drone MSAA distance");
+    }
     {
         constexpr int n = 32;
         MTL::TextureDescriptor* td = MTL::TextureDescriptor::alloc()->init();
@@ -1807,10 +2032,12 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : gridRing_) b->release();
     for (auto* b : streakRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
-                    floorLight_, noise_})
+                    floorLight_, noise_, droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
+                    droneMsaaDist_})
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
-                    beamPso_, glintPso_, floorLightPso_, fogPso_, streakPso_, streakPostPso_})
+                    beamPso_, glintPso_, floorLightPso_, fogPso_, streakPso_, streakPostPso_, roomPso_, pipPso_,
+                    pipAlphaPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
     if (depthWrite_) depthWrite_->release();
@@ -1824,7 +2051,8 @@ DancerPipeline::~DancerPipeline() {
 
 bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st, bool trackAlpha) {
     lastParts_ = 0;
-    if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && !st.fx.any()) return false;
+    lastDroneView_ = false;
+    if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && st.drone.empty() && !st.fx.any()) return false;
 
     // ---- instances
     MTL::Buffer* buf = ring_[ringNext_];
@@ -1872,6 +2100,15 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             engine::packDancerPart(p, kNoBody, reinterpret_cast<float*>(&inst[n++]));
         }
     }
+    // The camera drone (engine/Drone): after the rest, so its own view can leave it out (it would fill the lens).
+    const int droneFirst = n;
+    {
+        static const engine::dance::BodyOut kNoBody{};
+        for (const auto& p : st.drone) {
+            if (n >= maxParts_) break;
+            engine::packDancerPart(p, kNoBody, reinterpret_cast<float*>(&inst[n++]));
+        }
+    }
     // The guests' hearts and the balloons (Visualizer::stepGuestHearts, stepParty): a soft blob each, after the dancers'.
     for (const auto& h : st.extraShadows) addShadow({h[0], 0.0f, h[1]}, h[2], h[3]);
     // Long hair that bends: after the rest, drawn with the tube mesh (bentFirst .. n).
@@ -1884,11 +2121,12 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
     lastParts_ = n;
     // Draws the bodies' parts (the encoder's buffers set: the mesh at vertex 0, the instances at vertex 1 and
-    // fragment 0): capsules, then bent tubes.
-    auto drawParts = [&](MTL::RenderCommandEncoder* enc) {
-        if (bentFirst > 0)
+    // fragment 0): capsules, then bent tubes. withDrone false: all but the drone's parts (its own view).
+    auto drawParts = [&](MTL::RenderCommandEncoder* enc, bool withDrone = true) {
+        const int capsules = withDrone ? bentFirst : droneFirst;
+        if (capsules > 0)
             enc->drawIndexedPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(meshIndices_), MTL::IndexTypeUInt16,
-                                       meshIdx_, NS::UInteger(0), NS::UInteger(bentFirst));
+                                       meshIdx_, NS::UInteger(0), NS::UInteger(capsules));
         if (n > bentFirst) {
             const NS::UInteger off = NS::UInteger(bentFirst) * sizeof(Inst);
             enc->setVertexBuffer(tube_, 0, 0);
@@ -1927,6 +2165,12 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                           // stands at -1.45 at most)
     U.floor2[2] = std::clamp(st.reflection, 0.0f, 1.0f);
     if (!invert4(U.viewProj, U.invViewProj)) std::memset(U.invViewProj, 0, sizeof(U.invViewProj));
+    std::memcpy(U.frameViewProj, st.cam.viewProj.m, sizeof(U.frameViewProj));
+    U.view[0] = 0;
+    U.view[1] = st.cam.eye.z;
+    U.view[2] = st.droneCam.roomHalfWidth;
+    U.view[3] = st.droneCam.roomTop;
+    U.room[0] = st.droneCam.roomFront;
 
     // The mirror ball and the fog (engine/StageFx).
     const StageFxView& fx = st.fx;
@@ -2065,29 +2309,32 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         U.floor2[2] = 0;  // floor_fs: no reflection to blend
     }
 
-    // ---- 2. stage
-    {
+    // ---- 2. stage (a view: the stage camera's into the frame-size targets, or the drone's into its own)
+    struct ViewTargets {
+        MTL::Texture *color, *msaaColor, *opaque, *msaaOpaque, *depth, *dist, *msaaDist;
+    };
+    auto stagePass = [&](const ViewTargets& T, const StageU& U, bool droneView) {
         MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
         auto* att = pass->colorAttachments()->object(0);
         att->setLoadAction(MTL::LoadActionClear);
         att->setClearColor(MTL::ClearColor(0, 0, 0, 0));
         if (msaa_ > 1) {
-            att->setTexture(msaaColor_);
-            att->setResolveTexture(target_);
+            att->setTexture(T.msaaColor);
+            att->setResolveTexture(T.color);
             att->setStoreAction(MTL::StoreActionMultisampleResolve);
         } else {
-            att->setTexture(target_);
+            att->setTexture(T.color);
             att->setStoreAction(MTL::StoreActionStore);
         }
         auto* oa = pass->colorAttachments()->object(1);
         oa->setLoadAction(MTL::LoadActionClear);
         oa->setClearColor(MTL::ClearColor(0, 0, 0, 0));
         if (msaa_ > 1) {
-            oa->setTexture(msaaOpaque_);
-            oa->setResolveTexture(opaque_);
+            oa->setTexture(T.msaaOpaque);
+            oa->setResolveTexture(T.opaque);
             oa->setStoreAction(MTL::StoreActionMultisampleResolve);
         } else {
-            oa->setTexture(opaque_);
+            oa->setTexture(T.opaque);
             oa->setStoreAction(MTL::StoreActionStore);
         }
         // Each pixel's distance from the eye, kept for the fog.
@@ -2095,25 +2342,36 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         xa->setLoadAction(MTL::LoadActionClear);
         xa->setClearColor(MTL::ClearColor(60.0, 0, 0, 0));  // kFarDist
         if (msaa_ > 1) {
-            xa->setTexture(msaaDist_);
+            xa->setTexture(T.msaaDist);
             if (fog) {
-                xa->setResolveTexture(dist_);
+                xa->setResolveTexture(T.dist);
                 xa->setStoreAction(MTL::StoreActionMultisampleResolve);
             } else {
                 xa->setStoreAction(MTL::StoreActionDontCare);
             }
         } else {
-            xa->setTexture(dist_);
+            xa->setTexture(T.dist);
             xa->setStoreAction(fog ? MTL::StoreActionStore : MTL::StoreActionDontCare);
         }
         auto* da = pass->depthAttachment();
-        da->setTexture(depth_);
+        da->setTexture(T.depth);
         da->setLoadAction(MTL::LoadActionClear);
         da->setClearDepth(1.0);
         da->setStoreAction(MTL::StoreActionDontCare);
         MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
-        enc->setLabel(NS::String::string("dancers", NS::UTF8StringEncoding));
+        enc->setLabel(NS::String::string(droneView ? "dancers (drone view)" : "dancers", NS::UTF8StringEncoding));
         enc->setFrontFacingWinding(MTL::WindingCounterClockwise);
+        // From the drone: the room round the stage first (opaque, behind everything).
+        if (droneView) {
+            enc->setRenderPipelineState(roomPso_);
+            enc->setDepthStencilState(depthWrite_);
+            enc->setCullMode(MTL::CullModeNone);
+            enc->setVertexBytes(&U, sizeof(U), 2);
+            enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setFragmentTexture(light_, 0);
+            enc->setFragmentTexture(output, 1);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6), NS::UInteger(6));
+        }
         // Floor and shadows (no depth: everything else stands on it).
         if (shadows > 0 || U.floorP[0] > 0.001f) {
             enc->setRenderPipelineState(floorPso_);
@@ -2137,11 +2395,11 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             // Bodies: hair shells and the skirt are two-sided (their cut-open insides show), the rest culled.
             enc->setRenderPipelineState(bodyPso_);
             enc->setCullMode(MTL::CullModeNone);
-            drawParts(enc);
+            drawParts(enc, !droneView);
             if (U.viewport[2] > 0.01f) {
                 enc->setRenderPipelineState(outlinePso_);
                 enc->setCullMode(MTL::CullModeFront);
-                drawParts(enc);
+                drawParts(enc, !droneView);
             }
         }
         // The mirror ball's light: its spots on the wall of visuals, its beams in the haze, stars on its mirrors.
@@ -2178,9 +2436,11 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4), NS::UInteger(streaks));
         }
         enc->endEncoding();
-    }
+    };
+    stagePass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U, false);
 
-    // ---- 2b. low fog and CO2: the floor's light from above, then the fog marched per pixel and laid over the stage
+    // ---- 2b. low fog and CO2: the floor's light from above (once), then the fog marched per pixel and laid over
+    // the stage
     if (fog) {
         {
             MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -2199,14 +2459,16 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             blit->generateMipmaps(floorLight_);
             blit->endEncoding();
         }
+    }
+    auto fogPass = [&](const ViewTargets& T, const StageU& U) {
         {
             MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
             auto* c0 = pass->colorAttachments()->object(0);
-            c0->setTexture(target_);
+            c0->setTexture(T.color);
             c0->setLoadAction(MTL::LoadActionLoad);
             c0->setStoreAction(MTL::StoreActionStore);
             auto* c1 = pass->colorAttachments()->object(1);
-            c1->setTexture(opaque_);
+            c1->setTexture(T.opaque);
             c1->setLoadAction(MTL::LoadActionLoad);
             c1->setStoreAction(MTL::StoreActionStore);
             MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
@@ -2214,7 +2476,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setRenderPipelineState(fogPso_);
             enc->setFragmentBytes(&U, sizeof(U), 0);
             enc->setFragmentBuffer(gridBuf, 0, 1);
-            enc->setFragmentTexture(dist_, 0);
+            enc->setFragmentTexture(T.dist, 0);
             enc->setFragmentTexture(light_, 1);
             enc->setFragmentTexture(floorLight_, 2);
             enc->setFragmentTexture(noise_, 3);
@@ -2227,12 +2489,38 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setFragmentBytes(&U, sizeof(U), 1);
                 enc->setFragmentBuffer(gridBuf, 0, 2);
                 enc->setFragmentTexture(noise_, 1);
-                enc->setFragmentTexture(dist_, 2);
+                enc->setFragmentTexture(T.dist, 2);
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
                                     NS::UInteger(streaks));
             }
             enc->endEncoding();
         }
+    };
+    if (fog) fogPass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U);
+
+
+    // ---- 2c. the camera drone's view (its picture in picture, composited after the stage, below): the same stage
+    // from its camera into its own small targets, the room round it first; no reflections of the dancers (the floor
+    // still mirrors the wall of visuals), the drone itself left out. Drawn before the composite: `output` is still the
+    // visuals alone, the wall of visuals the room shows.
+    const DancerStage::DroneCam& dc = st.droneCam;
+    const bool pending = dc.feed > 0.001f && droneTarget_ != nullptr;
+    if (pending) {
+        StageU D = U;
+        const engine::Mat4 vp = droneViewProj(dc, double(droneW_) / double(droneH_), D.eye);
+        std::memcpy(D.viewProj, vp.m, sizeof(D.viewProj));
+        if (!invert4(D.viewProj, D.invViewProj)) std::memset(D.invViewProj, 0, sizeof(D.invViewProj));
+        D.viewport[0] = float(droneW_);
+        D.viewport[1] = float(droneH_);
+        D.viewport[2] = st.outline * float(droneH_) / 1080.0f * 1.6f;  // a bit bolder: it is a small picture
+        D.floor2[2] = 0;  // no reflections of the dancers
+        D.view[0] = 1;
+        stagePass({droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_, droneMsaaDist_},
+                  D, true);
+        if (fog)
+            fogPass({droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_, droneMsaaDist_},
+                    D);
+        lastDroneView_ = true;
     }
 
     // ---- 3. composite over the frame
@@ -2257,7 +2545,50 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         enc->endEncoding();
     }
+    if (pending) encodeDroneComposite(cmd, output, st, trackAlpha);
     return true;
+}
+
+std::array<float, 4> DancerPipeline::pipRect() const {
+    // A quarter of the frame's width, 16:9, in the bottom right corner a little in from the edges.
+    const float margin = 0.03f * float(height_);
+    const float w = float(width_) * 0.25f, h = w * 9.0f / 16.0f;
+    const float x1 = float(width_) - margin, y1 = float(height_) - margin;
+    return {x1 - w, y1 - h, x1, y1};
+}
+
+void DancerPipeline::encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st,
+                                          bool trackAlpha) {
+    struct PipU {
+        float rect[4], p[4], q[4];
+    } P{};
+    const auto r = pipRect();
+    std::copy(r.begin(), r.end(), P.rect);
+    const DancerStage::DroneCam& dc = st.droneCam;
+    P.p[0] = std::clamp(dc.feed, 0.0f, 1.0f);
+    P.p[1] = float(std::fmod(dc.time, 3600.0));
+    P.p[2] = dc.rec ? 1.0f : 0.0f;
+    P.p[3] = std::clamp(st.opacity, 0.0f, 1.0f);
+    P.q[0] = float(height_) / 1080.0f;
+    P.q[1] = float(width_);
+    P.q[2] = float(height_);
+    MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* att = pass->colorAttachments()->object(0);
+    att->setTexture(output);
+    att->setLoadAction(MTL::LoadActionLoad);
+    att->setStoreAction(MTL::StoreActionStore);
+    MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
+    enc->setLabel(NS::String::string("dancer drone picture", NS::UTF8StringEncoding));
+    enc->setVertexBytes(&P, sizeof P, 0);
+    enc->setFragmentBytes(&P, sizeof P, 0);
+    enc->setFragmentTexture(droneTarget_, 0);
+    enc->setRenderPipelineState(pipPso_);
+    enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4));
+    if (trackAlpha) {
+        enc->setRenderPipelineState(pipAlphaPso_);
+        enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4));
+    }
+    enc->endEncoding();
 }
 
 }  // namespace reforce::render

@@ -373,7 +373,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" ||
-                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "bubbles") &&
+                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "bubbles" ||
+                                key == "drone") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
         return key + ": nobody is dancing (bring on a dancer first)";
@@ -392,6 +393,14 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         // The floor's special moments (engine/StageFx): the mirror ball comes down / goes back up.
         ball_.set(value == "on" || value == "1");
         rlog("[reforce] mirror ball %s\n", ball_.wanted() ? "coming down" : "going up");
+    } else if (key == "drone") {
+        // The camera drone (engine/Drone): flies in / flies off.
+        drone_.set(value == "on" || value == "1");
+        rlog("[reforce] drone %s\n", drone_.wanted() ? "taking off" : "flying off");
+    } else if (key == "droneshot") {
+        for (int k = 0; k < engine::drone::kShots; ++k)
+            if (value == engine::drone::shotName(engine::drone::Shot(k))) drone_.setShot(engine::drone::Shot(k));
+        rlog("[reforce] drone shot: %s\n", value.c_str());
     } else if (key == "fog") {
         fog_.set(value == "on" || value == "1");
         rlog("[reforce] low fog %s\n", fog_.wanted() ? "rolling in" : "thinning away");
@@ -521,6 +530,8 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceHidden = danceHidden_;
     r.danceBall = ball_.wanted();
     r.danceFog = fog_.wanted();
+    r.danceDrone = drone_.wanted();
+    r.danceDroneShot = drone_.active() ? engine::drone::shotName(drone_.shot()) : "";
     r.danceCo2Drops = co2Drops_;
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
