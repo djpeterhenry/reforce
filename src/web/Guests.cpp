@@ -2,6 +2,8 @@
 
 #include "web/GuestBook.hpp"
 
+#include "engine/FileJobs.hpp"  // writeFileAtomic
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -10,21 +12,44 @@
 #include <cstdlib>
 #include <tuple>
 
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 
 namespace reforce::web {
 
 namespace {
 
-// A value safe inside Key="...": no quotes, backslashes or control characters.
+// Bytes of the UTF-8 character starting at s[i] (its lead byte and the continuation bytes after it).
+std::size_t charBytes(std::string_view s, std::size_t i) {
+    std::size_t n = 1;
+    if (static_cast<unsigned char>(s[i]) >= 0x80)
+        while (i + n < s.size() && (static_cast<unsigned char>(s[i + n]) & 0xC0) == 0x80) ++n;
+    return n;
+}
+
+// A value safe inside Key="...": no quotes, backslashes or control characters; at most `max` bytes, cut between
+// characters (the service allows 24 characters for a name, up to 96 bytes in UTF-8).
 std::string clean(std::string_view s, std::size_t max = 64) {
     std::string out;
-    for (char c : s) {
-        if (out.size() >= max) break;
-        if (c == '"' || c == '\\' || (static_cast<unsigned char>(c) < 0x20)) continue;
-        out.push_back(c);
+    for (std::size_t i = 0; i < s.size();) {
+        const std::size_t n = charBytes(s, i);
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (n == 1 && (c == '"' || c == '\\' || c < 0x20)) {
+            ++i;
+            continue;
+        }
+        if (out.size() + n > max) break;
+        out.append(s.substr(i, n));
+        i += n;
     }
     return out;
+}
+
+// `s` cut to at most `max` bytes, between characters.
+void cutUtf8(std::string& s, std::size_t max) {
+    if (s.size() <= max) return;
+    std::size_t cut = max;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    s.resize(cut);
 }
 
 std::string sceneText(const json::Value& dancer, const std::string& name) {
@@ -106,7 +131,7 @@ std::optional<GuestPoll> parseGuestPoll(std::string_view text, std::string* erro
             g.id = clean(id->str);
             g.name = name && name->isString() ? clean(name->str, 48) : std::string();
             for (char ch : txt->str) g.text.push_back(static_cast<unsigned char>(ch) < 0x20 ? ' ' : ch);
-            if (g.text.size() > 1024) g.text.resize(1024);
+            cutUtf8(g.text, 1024);
             poll.messages.push_back(std::move(g));
         }
     }
@@ -140,13 +165,9 @@ std::tuple<std::int64_t, std::int64_t, std::int64_t> recall(const std::string& p
 }
 void remember(const std::string& path, const std::string& url, std::int64_t seq, std::int64_t msg, std::int64_t req) {
     if (path.empty()) return;
-    const std::string tmp = path + ".tmp";
-    std::FILE* f = std::fopen(tmp.c_str(), "w");
-    if (!f) return;
-    std::fprintf(f, "%s %lld %lld %lld\n", url.c_str(), static_cast<long long>(seq), static_cast<long long>(msg),
-                 static_cast<long long>(req));
-    std::fclose(f);
-    std::rename(tmp.c_str(), path.c_str());
+    // (A failed write only means the next start may hand over a few check-ins again.)
+    engine::writeFileAtomic(path, url + " " + std::to_string(seq) + " " + std::to_string(msg) + " " +
+                                      std::to_string(req) + "\n");
 }
 }  // namespace
 

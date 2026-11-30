@@ -13,7 +13,7 @@
 #include <httplib.h>
 
 #include "engine/MediaOptions.hpp"
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 #include "web/WebServer.hpp"
 
 using namespace reforce;
@@ -78,7 +78,7 @@ TEST_CASE("web server: state, library, UI, command -> CommandQueue") {
     REQUIRE(res);
     CHECK(res->status == 200);
     CHECK(res->get_header_value("Content-Type") == "application/json");
-    auto st = web::json::parse(res->body);
+    auto st = json::parse(res->body);
     REQUIRE(st);
     CHECK(st->get("layers")->array.size() == 4);
     CHECK(st->get("layers")->array[2].get("current")->str == "cur-FlowField");
@@ -87,7 +87,7 @@ TEST_CASE("web server: state, library, UI, command -> CommandQueue") {
     res = cli.Get("/api/library");
     REQUIRE(res);
     CHECK(res->status == 200);
-    auto lib = web::json::parse(res->body);
+    auto lib = json::parse(res->body);
     REQUIRE(lib);
     CHECK(lib->get("layers")->array[0].get("configs")->array[0].get("id")->str == "HAL/Crop Spiral");
 
@@ -129,7 +129,7 @@ TEST_CASE("web server: state, library, UI, command -> CommandQueue") {
     res = cli.Post("/api/command", R"({"layer":"ff","action":"switch","config":"Missing"})", "application/json");
     REQUIRE(res);
     CHECK(res->status == 404);
-    CHECK(web::json::parse(res->body)->get("error")->str.find("not found") != std::string::npos);
+    CHECK(json::parse(res->body)->get("error")->str.find("not found") != std::string::npos);
     res = cli.Post("/api/command", R"({"layer":"ff","action":"next"})", "text/plain");
     REQUIRE(res);
     CHECK(res->status == 415);
@@ -176,8 +176,8 @@ TEST_CASE("web server: SSE pushes state on change") {
         return events.size() < 2 && !timeout;  // false cancels the stream
     });
     REQUIRE(events.size() >= 2);
-    auto first = web::json::parse(events[0]);
-    auto second = web::json::parse(events[1]);
+    auto first = json::parse(events[0]);
+    auto second = json::parse(events[1]);
     REQUIRE(first);
     REQUIRE(second);
     CHECK(first->get("layers")->array[0].get("current")->str == "cur-WaveShape");
@@ -296,7 +296,7 @@ TEST_CASE("web server: Look save writes through the saver and queues look:saved"
     res = cli.Post("/api/command", R"({"action":"look","op":"save","key":"aa"})", "application/json");
     REQUIRE(res);
     CHECK(res->status == 500);
-    CHECK(web::json::parse(res->body)->get("error")->str.find("disk full") != std::string::npos);
+    CHECK(json::parse(res->body)->get("error")->str.find("disk full") != std::string::npos);
     CHECK(queue.drain().empty());
 }
 
@@ -334,7 +334,7 @@ TEST_CASE("web server: slideshow settings from the panel are saved and applied")
     REQUIRE(res);
     CHECK(res->status == 200);
     INFO(res->body);
-    const auto body = web::json::parse(res->body);
+    const auto body = json::parse(res->body);
     REQUIRE(body);
     const auto* se = body->get("saveError");
     REQUIRE(se);
@@ -363,8 +363,10 @@ TEST_CASE("web server: favorites (GET/POST /api/favorites, saved through the sav
     engine::CommandQueue queue;
     web::WebServer server(testOptions(), queue, [&] { return eng.snapshot(); }, fakeLibrary());
     std::vector<std::string> saved;
+    bool failSave = false;
     server.setFavorites("sprite:  dj peter henry; bogus:x; flowfield:HAL/Crop Spiral; sprite:  dj peter henry",
                         [&](const std::string& t) {
+                            if (failSave) return std::string("disk full");
                             saved.push_back(t);
                             return std::string();
                         });
@@ -375,7 +377,7 @@ TEST_CASE("web server: favorites (GET/POST /api/favorites, saved through the sav
 
     auto res = cli.Get("/api/favorites");
     REQUIRE(res);
-    auto doc = web::json::parse(res->body);
+    auto doc = json::parse(res->body);
     REQUIRE(doc);
     CHECK(doc->get("canSave")->b);
     const auto& favs = doc->get("favorites")->array;
@@ -398,6 +400,16 @@ TEST_CASE("web server: favorites (GET/POST /api/favorites, saved through the sav
     REQUIRE(res);
     CHECK(res->status == 400);
     CHECK(saved.size() == 2);
+    // A save that fails changes nothing: the list stays as the file has it.
+    failSave = true;
+    res = cli.Post("/api/favorites", R"({"layer":"sprite","id":"Abstract/Rose","on":true})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 500);
+    res = cli.Get("/api/favorites");
+    REQUIRE(res);
+    doc = json::parse(res->body);
+    REQUIRE(doc);
+    CHECK(doc->get("favorites")->array.size() == 2);
     CHECK(queue.drain().empty());  // favorites never queue engine commands
     server.stop();
 }
@@ -435,7 +447,7 @@ TEST_CASE("web server: hidden sprites (GET/POST /api/sprites/hidden) and sprite 
 
     auto res = cli.Get("/api/sprites/hidden");
     REQUIRE(res);
-    auto doc = web::json::parse(res->body);
+    auto doc = json::parse(res->body);
     REQUIRE(doc);
     CHECK(doc->get("canSave")->b);
     REQUIRE(doc->get("hidden")->array.size() == 1);
@@ -453,7 +465,7 @@ TEST_CASE("web server: hidden sprites (GET/POST /api/sprites/hidden) and sprite 
     res = cli.Post("/api/sprites/hidden", R"({"ids":["abstract/rose","Space/Comet"],"on":false})", "application/json");
     REQUIRE(res);
     CHECK(saved.back() == "Abstract/Iris");
-    doc = web::json::parse(res->body);
+    doc = json::parse(res->body);
     REQUIRE(doc);
     REQUIRE(doc->get("hidden")->array.size() == 1);
     CHECK(queue.drain().size() == 1);

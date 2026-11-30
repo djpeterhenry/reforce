@@ -23,7 +23,7 @@
 
 #include "engine/MediaOptions.hpp"
 #include "engine/SceneLibrary.hpp"
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 
 namespace reforce::web {
 namespace {
@@ -215,15 +215,18 @@ struct WebServer::Impl {
             }
             std::lock_guard<std::mutex> lock(favMutex);
             const Favorite f = parsed.front();
-            const auto it = std::find(favorites.begin(), favorites.end(), f);
-            if (on->b && it == favorites.end()) favorites.push_back(f);
-            if (!on->b && it != favorites.end()) favorites.erase(it);
+            // Changed on a copy, kept only once saved (a failed save leaves the list as the file has it).
+            std::vector<Favorite> next = favorites;
+            const auto it = std::find(next.begin(), next.end(), f);
+            if (on->b && it == next.end()) next.push_back(f);
+            if (!on->b && it != next.end()) next.erase(it);
             if (favSaver) {
-                if (const std::string err = favSaver(joinFavorites(favorites)); !err.empty()) {
+                if (const std::string err = favSaver(joinFavorites(next)); !err.empty()) {
                     jsonError(res, 500, err);
                     return;
                 }
             }
+            favorites = std::move(next);
             res.set_content(favoritesToJson(favorites, bool(favSaver)), "application/json");
         });
         server.Get("/api/sprites/hidden", [this](const httplib::Request&, httplib::Response& res) {
@@ -252,10 +255,12 @@ struct WebServer::Impl {
             for (const auto& id : ids->array) {
                 const bool has = engine::idListHas(next, id.str);
                 if (on->b && !has) next.push_back(id.str);
-                if (!on->b && has)
+                if (!on->b && has) {
+                    const std::vector<std::string> one{id.str};
                     next.erase(std::remove_if(next.begin(), next.end(),
-                                              [&](const std::string& x) { return engine::idListHas({x}, id.str); }),
+                                              [&](const std::string& x) { return engine::idListHas(one, x); }),
                                next.end());
+                }
             }
             const std::string text = engine::joinIdList(next);
             if (hidSaver)

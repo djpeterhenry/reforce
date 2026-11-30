@@ -9,6 +9,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace reforce::engine {
@@ -35,8 +36,9 @@ private:
     std::thread thread_;
 };
 
-// `text` into `path` through a temporary next to it and a rename, so a crash never leaves half a file; creates the
-// folder. Returns "" or what went wrong.
-std::string writeFileAtomic(const std::filesystem::path& path, const std::string& text);
+// `text` into `path` through a temporary next to it (hidden, per process) and a rename, so a reader never sees half a
+// file; creates the folder. `mode` (less the umask) is the new file's from the start: 0600 keeps a secret owner-only.
+// The temporary never stays behind. Returns "" or what went wrong.
+std::string writeFileAtomic(const std::filesystem::path& path, std::string_view text, unsigned mode = 0666);
 
 }  // namespace reforce::engine

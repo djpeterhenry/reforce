@@ -6,7 +6,7 @@ add_library(reforce_sync STATIC src/sync/LinkClock.cpp src/sync/BeatClock.cpp sr
 target_include_directories(reforce_sync PUBLIC src)
 target_compile_options(reforce_sync PRIVATE ${REFORCE_WARNINGS})
 # Link and asio headers are third-party: no reforce warnings for them.
-target_link_libraries(reforce_sync PRIVATE Ableton::Link PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
+target_link_libraries(reforce_sync PRIVATE Ableton::Link reforce_json PUBLIC "-framework CoreMIDI" "-framework CoreFoundation")
 target_link_libraries(reforce PRIVATE reforce_sync)
 
 if(REFORCE_BUILD_PROBE)

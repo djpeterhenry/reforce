@@ -54,6 +54,11 @@ std::string without(const std::string& text, std::initializer_list<const char*> 
     return out;
 }
 
+std::string lowerAscii(std::string s) {
+    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
 std::optional<std::string> readFile(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return std::nullopt;
@@ -110,10 +115,7 @@ void GuestBook::load() {
 
 std::string GuestBook::freeLabel(const std::string& name, const std::string& id) const {
     const std::string stem = guestFileStem(name);
-    auto lower = [](std::string s) {
-        for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-        return s;
-    };
+    auto lower = lowerAscii;
     for (int n = 1;; ++n) {
         const std::string label = n == 1 ? stem : stem + " " + std::to_string(n);
         const bool taken = std::any_of(guests_.begin(), guests_.end(), [&](const SavedGuest& g) {
@@ -153,7 +155,10 @@ std::string GuestBook::save(const std::string& id, const std::string& name, cons
     text += "Guest=\"" + safeId + "\"\nSeen=\"" + std::to_string(g.seen) + "\"\n";
     // Written next to it and renamed over it, so a crash never leaves half a file; the old name's file goes.
     const fs::path path = pathOf(g);
-    const fs::path old = !oldLabel.empty() && oldLabel != g.label ? dir_ / (oldLabel + ".txt") : fs::path();
+    // Not when only the case changed ("bob" -> "Bob"): the Mac's file names ignore case, so removing bob.txt would
+    // remove the Bob.txt just written.
+    const fs::path old = !oldLabel.empty() && lowerAscii(oldLabel) != lowerAscii(g.label) ? dir_ / (oldLabel + ".txt")
+                                                                                         : fs::path();
     auto write = [path, old, text]() -> std::string {
         if (std::string err = engine::writeFileAtomic(path, text); !err.empty()) return err;
         std::error_code ec;

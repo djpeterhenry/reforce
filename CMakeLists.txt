@@ -57,6 +57,15 @@ target_include_directories(reforce_scene PUBLIC src)
 target_compile_options(reforce_scene PRIVATE ${REFORCE_WARNINGS})
 
 # ---------------------------------------------------------------------------
+# reforce_json: the one JSON reader and writer (web API, settings, lyrics, lights)
+# ---------------------------------------------------------------------------
+add_library(reforce_json STATIC
+    src/json/Json.cpp
+)
+target_include_directories(reforce_json PUBLIC src)
+target_compile_options(reforce_json PRIVATE ${REFORCE_WARNINGS})
+
+# ---------------------------------------------------------------------------
 # reforce_render: Metal device objects, offscreen IOSurface target, present
 # ---------------------------------------------------------------------------
 add_library(reforce_render STATIC

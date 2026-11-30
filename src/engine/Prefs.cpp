@@ -14,7 +14,8 @@
 #include <mutex>
 #include <sstream>
 
-#include <unistd.h>
+#include "engine/FileJobs.hpp"  // writeFileAtomic
+#include "json/Json.hpp"
 
 namespace reforce::engine {
 namespace {
@@ -52,88 +53,14 @@ std::string readQuoted(std::string_view s, std::size_t& pos) {
     return out;
 }
 
-bool isNumber(const std::string& v) {
-    if (v.empty()) return false;
-    char* end = nullptr;
-    const double d = std::strtod(v.c_str(), &end);
-    return end && *end == '\0' && std::isfinite(d);
-}
-
-std::string jsonEscape(const std::string& s) {
-    std::string out = "\"";
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof buf, "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out.push_back(char(c));
-                }
-        }
-    }
-    return out + "\"";
-}
-
-// Minimal JSON reader for a flat object.
-struct JsonReader {
-    std::string_view s;
-    std::size_t i = 0;
-    std::string err;
-
-    void ws() {
-        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-    }
-    bool fail(const char* m) {
-        if (err.empty()) err = std::string(m) + " at offset " + std::to_string(i);
+// Written bare in settings.json only when it is a JSON number as it stands ("0.5", "-2", "1e3"); anything else strtod
+// would take (".5", "+1", "0x10") goes quoted, so the file always reads back.
+bool isJsonNumber(const std::string& v) {
+    if (v.empty() || std::isspace(static_cast<unsigned char>(v.front())) || std::isspace(static_cast<unsigned char>(v.back())))
         return false;
-    }
-    bool str(std::string& out) {
-        if (i >= s.size() || s[i] != '"') return fail("expected string");
-        ++i;
-        while (i < s.size() && s[i] != '"') {
-            char c = s[i++];
-            if (c == '\\') {
-                if (i >= s.size()) return fail("bad escape");
-                const char e = s[i++];
-                switch (e) {
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    case 'b': out.push_back('\b'); break;
-                    case 'f': out.push_back('\f'); break;
-                    case 'u': {
-                        if (i + 4 > s.size()) return fail("bad \\u escape");
-                        const unsigned cp = unsigned(std::strtoul(std::string(s.substr(i, 4)).c_str(), nullptr, 16));
-                        i += 4;
-                        if (cp < 0x80) out.push_back(char(cp));
-                        else if (cp < 0x800) {
-                            out.push_back(char(0xC0 | (cp >> 6)));
-                            out.push_back(char(0x80 | (cp & 0x3F)));
-                        } else {
-                            out.push_back(char(0xE0 | (cp >> 12)));
-                            out.push_back(char(0x80 | ((cp >> 6) & 0x3F)));
-                            out.push_back(char(0x80 | (cp & 0x3F)));
-                        }
-                        break;
-                    }
-                    default: out.push_back(e); break;
-                }
-            } else {
-                out.push_back(c);
-            }
-        }
-        if (i >= s.size()) return fail("unterminated string");
-        ++i;
-        return true;
-    }
-};
+    const auto n = json::parse(v);
+    return n && n->isNumber() && std::isfinite(n->num);
+}
 
 }  // namespace
 
@@ -174,67 +101,34 @@ PrefsTable PrefsTable::parse(std::string_view text) {
     return t;
 }
 
-std::optional<PrefsTable> PrefsTable::parseJson(std::string_view json, std::string* error) {
-    JsonReader r{json, 0, {}};
-    PrefsTable t;
-    auto bad = [&]() -> std::optional<PrefsTable> {
-        if (error) *error = r.err.empty() ? "malformed JSON" : r.err;
+std::optional<PrefsTable> PrefsTable::parseJson(std::string_view text, std::string* error) {
+    auto fail = [&](std::string m) -> std::optional<PrefsTable> {
+        if (error) *error = std::move(m);
         return std::nullopt;
     };
-    r.ws();
-    if (r.i >= json.size() || json[r.i] != '{') return r.fail("expected '{'"), bad();
-    ++r.i;
-    r.ws();
-    if (r.i < json.size() && json[r.i] == '}') return t;
-    for (;;) {
-        r.ws();
-        std::string key;
-        if (!r.str(key)) return bad();
-        r.ws();
-        if (r.i >= json.size() || json[r.i] != ':') return r.fail("expected ':'"), bad();
-        ++r.i;
-        r.ws();
-        if (r.i >= json.size()) return r.fail("unexpected end"), bad();
-        const char c = json[r.i];
-        if (c == '"') {
-            std::string v;
-            if (!r.str(v)) return bad();
-            t.set(key, v, true);
-        } else if (json.compare(r.i, 4, "true") == 0) {
-            t.set(key, "1", false);
-            r.i += 4;
-        } else if (json.compare(r.i, 5, "false") == 0) {
-            t.set(key, "0", false);
-            r.i += 5;
-        } else if (json.compare(r.i, 4, "null") == 0) {
-            r.i += 4;
-        } else if (c == '-' || c == '+' || c == '.' || std::isdigit(static_cast<unsigned char>(c))) {
-            const std::size_t b = r.i;
-            while (r.i < json.size() && (std::isdigit(static_cast<unsigned char>(json[r.i])) ||
-                                         std::strchr("+-.eE", json[r.i])))
-                ++r.i;
-            const std::string num(json.substr(b, r.i - b));
-            if (!isNumber(num)) return r.fail("bad number"), bad();
-            t.set(key, num, false);
-        } else {
-            return r.fail("unsupported value (settings.json is a flat object)"), bad();
+    std::string err;
+    const auto root = json::parse(text, &err);
+    if (!root) return fail(err);
+    if (!root->isObject()) return fail("expected an object");
+    PrefsTable t;
+    for (const auto& [key, v] : root->object) {
+        switch (v.type) {
+            case json::Value::Type::String: t.set(key, v.str, true); break;
+            case json::Value::Type::Bool: t.set(key, v.b ? "1" : "0", false); break;
+            case json::Value::Type::Number: t.set(key, v.str, false); break;  // the text as written
+            case json::Value::Type::Null: break;
+            default: return fail("\"" + key + "\": unsupported value (settings.json is a flat object)");
         }
-        r.ws();
-        if (r.i < json.size() && json[r.i] == ',') {
-            ++r.i;
-            continue;
-        }
-        if (r.i < json.size() && json[r.i] == '}') return t;
-        return r.fail("expected ',' or '}'"), bad();
     }
+    return t;
 }
 
 std::string PrefsTable::toJson() const {
     std::string out = "{\n";
     std::size_t n = 0;
     for (const auto& [lk, e] : values_) {
-        out += "  " + jsonEscape(e.key) + ": ";
-        out += (!e.quoted && isNumber(e.value)) ? e.value : jsonEscape(e.value);
+        out += "  " + json::quote(e.key) + ": ";
+        out += (!e.quoted && isJsonNumber(e.value)) ? e.value : json::quote(e.value);
         out += ++n < values_.size() ? ",\n" : "\n";
     }
     return out + "}\n";
@@ -552,22 +446,7 @@ bool mergeSettingsFile(const std::string& settingsPath, const PrefsTable& entrie
         merged = *t;
     }
     for (const auto& [lk, e] : entries.entries()) merged.set(e.key, e.value, e.quoted);
-
-    fs::create_directories(fs::path(settingsPath).parent_path(), ec);
-    if (ec) return fail("cannot create " + fs::path(settingsPath).parent_path().string() + ": " + ec.message());
-    // Per process: a test instance writing the same file never shares our temporary.
-    const std::string tmp = settingsPath + "." + std::to_string(::getpid()) + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::out | std::ios::binary | std::ios::trunc);
-        out << merged.toJson();
-        out.close();  // a failed flush (disk full) shows here, before the rename
-        if (!out) {
-            fs::remove(tmp, ec);
-            return fail("cannot write " + tmp);
-        }
-    }
-    fs::rename(tmp, settingsPath, ec);
-    if (ec) return fail("cannot rename " + tmp + ": " + ec.message());
+    if (std::string err = writeFileAtomic(settingsPath, merged.toJson()); !err.empty()) return fail(std::move(err));
     return true;
 }
 

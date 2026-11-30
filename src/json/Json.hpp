@@ -1,7 +1,7 @@
 #pragma once
-// Minimal JSON for the web API: a streaming writer for responses and a small
-// DOM parser for request bodies (objects, arrays, strings, numbers, bools,
-// null; UTF-8 passed through, \uXXXX decoded to UTF-8). Depth-limited.
+// Minimal JSON, the one reader and writer for every JSON reforce reads or writes (web API, settings.json, the lyrics
+// sidecars, the Nanoleaf files): a streaming writer and a small DOM parser (strict RFC 8259: objects, arrays,
+// strings, numbers, bools, null; UTF-8 passed through, \uXXXX decoded to UTF-8). Depth-limited.
 
 #include <cstddef>
 #include <optional>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace reforce::web::json {
+namespace reforce::json {
 
 // `s` as a JSON string literal (with quotes).
 std::string quote(std::string_view s);
@@ -55,7 +55,7 @@ struct Value {
     Type type = Type::Null;
     bool b = false;
     double num = 0;
-    std::string str;
+    std::string str;  // a String's text; a Number's text as written ("0.10", "1e3": settings keep it)
     std::vector<Value> array;
     std::vector<std::pair<std::string, Value>> object;
 
@@ -70,4 +70,4 @@ struct Value {
 
 std::optional<Value> parse(std::string_view text, std::string* error = nullptr, int maxDepth = 32);
 
-}  // namespace reforce::web::json
+}  // namespace reforce::json

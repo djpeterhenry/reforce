@@ -421,12 +421,17 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         const auto eq = value.find('=');
         const int id = std::atoi(value.substr(0, eq).c_str());
         const std::string v = value.substr(eq + 1) == "clear" ? std::string() : value.substr(eq + 1);
-        const sync::LiveDrop* d = liveDrops_.setVerdict(id, v);
-        if (!d) return "dropverdict: that drop is no longer in the list";
-        if (d->title.empty() || d->position < 0) return "dropverdict: no song known for that drop (needs rkbx_link)";
+        // Checked before the verdict is set: one that cannot be saved is not shown in the panel either.
+        const auto& drops = liveDrops_.list();
+        const auto found = std::find_if(drops.begin(), drops.end(), [&](const sync::LiveDrop& x) { return x.id == id; });
+        if (found == drops.end()) return "dropverdict: that drop is no longer in the list";
+        if (found->title.empty() || found->position < 0)
+            return "dropverdict: no song known for that drop (needs rkbx_link)";
         const char* home = std::getenv("HOME");
         const std::string path = home && *home ? std::string(home) + "/reforce/drops/live.jsonl" : std::string();
         if (path.empty()) return "dropverdict: no home folder";
+        const sync::LiveDrop* d = liveDrops_.setVerdict(id, v);
+        if (!d) return "dropverdict: unknown verdict \"" + v + "\"";
         // Appended off the render thread, in order (a quick ✓ then ? lands as two lines, the last one counting).
         fileJobs_->post([path, line = sync::liveVerdictLine(*d)] {
             std::string err;

@@ -1,8 +1,12 @@
 #include "engine/FileJobs.hpp"
 
+#include <fcntl.h>
 #include <pthread.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <system_error>
 
 namespace reforce::engine {
@@ -52,20 +56,31 @@ void FileJobs::run() {
     idle_.notify_all();
 }
 
-std::string writeFileAtomic(const std::filesystem::path& path, const std::string& text) {
+std::string writeFileAtomic(const std::filesystem::path& path, std::string_view text, unsigned mode) {
     namespace fs = std::filesystem;
     std::error_code ec;
     if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) return "cannot create " + path.parent_path().string() + ": " + ec.message();
     }
-    const fs::path tmp = path.string() + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return "cannot write " + tmp.string();
-    const bool wrote = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !wrote) {
+    // Hidden (folder scans never list it) and per process (a test instance writing the same file never shares it).
+    const fs::path tmp = path.parent_path() / ("." + path.filename().string() + "." + std::to_string(::getpid()) + ".tmp");
+    fs::remove(tmp, ec);  // a stale one (a crash) would keep its old mode through O_CREAT
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(mode));
+    if (fd < 0) return "cannot write " + tmp.string() + ": " + std::strerror(errno);
+    std::size_t done = 0;
+    errno = 0;
+    while (done < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        done += std::size_t(n);
+    }
+    const int writeErr = done == text.size() ? 0 : errno ? errno : EIO;
+    if (::close(fd) != 0 || writeErr) {
+        const std::string why = std::strerror(writeErr ? writeErr : errno);
         fs::remove(tmp, ec);
-        return "cannot write " + tmp.string();
+        return "cannot write " + path.string() + ": " + why;
     }
     fs::rename(tmp, path, ec);
     if (ec) {

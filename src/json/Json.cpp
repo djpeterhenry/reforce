@@ -1,10 +1,10 @@
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
-namespace reforce::web::json {
+namespace reforce::json {
 
 std::string quote(std::string_view s) {
     std::string out;
@@ -221,9 +221,9 @@ private:
                 return false;
             }
         }
-        const std::string s(t_.substr(start, i_ - start));
         v.type = Value::Type::Number;
-        v.num = std::strtod(s.c_str(), nullptr);
+        v.str = std::string(t_.substr(start, i_ - start));
+        v.num = std::strtod(v.str.c_str(), nullptr);
         return true;
     }
     static void utf8(std::string& out, unsigned cp) {
@@ -384,4 +384,4 @@ std::optional<Value> parse(std::string_view text, std::string* error, int maxDep
     return Parser(text, maxDepth).run(error);
 }
 
-}  // namespace reforce::web::json
+}  // namespace reforce::json

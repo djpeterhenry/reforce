@@ -70,7 +70,7 @@ add_library(reforce_engine STATIC
 target_include_directories(reforce_engine PUBLIC src)
 target_link_libraries(reforce_engine PRIVATE cgltf)
 target_compile_options(reforce_engine PRIVATE ${REFORCE_WARNINGS})
-target_link_libraries(reforce_engine PUBLIC reforce_scene)
+target_link_libraries(reforce_engine PUBLIC reforce_scene reforce_json)
 
 # GPU scene passes + PNG I/O live in reforce_render.
 target_sources(reforce_render PRIVATE

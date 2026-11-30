@@ -18,12 +18,12 @@
 
 #include <httplib.h>
 
+#include "engine/FileJobs.hpp"  // writeFileAtomic
 #include "engine/Log.hpp"
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 
 namespace reforce::lights {
 
-namespace json = web::json;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -68,21 +68,9 @@ bool saveDeviceConfig(const std::filesystem::path& path, const DeviceConfig& cfg
     w.beginObject().field("host", cfg.host).field("port", cfg.port).field("auth_token", cfg.token);
     if (cfg.udpPort != 60222) w.field("udpPort", cfg.udpPort);
     w.endObject();
-    const std::filesystem::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) {
-            if (error) *error = "cannot write " + tmp.string();
-            return false;
-        }
-        f << w.str() << "\n";
-    }
-    std::error_code ec;
-    std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                                 std::filesystem::perm_options::replace, ec);
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        if (error) *error = ec.message();
+    // Owner-only from the start: it holds the panels' auth token.
+    if (std::string err = engine::writeFileAtomic(path, w.str() + "\n", 0600); !err.empty()) {
+        if (error) *error = std::move(err);
         return false;
     }
     return true;

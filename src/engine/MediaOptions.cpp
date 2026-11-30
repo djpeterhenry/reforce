@@ -1,5 +1,7 @@
 #include "engine/MediaOptions.hpp"
 
+#include "engine/FileJobs.hpp"  // writeFileAtomic
+
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -150,19 +152,7 @@ std::string setMediaColorKey(const std::filesystem::path& movie, bool colorKey) 
     }
     if (out == text) return {};
     // Written beside it and renamed, so a movie starting meanwhile never reads half a file.
-    const fs::path tmp = path.parent_path() / ("." + path.filename().string() + ".tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return "cannot write " + path.filename().string();
-        f << out;
-        if (!f.flush()) return "cannot write " + path.filename().string();
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        fs::remove(tmp, ec);
-        return "cannot write " + path.filename().string();
-    }
-    return {};
+    return writeFileAtomic(path, out);
 }
 
 namespace {

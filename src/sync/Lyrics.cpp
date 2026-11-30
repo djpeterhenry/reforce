@@ -9,219 +9,32 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
-#include <variant>
+
+#include "json/Json.hpp"
 
 namespace reforce::sync {
 
 namespace {
 
-// ---------------------------------------------------------------- a small JSON reader (the two lyrics files)
+// ---------------------------------------------------------------- reading the lyrics files' JSON
 
-struct Json;
-using JsonArray = std::vector<Json>;
-using JsonObject = std::vector<std::pair<std::string, Json>>;
-struct Json {
-    std::variant<std::nullptr_t, bool, double, std::string, JsonArray, JsonObject> v;
-    const Json* get(std::string_view key) const {
-        if (const auto* o = std::get_if<JsonObject>(&v))
-            for (const auto& [k, val] : *o)
-                if (k == key) return &val;
-        return nullptr;
-    }
-    double num(std::string_view key, double def = 0) const {
-        const Json* j = get(key);
-        const double* d = j ? std::get_if<double>(&j->v) : nullptr;
-        return d && std::isfinite(*d) ? *d : def;
-    }
-    std::string str(std::string_view key) const {
-        const Json* j = get(key);
-        const std::string* s = j ? std::get_if<std::string>(&j->v) : nullptr;
-        return s ? *s : std::string();
-    }
-    bool flag(std::string_view key) const {
-        const Json* j = get(key);
-        const bool* b = j ? std::get_if<bool>(&j->v) : nullptr;
-        return b && *b;
-    }
-    const JsonArray* arr(std::string_view key) const {
-        const Json* j = get(key);
-        return j ? std::get_if<JsonArray>(&j->v) : nullptr;
-    }
-};
+using json::Value;
 
-struct Reader {
-    std::string_view s;
-    std::size_t i = 0;
-    std::string err;
-    int depth = 0;
-
-    bool fail(const char* m) {
-        if (err.empty()) err = std::string(m) + " at offset " + std::to_string(i);
-        return false;
-    }
-    void ws() {
-        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-    }
-    static void utf8(std::string& out, unsigned cp) {
-        if (cp < 0x80) {
-            out.push_back(char(cp));
-        } else if (cp < 0x800) {
-            out.push_back(char(0xC0 | (cp >> 6)));
-            out.push_back(char(0x80 | (cp & 0x3F)));
-        } else if (cp < 0x10000) {
-            out.push_back(char(0xE0 | (cp >> 12)));
-            out.push_back(char(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(char(0x80 | (cp & 0x3F)));
-        } else {
-            out.push_back(char(0xF0 | (cp >> 18)));
-            out.push_back(char(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back(char(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(char(0x80 | (cp & 0x3F)));
-        }
-    }
-    bool hex4(unsigned& cp) {
-        if (i + 4 > s.size()) return fail("bad \\u escape");
-        cp = 0;
-        for (int k = 0; k < 4; ++k) {
-            const char c = s[i++];
-            cp <<= 4;
-            if (c >= '0' && c <= '9') cp |= unsigned(c - '0');
-            else if (c >= 'a' && c <= 'f') cp |= unsigned(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') cp |= unsigned(c - 'A' + 10);
-            else return fail("bad \\u escape");
-        }
-        return true;
-    }
-    bool str(std::string& out) {
-        if (i >= s.size() || s[i] != '"') return fail("expected string");
-        ++i;
-        while (i < s.size() && s[i] != '"') {
-            const char c = s[i++];
-            if (c != '\\') {
-                out.push_back(c);
-                continue;
-            }
-            if (i >= s.size()) return fail("bad escape");
-            const char e = s[i++];
-            switch (e) {
-                case 'n': out.push_back('\n'); break;
-                case 'r': out.push_back('\r'); break;
-                case 't': out.push_back('\t'); break;
-                case 'b': out.push_back('\b'); break;
-                case 'f': out.push_back('\f'); break;
-                case 'u': {
-                    unsigned cp = 0;
-                    if (!hex4(cp)) return false;
-                    // A surrogate pair (emoji and the like): two escapes, one code point.
-                    if (cp >= 0xD800 && cp < 0xDC00 && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') {
-                        i += 2;
-                        unsigned lo = 0;
-                        if (!hex4(lo)) return false;
-                        if (lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                    }
-                    utf8(out, cp);
-                    break;
-                }
-                default: out.push_back(e); break;  // \" \\ \/
-            }
-        }
-        if (i >= s.size()) return fail("unterminated string");
-        ++i;
-        return true;
-    }
-    bool value(Json& out) {
-        if (++depth > 64) return fail("nested too deep");
-        ws();
-        if (i >= s.size()) return fail("unexpected end");
-        const char c = s[i];
-        bool ok = true;
-        if (c == '{') {
-            ++i;
-            JsonObject o;
-            ws();
-            if (i < s.size() && s[i] == '}') {
-                ++i;
-            } else {
-                for (;;) {
-                    ws();
-                    std::string k;
-                    if (!str(k)) return false;
-                    ws();
-                    if (i >= s.size() || s[i] != ':') return fail("expected ':'");
-                    ++i;
-                    Json v;
-                    if (!value(v)) return false;
-                    o.emplace_back(std::move(k), std::move(v));
-                    ws();
-                    if (i < s.size() && s[i] == ',') { ++i; continue; }
-                    if (i < s.size() && s[i] == '}') { ++i; break; }
-                    return fail("expected ',' or '}'");
-                }
-            }
-            out.v = std::move(o);
-        } else if (c == '[') {
-            ++i;
-            JsonArray a;
-            ws();
-            if (i < s.size() && s[i] == ']') {
-                ++i;
-            } else {
-                for (;;) {
-                    Json v;
-                    if (!value(v)) return false;
-                    a.push_back(std::move(v));
-                    ws();
-                    if (i < s.size() && s[i] == ',') { ++i; continue; }
-                    if (i < s.size() && s[i] == ']') { ++i; break; }
-                    return fail("expected ',' or ']'");
-                }
-            }
-            out.v = std::move(a);
-        } else if (c == '"') {
-            std::string t;
-            ok = str(t);
-            out.v = std::move(t);
-        } else if (s.compare(i, 4, "true") == 0) {
-            i += 4;
-            out.v = true;
-        } else if (s.compare(i, 5, "false") == 0) {
-            i += 5;
-            out.v = false;
-        } else if (s.compare(i, 4, "null") == 0) {
-            i += 4;
-            out.v = nullptr;
-        } else if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
-            std::size_t j = i;
-            while (j < s.size() && (std::isdigit(static_cast<unsigned char>(s[j])) || s[j] == '-' || s[j] == '+' ||
-                                    s[j] == '.' || s[j] == 'e' || s[j] == 'E'))
-                ++j;
-            const std::string num(s.substr(i, j - i));
-            char* end = nullptr;
-            const double d = std::strtod(num.c_str(), &end);
-            if (!end || *end) return fail("bad number");
-            out.v = d;
-            i = j;
-        } else {
-            return fail("unexpected character");
-        }
-        --depth;
-        return ok;
-    }
-};
-
-std::optional<Json> parse(std::string_view text, std::string* error) {
-    Reader r{text, 0, {}, 0};
-    Json j;
-    if (!r.value(j)) {
-        if (error) *error = r.err;
-        return std::nullopt;
-    }
-    r.ws();
-    if (r.i != text.size()) {
-        if (error) *error = "trailing characters at offset " + std::to_string(r.i);
-        return std::nullopt;
-    }
-    return j;
+double num(const Value& o, std::string_view key, double def = 0) {
+    const Value* v = o.get(key);
+    return v && v->isNumber() && std::isfinite(v->num) ? v->num : def;
+}
+std::string str(const Value& o, std::string_view key) {
+    const Value* v = o.get(key);
+    return v && v->isString() ? v->str : std::string();
+}
+bool flag(const Value& o, std::string_view key) {
+    const Value* v = o.get(key);
+    return v && v->isBool() && v->b;
+}
+const std::vector<Value>* arr(const Value& o, std::string_view key) {
+    const Value* v = o.get(key);
+    return v && v->isArray() ? &v->array : nullptr;
 }
 
 bool readFile(const std::string& path, std::string& out) {
@@ -259,27 +72,27 @@ std::string LyricLine::text() const {
     return s;
 }
 
-std::optional<LyricsSong> parseLyricsSidecar(std::string_view json, std::string* error) {
-    auto j = parse(json, error);
+std::optional<LyricsSong> parseLyricsSidecar(std::string_view text, std::string* error) {
+    auto j = json::parse(text, error);
     if (!j) return std::nullopt;
-    if (!std::holds_alternative<JsonObject>(j->v)) {
+    if (!j->isObject()) {
         if (error) *error = "not a JSON object";
         return std::nullopt;
     }
     LyricsSong song;
-    song.artist = j->str("artist");
-    song.title = j->str("title");
-    song.offset = j->num("offset");
-    song.reviewed = j->flag("reviewed");
-    if (const JsonArray* lines = j->arr("lines")) {
-        for (const Json& l : *lines) {
+    song.artist = str(*j, "artist");
+    song.title = str(*j, "title");
+    song.offset = num(*j, "offset");
+    song.reviewed = flag(*j, "reviewed");
+    if (const auto* lines = arr(*j, "lines")) {
+        for (const Value& l : *lines) {
             LyricLine line;
-            if (const JsonArray* words = l.arr("words")) {
-                for (const Json& w : *words) {
+            if (const auto* words = arr(l, "words")) {
+                for (const Value& w : *words) {
                     LyricWord word;
-                    word.t0 = w.num("t0", NAN);
-                    word.t1 = w.num("t1", NAN);
-                    word.text = w.str("text");
+                    word.t0 = num(w, "t0", NAN);
+                    word.t1 = num(w, "t1", NAN);
+                    word.text = str(w, "text");
                     // Words are laid out one space apart: a word must not hold one itself.
                     std::replace_if(word.text.begin(), word.text.end(),
                                     [](char c) { return std::isspace(static_cast<unsigned char>(c)); }, '_');
@@ -302,21 +115,21 @@ std::optional<LyricsSong> parseLyricsSidecar(std::string_view json, std::string*
     return song;
 }
 
-std::optional<std::vector<LyricsIndexEntry>> parseLyricsIndex(std::string_view json, std::string* error) {
-    auto j = parse(json, error);
+std::optional<std::vector<LyricsIndexEntry>> parseLyricsIndex(std::string_view text, std::string* error) {
+    auto j = json::parse(text, error);
     if (!j) return std::nullopt;
-    const JsonArray* songs = j->arr("songs");
+    const auto* songs = arr(*j, "songs");
     if (!songs) {
         if (error) *error = "no \"songs\" list";
         return std::nullopt;
     }
     std::vector<LyricsIndexEntry> out;
-    for (const Json& s : *songs) {
+    for (const Value& s : *songs) {
         LyricsIndexEntry e;
-        e.artist = s.str("artist");
-        e.title = s.str("title");
-        e.file = s.str("file");
-        e.reviewed = s.flag("reviewed");
+        e.artist = str(s, "artist");
+        e.title = str(s, "title");
+        e.file = str(s, "file");
+        e.reviewed = flag(s, "reviewed");
         // Only plain names inside the folder.
         if (e.file.empty() || e.file.find('/') != std::string::npos || e.file.rfind("..", 0) == 0) continue;
         out.push_back(std::move(e));
@@ -344,25 +157,25 @@ std::string lyricsKey(const std::string& artist, const std::string& title) {
 
 // ---------------------------------------------------------------- Phrase restarts
 
-std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(std::string_view json,
+std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(std::string_view text,
                                                                                std::string* error) {
-    auto j = parse(json, error);
+    auto j = json::parse(text, error);
     if (!j) return std::nullopt;
-    const JsonArray* songs = j->arr("songs");
+    const auto* songs = arr(*j, "songs");
     if (!songs) {
         if (error) *error = "no \"songs\" list";
         return std::nullopt;
     }
     std::map<std::string, std::vector<double>> out;
-    for (const Json& s : *songs) {
-        const std::string title = s.str("title");
-        const JsonArray* rs = s.arr("restarts");
+    for (const Value& s : *songs) {
+        const std::string title = str(s, "title");
+        const auto* rs = arr(s, "restarts");
         if (title.empty() || !rs) continue;
         std::vector<double> ts;
-        for (const Json& r : *rs)
-            if (const double* d = std::get_if<double>(&r.v); d && std::isfinite(*d) && *d >= 0) ts.push_back(*d);
+        for (const Value& r : *rs)
+            if (r.isNumber() && std::isfinite(r.num) && r.num >= 0) ts.push_back(r.num);
         std::sort(ts.begin(), ts.end());
-        if (!ts.empty()) out[lyricsKey(s.str("artist"), title)] = std::move(ts);
+        if (!ts.empty()) out[lyricsKey(str(s, "artist"), title)] = std::move(ts);
     }
     return out;
 }

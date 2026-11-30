@@ -7,7 +7,7 @@
 #include <fstream>
 
 #include "web/Api.hpp"
-#include "web/Json.hpp"
+#include "json/Json.hpp"
 
 using namespace reforce;
 using engine::CommandType;
@@ -15,7 +15,7 @@ using engine::Layer;
 namespace fs = std::filesystem;
 
 TEST_CASE("json: parse objects, arrays, escapes, numbers; reject garbage") {
-    auto v = web::json::parse(R"( {"a": [1, -2.5e1, true, null], "s": "x\"y\\é😀", "o": {}} )");
+    auto v = json::parse(R"( {"a": [1, -2.5e1, true, null], "s": "x\"y\\é😀", "o": {}} )");
     REQUIRE(v);
     REQUIRE(v->get("a"));
     CHECK(v->get("a")->array.size() == 4);
@@ -25,27 +25,27 @@ TEST_CASE("json: parse objects, arrays, escapes, numbers; reject garbage") {
     CHECK(v->get("o")->isObject());
     CHECK(!v->get("missing"));
     for (const char* bad : {"", "{", "{\"a\":}", "[1,]", "{\"a\":1} x", "\"\x01\"", "01x", "tru", "{'a':1}"})
-        CHECK_MESSAGE(!web::json::parse(bad), bad);
+        CHECK_MESSAGE(!json::parse(bad), bad);
     std::string deep(100, '[');
     deep += std::string(100, ']');
     std::string err;
-    CHECK(!web::json::parse(deep, &err));
+    CHECK(!json::parse(deep, &err));
     CHECK(err.find("deep") != std::string::npos);
 }
 
 TEST_CASE("json: writer escapes and round-trips") {
-    web::json::Writer w;
+    json::Writer w;
     w.beginObject().field("name", "a\"b\n\x01").field("n", 1.5).field("i", 3).field("b", false);
     w.key("arr").stringArray({"x", "y"});
     w.field("nan", std::nan("")).endObject();
     CHECK(w.str() == R"({"name":"a\"b\n\u0001","n":1.5,"i":3,"b":false,"arr":["x","y"],"nan":null})");
-    auto v = web::json::parse(w.str());
+    auto v = json::parse(w.str());
     REQUIRE(v);
     CHECK(v->get("name")->str == "a\"b\n\x01");
 }
 
 TEST_CASE("json: writer keeps large numbers whole (wall-clock times), small ones short") {
-    web::json::Writer w;
+    json::Writer w;
     w.beginObject().field("epoch", 1764443123.4).field("ms", 1764443123456.0).field("bass", 0.123456789);
     w.field("big", 123456.0).endObject();
     CHECK(w.str() == R"({"epoch":1764443123.4,"ms":1764443123456,"bass":0.123457,"big":123456})");
@@ -76,7 +76,7 @@ TEST_CASE("state JSON: layers, slideshow summary, stable form omits volatile fie
     s.layers = {ws, ff};
     s.recentLog = {"1.00 hello"};
 
-    auto v = web::json::parse(web::stateToJson(s));
+    auto v = json::parse(web::stateToJson(s));
     REQUIRE(v);
     CHECK(v->get("fps")->num == doctest::Approx(59.9));
     CHECK(v->get("theme")->str == "In the Club");
@@ -105,11 +105,11 @@ TEST_CASE("state JSON: layers, slideshow summary, stable form omits volatile fie
     CHECK(web::stateToJson(s, true) == web::stateToJson(later, true));
     later.layers[1].transitioning = false;
     CHECK(web::stateToJson(s, true) != web::stateToJson(later, true));
-    CHECK(!web::json::parse(web::stateToJson(s, true))->get("simTime"));
-    CHECK(!web::json::parse(web::stateToJson(s, true))->get("layers")->array[1].get("progress"));
+    CHECK(!json::parse(web::stateToJson(s, true))->get("simTime"));
+    CHECK(!json::parse(web::stateToJson(s, true))->get("layers")->array[1].get("progress"));
 
     // Live event: the fast-changing part only.
-    auto live = web::json::parse(web::liveToJson(s));
+    auto live = json::parse(web::liveToJson(s));
     REQUIRE(live);
     CHECK(live->get("simTime"));
     CHECK(!live->get("theme"));
@@ -259,7 +259,7 @@ TEST_CASE("library: configs per type with categories, parenthesized") {
     CHECK(ff->configs[1].id == "HAL/Crop Spiral");
     CHECK(ff->configs[1].categories == std::vector<std::string>{"Spin"});
 
-    auto v = web::json::parse(web::libraryToJson(lib));
+    auto v = json::parse(web::libraryToJson(lib));
     REQUIRE(v);
     const auto& layers = v->get("layers")->array;
     REQUIRE(layers.size() == 8);  // ... particle, sprite, object (solids and organics), dancer
@@ -311,7 +311,7 @@ TEST_CASE("library: solids from reforce's content/ and reforce.Solid.Dir; conten
     CHECK(solids->configs[2].id == "Extra/Mine");
     CHECK(!solids->configs[2].beat);
     {
-        auto v = web::json::parse(web::libraryToJson(lib));
+        auto v = json::parse(web::libraryToJson(lib));
         REQUIRE(v);
         const auto& cfgs = v->get("layers")->array.at(6).get("configs")->array;
         REQUIRE(cfgs.size() == 3);
@@ -369,9 +369,9 @@ TEST_CASE("library: organics come in groups (categories), each with the theme th
     CHECK(org->groups[0].theme == "Objects: Trees");
     CHECK(org->groups[1].name == "Pendulums");
     CHECK(org->groups[1].theme.empty());  // no theme for it
-    auto v = web::json::parse(web::libraryToJson(lib));
+    auto v = json::parse(web::libraryToJson(lib));
     REQUIRE(v);
-    const web::json::Value* layer = nullptr;
+    const json::Value* layer = nullptr;
     for (const auto& l : v->get("layers")->array)
         if (l.get("key")->str == "object") layer = &l;
     REQUIRE(layer);
@@ -399,12 +399,12 @@ TEST_CASE("library: organics come in groups (categories), each with the theme th
 TEST_CASE("library: empty scenes dir") {
     const web::Library lib = web::buildLibrary({});
     CHECK(lib.layers.empty());
-    CHECK(web::json::parse(web::libraryToJson(lib)));
+    CHECK(json::parse(web::libraryToJson(lib)));
 }
 
 TEST_CASE("state JSON: perf stats (Phase 5D) only when present, never in the stable form") {
     engine::EngineState s;
-    auto v = web::json::parse(web::stateToJson(s));
+    auto v = json::parse(web::stateToJson(s));
     REQUIRE(v);
     CHECK(!v->get("perf"));
     s.perf.valid = true;
@@ -415,7 +415,7 @@ TEST_CASE("state JSON: perf stats (Phase 5D) only when present, never in the sta
     s.perf.histEdges = {1, 2};
     s.perf.hist = {10, 20, 30};
     s.perf.lastHitch = "frame 9";
-    v = web::json::parse(web::stateToJson(s));
+    v = json::parse(web::stateToJson(s));
     REQUIRE(v);
     const auto* p = v->get("perf");
     REQUIRE(p);
@@ -424,7 +424,7 @@ TEST_CASE("state JSON: perf stats (Phase 5D) only when present, never in the sta
     CHECK(p->get("p99")->num == doctest::Approx(4.5));
     CHECK(p->get("hist")->array.size() == 3);
     CHECK(p->get("lastHitch")->str == "frame 9");
-    CHECK(!web::json::parse(web::stateToJson(s, true))->get("perf"));
+    CHECK(!json::parse(web::stateToJson(s, true))->get("perf"));
 }
 
 TEST_CASE("video commands (Phase 5F): text form, JSON, validation, state and sources JSON") {
@@ -594,9 +594,9 @@ TEST_CASE("web api: look commands (JSON and text) and look state") {
     lc.toggleAB();  // slot B = done right
     s.look = lc.state();
     s.look.fieldPrecision = "double";
-    auto doc = web::json::parse(web::stateToJson(s, true));
+    auto doc = json::parse(web::stateToJson(s, true));
     REQUIRE(doc);
-    const web::json::Value* look = doc->get("look");
+    const json::Value* look = doc->get("look");
     REQUIRE(look);
     CHECK(look->get("current")->get("intensity")->str == "hq");
     CHECK(look->get("current")->get("thinlines")->str == "smooth");
@@ -675,7 +675,7 @@ TEST_CASE("rhythm (PLAN 5O): beatset commands, their settings, and the rhythm st
     s.rhythm.kickZoom = 0.01;
     s.rhythm.breakdown = true;
     s.rhythm.build = 0.4;
-    auto v = web::json::parse(web::stateToJson(s));
+    auto v = json::parse(web::stateToJson(s));
     REQUIRE(v);
     const auto* rh = v->get("rhythm");
     REQUIRE(rh);
@@ -685,7 +685,7 @@ TEST_CASE("rhythm (PLAN 5O): beatset commands, their settings, and the rhythm st
     CHECK(rh->get("quantize")->str == "phrase");
     CHECK(rh->get("kickZoom")->num == doctest::Approx(0.01));
     CHECK(rh->get("breakdown")->b);
-    auto live = web::json::parse(web::liveToJson(s));
+    auto live = json::parse(web::liveToJson(s));
     REQUIRE(live);
     CHECK(live->get("rhythm")->get("build")->num == doctest::Approx(0.4));
     // The live part is left out of the stable state (a bar change is not a state change).

@@ -95,6 +95,27 @@ TEST_CASE("prefs: JSON round trip") {
     CHECK(!PrefsTable::parseJson("[1,2]").has_value());
 }
 
+TEST_CASE("prefs: numbers keep their text; what is not a JSON number goes quoted, so the file reads back") {
+    PrefsTable t;
+    t.set("A", "0.10", false);
+    t.set("B", "1e3", false);
+    t.set("C", ".5", false);  // strtod takes these, JSON does not
+    t.set("D", "+1", false);
+    t.set("E", "0x10", false);
+    const std::string json = t.toJson();
+    CHECK(json.find("\"A\": 0.10") != std::string::npos);
+    CHECK(json.find("\"B\": 1e3") != std::string::npos);
+    CHECK(json.find("\"C\": \".5\"") != std::string::npos);
+    std::string err;
+    auto back = PrefsTable::parseJson(json, &err);
+    REQUIRE_MESSAGE(back.has_value(), err);
+    CHECK(back->get("A") == "0.10");
+    CHECK(back->get("B") == "1e3");
+    CHECK(back->number("C", 0) == 0.5);
+    CHECK(back->number("D", 0) == 1);
+    CHECK(back->toJson() == json);
+}
+
 TEST_CASE("prefs: importer copies only the supported keys and merges") {
     const fs::path gf = scratch("gforce.txt"), js = scratch("settings.json");
     fs::remove(js);

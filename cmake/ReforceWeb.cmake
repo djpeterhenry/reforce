@@ -36,7 +36,6 @@ add_custom_command(
     VERBATIM)
 
 add_library(reforce_web STATIC
-    src/web/Json.cpp
     src/web/Api.cpp
     src/web/WebServer.cpp
     src/web/UiAssets.cpp

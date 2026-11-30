@@ -239,8 +239,60 @@ TEST_CASE("file jobs: run in order; the destructor finishes what is queued") {
     REQUIRE(order.size() == 50);
     for (int i = 0; i < 50; ++i) CHECK(order[std::size_t(i)] == i);
     CHECK(std::filesystem::file_size(dir / "sub" / "a.txt") == 5);
-    CHECK_FALSE(std::filesystem::exists(dir / "sub" / "a.txt.tmp"));
+    // Nothing but the file (no temporary left).
+    int files = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir / "sub")) files += (void(e), 1);
+    CHECK(files == 1);
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("atomic writes: a secret's mode from the start; a failed write leaves no temporary") {
+    namespace fs = std::filesystem;
+    const auto dir = freshDir("atomic");
+    using reforce::engine::writeFileAtomic;
+    CHECK(writeFileAtomic(dir / "token.json", "{}\n", 0600).empty());
+    CHECK((fs::status(dir / "token.json").permissions() & fs::perms::all) ==
+          (fs::perms::owner_read | fs::perms::owner_write));
+    CHECK(writeFileAtomic(dir / "token.json", "{\"a\":1}\n", 0600).empty());  // over the old one
+    CHECK(fs::file_size(dir / "token.json") == 8);
+    // A folder where the file should go: the rename fails, and the temporary goes.
+    fs::create_directories(dir / "taken" / "inside");
+    CHECK_FALSE(writeFileAtomic(dir / "taken", "x").empty());
+    int files = 0;
+    for (const auto& e : fs::directory_iterator(dir)) files += (void(e), 1);
+    CHECK(files == 2);  // token.json and taken/
+    fs::remove_all(dir);
+}
+
+TEST_CASE("guest book: a new name that only changes case keeps the guest's file") {
+    namespace fs = std::filesystem;
+    const auto dir = freshDir("guestbook-case");
+    {
+        reforce::web::GuestBook book(dir);
+        CHECK(book.save("id-bob", "bob", "Vers=100\nStyle=\"jazz\"\nName=\"bob\"\n", 1000).empty());
+        CHECK(book.save("id-bob", "Bob", "Vers=100\nStyle=\"jazz\"\nName=\"Bob\"\n", 2000).empty());
+    }
+    reforce::web::GuestBook again(dir);  // what a restart finds
+    const auto* g = again.find("id-bob");
+    REQUIRE(g);
+    CHECK(g->name == "Bob");
+    CHECK(again.sceneText("id-bob").has_value());
+    fs::remove_all(dir);
+}
+
+TEST_CASE("guests: a long name is cut between characters, never inside one") {
+    // 24 characters (the service's limit), 3 bytes each: 72 bytes, cut to 48 = 16 whole characters.
+    std::string name;
+    for (int i = 0; i < 24; ++i) name += "\xE3\x81\x82";  // あ
+    const std::string body = R"({"seq":1,"checkins":[{"seq":1,"id":"a1","name":")" + name +
+                             R"(","dancer":{"Style":"disco"}}],"messages":[{"seq":1,"id":"a1","text":")" + name + R"("}]})";
+    auto p = reforce::web::parseGuestPoll(body);
+    REQUIRE(p);
+    REQUIRE(p->arrivals.size() == 1);
+    CHECK(p->arrivals[0].name.size() == 48);
+    CHECK(p->arrivals[0].name == name.substr(0, 48));
+    REQUIRE(p->messages.size() == 1);
+    CHECK(p->messages[0].text == name);  // 72 bytes: under the message limit, kept whole
 }
 
 TEST_CASE("guest book: file names from guests' names") {
