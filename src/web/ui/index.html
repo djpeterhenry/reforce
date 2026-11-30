@@ -306,6 +306,7 @@
           <span>Decay <b id="rhDecayVal">120 ms</b></span><input type="range" id="rhDecay" min="40" max="600" step="10"></label>
       </div>
       <h3 class="rh-sub" title="A breakdown is several beats with much less bass than usual; the drop is the bass coming back. Scenes read SYNC_BUILD (0..1 through a breakdown) and SYNC_DROP (1 at a drop, fading over a bar). A drop also tells the phrase clock a phrase starts there.">Drops <span class="kickmeter build" aria-hidden="true"><i id="rhBuild"></i></span> <span class="rh-drop" id="rhDropText">–</span></h3>
+      <ul class="rh-drops" id="rhDropList" aria-label="Recent drops" title="The last drops the detector fired, newest first: the song and where in it. ✗ = not a drop, ✓ = right, ? = not sure (click again to take it back). Saved to ~/reforce/drops/live.jsonl; tools/drop_review counts them as if marked on its review page."></ul>
       <div class="row buttons">
         <button class="toggle" id="rhDropSwitch" aria-pressed="false" title="On a drop, cut FlowField, WaveShape and ColorMap to their next configs (0.4 s). Saved to settings.json (reforce.Drop.Switch).">On a drop: change scenes</button>
       </div>

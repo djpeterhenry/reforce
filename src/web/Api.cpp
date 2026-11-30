@@ -610,6 +610,11 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     w.field("phrase", r.phrase).field("barInPhrase", r.barInPhrase).field("bpm", r.bpm);
     w.field("confidence", r.confidence).field("kick", r.kick);
     w.field("breakdown", r.breakdown).field("build", r.build).field("drop", r.drop).field("drops", r.drops);
+    w.key("recentDrops").beginArray();
+    for (const auto& d : r.recentDrops)
+        w.beginObject().field("id", d.id).field("artist", d.artist).field("title", d.title).field("position", d.position)
+            .field("epoch", d.epoch).field("verdict", d.verdict).endObject();
+    w.endArray();
     w.field("decks", r.decks).field("deckInputs", r.deckInputs).field("nowPlayingLine", r.nowPlayingLine);
     w.field("lyricsLine", r.lyricsLine).field("lyricsLibrary", r.lyricsLibrary);
     w.key("dancing").stringArray(r.dancing);
@@ -711,6 +716,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceLasers", r.danceLasers);
         w.field("danceLaserColor", r.danceLaserColor);
         w.field("danceSparkDrops", r.danceSparkDrops);
+        w.field("danceLaserDrops", r.danceLaserDrops).field("danceLaserDropBars", r.danceLaserDropBars);
         w.field("danceBubbles", r.danceBubbles);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)
             .field("guestArrivals", r.guestArrivals);

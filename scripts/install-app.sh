@@ -129,10 +129,12 @@ else
     echo "  No G-Force install found: one built-in base scene plus reforce's own content (see README)"
 fi
 settings="$HOME/Library/Application Support/reforce/settings.json"
-# Optional media home: if ~/reforce exists, its images and movies become sprites (reforce.ExternalSpritesDir; subfolders
-# are searched) and ~/reforce/movies feeds the video picker (reforce.VideoDir). Only set when missing, so a custom path
-# survives reinstalls. Create ~/reforce/images and ~/reforce/movies and run this again to opt in.
-media="$HOME/reforce"
+# Optional media home: if ~/reforce/sprites exists, its images and movies become sprites (reforce.ExternalSpritesDir;
+# subfolders are searched) and ~/reforce/sprites/movies feeds the video picker (reforce.VideoDir). Only ~/reforce/sprites
+# is searched, so the rest of ~/reforce can hold work data (models, datasets) that never shows up as sprites. Only set
+# when missing, so a custom path survives reinstalls. Create ~/reforce/sprites/images and ~/reforce/sprites/movies and
+# run this again to opt in.
+media="$HOME/reforce/sprites"
 if [ -d "$media" ]; then
     for kv in "reforce.ExternalSpritesDir=$media" "reforce.VideoDir=$media/movies"; do
         if ! grep -q "\"${kv%%=*}\"" "$settings" 2>/dev/null; then

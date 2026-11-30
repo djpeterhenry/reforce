@@ -198,8 +198,14 @@ inline constexpr const char* kDefaultLaserColor = "green";
 // middle, seen down its length). Each beat a little flash; a drop changes the pattern at once with a bigger one.
 class Lasers {
 public:
-    enum class Pattern { Sweep, Scan, Cross, Tunnel };
-    static constexpr int kPatterns = 4;
+    // Sweep: fans swinging side to side. Scan: tilting floor to sky and back each beat. Cross: single beams crossing
+    // over the middle. Tunnel: a turning cone aimed just over the camera. Fan: fans snapping wide on the beat and
+    // closing through it. Chase: one beam stepping across all three projectors on the sixteenths, back and forth,
+    // with a fading tail. Wave: a sheet of beams whose tilt rolls across like a wave, once a bar. Burst: on every
+    // eighth, beams in new scattered directions that flash and die. Spin: four-spoke propellers, the outer two turning
+    // against the middle one.
+    enum class Pattern { Sweep, Scan, Cross, Tunnel, Fan, Chase, Wave, Burst, Spin };
+    static constexpr int kPatterns = 9;
     static const char* patternName(Pattern p);
 
     void set(bool on) { want_ = on; }
@@ -207,6 +213,7 @@ public:
     bool active() const { return level_ > 0.0f || want_; }
     float level() const { return level_; }
     Pattern pattern() const { return pattern_; }
+    void setPattern(Pattern p) { pattern_ = p; }  // until the next change (a 4-bar line or a drop)
     // drop: SYNC_DROP (a rise past .5 is a drop).
     void step(double dt, double beat, double drop);
     // The beams (and their dots) for colors `color` at the beat of the last step.

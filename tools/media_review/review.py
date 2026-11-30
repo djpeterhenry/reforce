@@ -3,28 +3,28 @@
 
     python3 tools/media_review/review.py [FOLDER] [--port N] [--no-open]   # default $REFORCE_MOVIE_SOURCE
     python3 tools/media_review/review.py collect [FOLDER]           # dry run: what --copy/--prune would do
-    python3 tools/media_review/review.py collect --copy [FOLDER]    # copy new Keep movies into ~/reforce/movies
+    python3 tools/media_review/review.py collect --copy [FOLDER]    # copy new Keep movies into ~/reforce/sprites/movies
     python3 tools/media_review/review.py collect --prune [FOLDER]   # delete copies whose original is no longer Keep
     python3 tools/media_review/review.py collect --move [FOLDER]    # move instead of copy (old behavior)
 
 Copies are APFS clones when possible (instant, no extra space until a side changes). The Finder tags in FOLDER
 are the switch: tag Keep + --copy adds, re-tag Maybe/Drop + --prune removes (or just delete the copy by hand,
 and re-tag the original so the next --copy does not bring it back). --prune only deletes files whose name
-matches a movie in FOLDER; anything else in ~/reforce/movies is never touched.
+matches a movie in FOLDER; anything else in ~/reforce/sprites/movies is never touched.
 
 Start / End (fields, or "here" buttons / keys [ ] from the preview's position) write "Start = s" / "End = s".
 Black / White / Gamma (small fields) write the movie sprite's luminance levels (PLAN 5K; Black 0..1, White 0..1 above
 Black, Gamma > 0, below 1 brightens; empty clears). They go to the original's .reforce.txt and to its copy in
-~/reforce/movies, like the beats.
+~/reforce/sprites/movies, like the beats.
 Loop (button or key l) writes "Loop = 1" into the movie's "<stem>.reforce.txt" (reforce's per-movie options,
 engine/MediaOptions.hpp; a plain "<stem>.txt" would be G-Force sprite params). --copy carries these files along
 and keeps them in sync for movies already copied.
 
 Beats (button or key b) opens a beat panel for dance clips (PLAN 5J.2): the preview flashes and clicks on the beat
 grid (red = the "1"), over a strip of the dancers' motion. BPM field, x2 / /2, nudge, "This beat is 1", tap tempo
-(key t), Analyze (tools/dance_sync/dance_beats.py; uses the interpolated "<stem>.rife4x.mov" in ~/reforce/movies when
+(key t), Analyze (tools/dance_sync/dance_beats.py; uses the interpolated "<stem>.rife4x.mov" in ~/reforce/sprites/movies when
 there is one) and Save, which writes BPM / BeatStart / BeatsPerBar to the movie's .reforce.txt and to its copy in
-~/reforce/movies, so reforce plays it beat-synced right away.
+~/reforce/sprites/movies, so reforce plays it beat-synced right away.
 
 Serves http://127.0.0.1:8420 (this Mac only). One row per movie: a filmstrip of frames, duration,
 size, an inline preview player, "Open in QuickTime", "Show in Finder", and Keep / Maybe / Drop
@@ -42,7 +42,7 @@ from pathlib import Path
 
 MOVIE_EXT = {".mov", ".mp4", ".m4v", ".mpg", ".mpeg", ".avi", ".qt", ".3gp"}
 CACHE = Path.home() / "Library/Caches/reforce/review"
-DEST = Path.home() / "reforce/movies"
+DEST = Path.home() / "reforce/sprites/movies"
 PORT = 8420
 FRAMES = 8
 TAGS = {"keep": ("Green", 2), "maybe": ("Yellow", 5), "drop": ("Red", 6)}
@@ -188,7 +188,7 @@ def level_options(p: Path) -> dict:
 
 
 def set_level(p: Path, key: str, text: str) -> tuple[dict, str]:
-    """key black|white|gamma; "" clears. Written beside the original and its copy in ~/reforce/movies (like the
+    """key black|white|gamma; "" clears. Written beside the original and its copy in ~/reforce/sprites/movies (like the
     beats), keeping every other key (Loop, Start/End, BPM/BeatStart/BeatsPerBar). Returns (levels, error)."""
     text = text.strip()
     value = None
@@ -257,7 +257,7 @@ def analyze_beats(p: Path) -> tuple[dict | None, str]:
 
 
 def save_beats(p: Path, bpm: float | None, start: float | None, bpb: int) -> dict:
-    """Writes (or with bpm None removes) the beat keys beside the original and its copy in ~/reforce/movies."""
+    """Writes (or with bpm None removes) the beat keys beside the original and its copy in ~/reforce/sprites/movies."""
     targets = [p]
     copy = DEST / p.name
     if copy.exists() and copy.resolve() != p.resolve():
@@ -376,7 +376,7 @@ video{width:100%;max-width:960px;background:#000;border-radius:4px;outline-offse
 <header><b>Movie review</b><span class="mut" id="folder"></span><span id="counts"></span>
 <span>Show: <button class="f on" data-f="all">All</button> <button class="f" data-f="">Untagged</button>
 <button class="f" data-f="keep">Keep</button> <button class="f" data-f="maybe">Maybe</button> <button class="f" data-f="drop">Drop</button></span>
-<button id="collect" title="Copy Keep movies (and their Loop/Start/End options) into ~/reforce/movies = review.py collect --copy">Collect → ~/reforce/movies</button>
+<button id="collect" title="Copy Keep movies (and their Loop/Start/End options) into ~/reforce/sprites/movies = review.py collect --copy">Collect → ~/reforce/sprites/movies</button>
 <input id="q" type="search" placeholder="Search names (/)" autocomplete="off">
 <span class="mut">j/k move · 1 Keep · 2 Maybe · 3 Drop · 0 clear · l loop · [ ] start/end here · space play · o QuickTime</span></header>
 <pre id="collectOut" class="hide" style="margin:0;padding:10px 16px;background:#0d0d10;border-bottom:1px solid #2a2a30;white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
@@ -462,7 +462,7 @@ document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return
 document.querySelectorAll('.f').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.f').forEach(x=>x.classList.toggle('on',x===b));render()});
 $('#collect').onclick=async()=>{const b=$('#collect'),o=$('#collectOut');b.disabled=true;b.textContent='Collecting…';
  try{const j=await post('/api/collect',{});o.textContent=j.text+'\n(click to hide)';o.classList.remove('hide')}
- finally{b.disabled=false;b.textContent='Collect → ~/reforce/movies'}};
+ finally{b.disabled=false;b.textContent='Collect → ~/reforce/sprites/movies'}};
 $('#collectOut').onclick=()=>$('#collectOut').classList.add('hide');
 $('#q').addEventListener('input',e=>{query=e.target.value;render();const v=visible();if(v.length&&!v.some(i=>i.id===sel)){sel=v[0].id;mark()}});
 $('#q').addEventListener('keydown',e=>{if(e.key==='Escape'){e.target.value='';query='';render();e.target.blur()}else if(e.key==='Enter')e.target.blur()});
@@ -485,7 +485,7 @@ async function beats(id){const row=document.getElementById('r'+id);if(!row)retur
   <label class="mut"><input type="checkbox" class="clk" checked> click</label>
   <select class="spd" title="Playback speed"><option value="1">1×</option><option value="0.5">½×</option><option value="0.75">¾×</option></select>
   <button class="ana" title="Find the BPM from the dancers' motion (tools/dance_sync)">Analyze</button>
-  <button class="sv" title="Write BPM / BeatStart / BeatsPerBar to the movie's .reforce.txt (and its copy in ~/reforce/movies)">Save</button>
+  <button class="sv" title="Write BPM / BeatStart / BeatsPerBar to the movie's .reforce.txt (and its copy in ~/reforce/sprites/movies)">Save</button>
   <button class="clr" title="Remove the beat keys: reforce plays it unsynced">Clear</button>
   <span class="bmsg mut"></span></div><div class="balt mut"></div>`;
  v.after(p);row.querySelector('.bt').classList.add('on');

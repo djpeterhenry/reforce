@@ -314,6 +314,15 @@ struct RhythmState {
     double build = 0, drop = 0;
     int drops = 0;
     bool dropSwitch = false;            // reforce.Drop.Switch
+    // The last drops fired live, newest first (live; beatset dropverdict ID=...).
+    struct RecentDrop {
+        int id = 0;
+        std::string artist, title;  // "" without rkbx_link
+        double position = -1;       // seconds into the song (-1: unknown)
+        double epoch = 0;           // when (wall clock, s since 1970)
+        std::string verdict;        // "" | "false" | "right" | "maybe"
+    };
+    std::vector<RecentDrop> recentDrops;
     // Dancers (PLAN 5P): the Dancers card's settings and who is dancing what (live).
     bool danceFloor = true;
     std::string danceRandom = "all";  // reforce.Dancer.RandomStyles (beatset dancerandom)
@@ -328,6 +337,8 @@ struct RhythmState {
     bool danceLasers = false;         // beatset lasers (session only)
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceSparkDrops = false;     // beatset sparkdrops (session only)
+    bool danceLaserDrops = false;     // beatset laserdrops (session only)
+    int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)
     bool danceBubbles = false;        // beatset bubbles (session only)
     // Who is on stage, for the panel's Send off / Block buttons: id (beatset dancerleave ID), name, guest id.
     struct DanceRun {

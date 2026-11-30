@@ -342,6 +342,69 @@ std::string lyricsKey(const std::string& artist, const std::string& title) {
     return norm(artist) + "\t" + norm(title);
 }
 
+// ---------------------------------------------------------------- Phrase restarts
+
+std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(std::string_view json,
+                                                                               std::string* error) {
+    auto j = parse(json, error);
+    if (!j) return std::nullopt;
+    const JsonArray* songs = j->arr("songs");
+    if (!songs) {
+        if (error) *error = "no \"songs\" list";
+        return std::nullopt;
+    }
+    std::map<std::string, std::vector<double>> out;
+    for (const Json& s : *songs) {
+        const std::string title = s.str("title");
+        const JsonArray* rs = s.arr("restarts");
+        if (title.empty() || !rs) continue;
+        std::vector<double> ts;
+        for (const Json& r : *rs)
+            if (const double* d = std::get_if<double>(&r.v); d && std::isfinite(*d) && *d >= 0) ts.push_back(*d);
+        std::sort(ts.begin(), ts.end());
+        if (!ts.empty()) out[lyricsKey(s.str("artist"), title)] = std::move(ts);
+    }
+    return out;
+}
+
+double phraseRestartCrossed(const std::vector<double>& restarts, double from, double to, double maxStep) {
+    if (!(to - from > 0) || to - from > maxStep) return std::nan("");
+    double hit = std::nan("");
+    for (double r : restarts)
+        if (r > from && r <= to) hit = r;
+    return hit;
+}
+
+bool PhraseRestarts::poll(double now) {
+    if (now - checked_ < 1.0) return false;
+    checked_ = now;
+    const std::int64_t st = stamp(path_);
+    if (st == stamp_) return false;
+    stamp_ = st;
+    songs_.clear();
+    error_.clear();
+    if (st < 0) return true;  // no file (yet): no restarts
+    std::string text, err;
+    if (!readFile(path_, text)) {
+        error_ = "cannot read";
+        return true;
+    }
+    auto parsed = parsePhraseRestarts(text, &err);
+    if (!parsed) {
+        error_ = err;
+        stamp_ = -2;  // half written? look again next time
+        return true;
+    }
+    songs_ = std::move(*parsed);
+    return true;
+}
+
+const std::vector<double>* PhraseRestarts::find(const std::string& artist, const std::string& title) const {
+    if (title.empty()) return nullptr;
+    auto it = songs_.find(lyricsKey(artist, title));
+    return it == songs_.end() ? nullptr : &it->second;
+}
+
 // ---------------------------------------------------------------- DeckClock
 
 void DeckClock::frame(double now, const DeckFrame& f) {

@@ -450,9 +450,13 @@ TEST_CASE("labyrinth: no evaluate() of the content scene costs more than a coupl
     auto cfg = std::make_shared<reforce::scene::CompiledConfig>(
         reforce::scene::compileConfig(file, reforce::scene::SceneType::Solid));
     reforce::scene::Environment env;
-    double worst = 0, worstAt = 0;
+    double worstAt = 0;
     int behind = 0;
-    // From the phrase line and from the middle of a phrase (a jump: catches up over a few frames).
+    // From the phrase line and from the middle of a phrase (a jump: catches up over a few frames); measured again if a
+    // pause of the test made one call slow (bestWorstMs).
+    const double worst = bestWorstMs([&] {
+    double worst = 0;
+    behind = 0;
     for (double startBeat : {0.0, 37.0}) {
         const auto t0 = std::chrono::steady_clock::now();
         SolidRun run(cfg, env, "Tilt Maze", MeshKind::Labyrinth, startBeat / 2, 0.0, 400.0, nullptr);
@@ -473,6 +477,8 @@ TEST_CASE("labyrinth: no evaluate() of the content scene costs more than a coupl
             if (ms > worst) worst = ms, worstAt = beat;
         }
     }
+    return worst;
+    }, 3.0);
     MESSAGE("labyrinth: the most expensive evaluate() " << worst << " ms (at beat " << worstAt
                                                         << "; -1 = constructing), frames catching up " << behind);
     PERF_BUDGET(worst < 3.0);

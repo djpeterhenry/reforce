@@ -13,7 +13,7 @@ plus Syphon for OBS.
    **unlocked**.
 2. By hand: OBS *window* capture of a covered reforce window; Cmd+Ctrl+F.
 3. Audio default is now effectively settled: settings.json has `Audio.InputSource = "DDJ-1000 Loopback"`.
-4. Movie review: first pass done 2026-11-12 (13 Keep, copied as APFS clones into `~/reforce/movies`). Iterate any time:
+4. Movie review: first pass done 2026-11-12 (13 Keep, copied as APFS clones into `~/reforce/movies`, now `~/reforce/sprites/movies`). Iterate any time:
    tag in `python3 tools/media_review/review.py`, then `review.py collect --copy` (adds) / `--prune` (removes copies no
    longer tagged Keep), or delete copies by hand and re-tag the original.
 5. Done 2026-11-12: 5G CPU comparison (docs/perf-comparison.md). G-Force uses ~1.2 cores, reforce ~0.13–0.54
@@ -882,6 +882,44 @@ card. Peter away while built: **all of it waits for Peter to try**.
   (`reforce.Drop.Switch`, off). Tuned on one track only.
 - [x] Peter (2026-11-18): keep the current defaults (kick zoom off, slideshow changes on the bar, drop switch off);
   no more drop tuning for now.
+- [x] Peter (2026-11-29, "resume drop detection improvements"): the detector now reads the raw low end (`AudioFrame::low`,
+  20-150 Hz, no auto-gain) instead of BASS, which is auto-gained and missed long breakdowns. Retuned on 20 recently
+  played songs: 38 of 46 labeled drops found (BASS: 0), a median 0.26 beat after the downbeat. Optional Link bar gate,
+  off. docs/rhythm-design.md "Drops".
+- [x] Peter's first listening (2026-11-29: Burial "Archangel" drops at 0:37 and 2:07 missed; The Ones "Flawless" first
+  two drops false): breakdowns are now the 4-beat average (a kick left on the one no longer hides them), a drop must
+  beat 1.3 x the breakdown's loudest moment, and a breakdown that comes back without a drop ends quietly. 40 of 45
+  labeled drops, 12 unlabeled detections (was 37 / 29).
+- [x] Peter (2026-11-29): feedback straight from the review page, and drops on the downbeat (Zero7 "Home": the drop is
+  the downbeat at 3:04.8, not the bass pickup at 3:03.9). tools/drop_review (reforce-drop-eval + drop_review.py
+  analyze / serve / score; feedback in ~/reforce/drops/feedback.json). Link bar gate on (.75 beat: a pickup waits for
+  the downbeat), breakdowns end at .75 x usual over 8 beats or after 256 beats. 42 of 48 drops, 7 false.
+- [x] Peter's reviews of 12 songs (2026-11-29): a drop needs >= 4 beats' worth of energy missing over the last 12 (a
+  shallow 2-bar dip is a break); reviewed songs are scored by what Peter heard (seen.json). 44 of 56, 7 false. Open:
+  Wiley's stab, Zero7's outro bumps, Ruso (the drop is the drums, not the bass), Solomun 2:55.3, Nelly 3:35.3.
+- [x] Peter (2026-11-29): the drum measure. AudioFrame::hi (5-16 kHz raw); the detector's drums path (drums missing,
+  then back on the one with the low end there); drum entries neutral in scoring; the review page shows the drums. A
+  lighter stretch inside a breakdown restarts its level. 48 of 56, 9 false; 34 of Peter's 43 marks right.
+- [x] Peter (2026-11-29: "new hits across many bands"; "use Link's beats, bars and tempo, always accurate"): phrase
+  lines gate drops to 4-bar lines (all of his reviewed drops are on them); new hits in >= 3 of 8 bands on 16-bar lines
+  replace the hats-only drums path (AudioFrame::bands). 50 of 56, 8 false; 37 of his 43 marks right.
+- [x] Peter (2026-11-29: "a few songs switch their phrase mid-song ... manually flag them?"): the phrase gate is soft
+  (an unmistakable off-grid drop fires and moves the detector's phrase lines); phrase restarts marked on the review page
+  (key P) go to ~/reforce/phrases.json (artist / title as rkbx_link reports them), and reforce re-anchors the phrase
+  when the phrase's deck plays through one (reforce.Phrase.RestartsFile; sync/Lyrics.hpp PhraseRestarts).
+- [x] Peter (2026-11-29: "I don't trust automatic resetting of my live phrase"; "hot cues are on 4-bar lines, usually
+  8, only sometimes 16"; "if I mark a phrase change, the visuals should follow"): the detector's off-grid re-anchoring
+  is off; drops use the song's own 4-bar grid from rkbx_link (grid beat multiple of 16 from hot cue 1, shifted by marked
+  restarts), not the live phrase; marked restarts still move the live phrase when played through. Ableton / rekordbox /
+  rkbx_link timelines checked to agree (docs/rhythm-design.md).
+- [x] Peter (2026-11-29: "new hits on 4-bar lines too, if that's the good signal"): it is not (4-bar: 37 of his 43 marks
+  with 12 false drops; 8-bar: 37 with 10; 16-bar of the live phrase: 37 with 8 but tied to the deck start's guess).
+  New hits now on 8-bar lines of the song's own grid.
+- [x] Peter's reviews of 22 songs (2026-11-29: "a way to mark detected drops as maybe"; Paul Kalkbrenner "Feed Your
+  Head (Robin Schulz Remix)" phrase restart after its 42-bar intro): detected drops can be marked ? on the review page
+  (neutral in scoring); bass slamming back in now counts the beat's mean so far from .7 beat in (beatMean), so it drops
+  on that downbeat instead of the half-beat average arriving after the bar gate (Kalkbrenner 4:19.7, Aphex Twin
+  "Windowlicker" 0:54.6). 120 of 144 drops, 26 false (was 118 / 25).
 - [x] 5O.6 GPU kinds (render/FieldPipeline, Peter 2026-11-18 "build these"): `ripples` (wave equation, a drop on the
   beat) and `julia` (Julia sets); content Ripples Kick, Ripples Pond, Ripples Ring, Julia Drift, Julia Pulse, Julia
   Bands. Drawn into their own texture and composited like solids. Ripples removed 2026-11-26 (Peter: Rain Pool is
@@ -1123,3 +1161,4 @@ follows 5D's instrumentation, so its cost is measured with the same tools.
 | 2026-11-14 | Dance clip beats come from motion only (clips are silent): offline detector + RIFE x4 interpolation; playback position derived from a beat clock (Link or audio phase), not a rate (Peter). |
 | 2026-11-15 | Sprite visibility (5K, Peter): a Mix per sprite card (0 = G-Force, 1 = the sprite takes over its rectangle; display draws only), movie levels (global Gamma, per-movie Black/White/Gamma), and full-color movie sprites as an option (`reforce.MovieSprite.Color = over`). All default to G-Force. |
 | 2026-11-11 | Probes are installed into user-owned subfolders of G-Force packages (one-time sudo) and triggered by the `Key 5.py` hotkey script. Screenshots come from G-Force's own `TakeScreenshot()`. |
+| 2026-11-29 | **Sprites only in `~/reforce/sprites`** (Peter: ".reforce-ignore everywhere isn't sustainable"). `images/` and `movies/` moved into `~/reforce/sprites/`; `reforce.ExternalSpritesDir = ~/reforce/sprites`, `reforce.VideoDir = ~/reforce/sprites/movies` (install-app.sh opts in via `~/reforce/sprites`). The rest of `~/reforce` (models, aist, viral, drops) is work data and never searched; 27 third-party sample images under `models/` had been showing up as sprites. Sprite ids unchanged (`External/images/...`, `External/movies/...`). |

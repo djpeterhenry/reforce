@@ -224,3 +224,27 @@ TEST_CASE("lyrics: library reads the folder and follows edits") {
     CHECK(s->lines[0].words[0].text == "Fast");
     fs::remove_all(dir);
 }
+
+TEST_CASE("phrase restarts: the file, looked up like lyrics; only played through counts, not a jump") {
+    using namespace reforce::sync;
+    const auto m = parsePhraseRestarts(R"J({"version": 1, "songs": [
+        {"artist": "Zero7", "title": "Home (Ben Watt Remix)", "restarts": [184.8, 92.6], "song": "Zero7 - Home.alc"},
+        {"artist": "", "title": "No Artist", "restarts": [10]},
+        {"artist": "Bad", "title": "Times", "restarts": [-1, "x"]},
+        {"artist": "No", "title": ""}]})J");
+    REQUIRE(m);
+    CHECK(m->size() == 2);
+    const auto& z = m->at(lyricsKey("zero7", "home  (ben watt remix)"));
+    REQUIRE(z.size() == 2);
+    CHECK(z[0] == doctest::Approx(92.6));  // sorted
+    CHECK(m->count(lyricsKey("", "no artist")) == 1);
+    CHECK_FALSE(parsePhraseRestarts("{\"songs\": 3}"));
+    CHECK_FALSE(parsePhraseRestarts("not json"));
+
+    const std::vector<double> rs = {92.6, 184.8};
+    CHECK(phraseRestartCrossed(rs, 184.79, 184.81) == doctest::Approx(184.8));  // played through
+    CHECK(std::isnan(phraseRestartCrossed(rs, 184.80, 184.82)));  // already past it
+    CHECK(std::isnan(phraseRestartCrossed(rs, 100, 190)));     // a jump over it (hot cue, beat jump)
+    CHECK(std::isnan(phraseRestartCrossed(rs, 185, 184.7)));   // backwards (a loop back, scratching)
+    CHECK(std::isnan(phraseRestartCrossed(rs, 150, 150.1)));   // nothing there
+}

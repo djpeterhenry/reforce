@@ -393,6 +393,11 @@ const char* Lasers::patternName(Pattern p) {
     case Pattern::Scan: return "scan";
     case Pattern::Cross: return "cross";
     case Pattern::Tunnel: return "tunnel";
+    case Pattern::Fan: return "fan";
+    case Pattern::Chase: return "chase";
+    case Pattern::Wave: return "wave";
+    case Pattern::Burst: return "burst";
+    case Pattern::Spin: return "spin";
     }
     return "?";
 }
@@ -520,6 +525,80 @@ void Lasers::streaks(const Stage& st, std::string_view color, std::vector<Streak
         for (int i = 0; i < 14; ++i) {
             const double a = turn + kPi2 * i / 14.0;
             beam(1, baseYaw + half * std::cos(a), basePitch + half * std::sin(a), 0.85f);
+        }
+        break;
+    }
+    case Pattern::Fan: {
+        // Each projector's fan snaps wide on the beat and closes in through it; the outer fans lean out.
+        const double open = std::pow(1.0 - ph, 2.0);
+        const double width = 0.12 + 1.05 * open;
+        const double pitch = -0.07 - 0.05 * open;
+        for (int p = 0; p < 3; ++p)
+            for (int i = 0; i < 11; ++i) beam(p, (p - 1) * 0.3 + width * (i / 10.0 - 0.5), pitch, 1.0f);
+        break;
+    }
+    case Pattern::Chase: {
+        // 21 aims across the three projectors (7 each, left to right); two chasers step one aim a sixteenth, one from
+        // each side, there and back (40 steps, 2.5 bars), crossing in the middle, each aim a tight bundle of 3 beams
+        // and a tail of the 3 aims before it.
+        constexpr int kAims = 21;
+        auto aimAt = [&](int k, float bright) {
+            const int p = k / 7, j = k % 7;
+            const double yaw = (p - 1) * 0.42 + 0.6 * (j / 6.0 - 0.5);
+            for (int t = -1; t <= 1; ++t) beam(p, yaw + 0.025 * t, -0.15 - 0.02 * std::abs(t), bright);
+        };
+        const std::int64_t step = std::int64_t(std::floor(b * 4.0));
+        auto pos = [&](std::int64_t s) {
+            const std::int64_t m = ((s % (2 * (kAims - 1))) + 2 * (kAims - 1)) % (2 * (kAims - 1));
+            return int(m < kAims ? m : 2 * (kAims - 1) - m);
+        };
+        const float tail[4] = {1.0f, 0.6f, 0.35f, 0.18f};
+        for (int k = 3; k >= 0; --k) {
+            aimAt(pos(step - k), tail[k]);
+            aimAt(kAims - 1 - pos(step - k), tail[k]);
+        }
+        break;
+    }
+    case Pattern::Wave: {
+        // A broad sheet of 21 beams from the middle projector, its tilt rippling across with a wave that rolls once a
+        // bar; the outer projectors' 7-beam fans ride the same wave at their place in it.
+        auto wave = [&](double x) { return -0.07 + 0.06 * std::sin(kPi2 * (1.2 * x - bar)); };  // x: 0 left .. 1 right
+        for (int i = 0; i < 21; ++i) {
+            const double x = i / 20.0;
+            beam(1, 1.6 * (x - 0.5), wave(x), 1.0f);
+        }
+        for (int p = 0; p < 3; p += 2)
+            for (int i = 0; i < 7; ++i) {
+                const double x = p == 0 ? i / 18.0 : 1.0 - i / 18.0;
+                beam(p, (p - 1) * 0.3 + 0.5 * (i / 6.0 - 0.5), wave(x), 0.8f);
+            }
+        break;
+    }
+    case Pattern::Burst: {
+        // On every eighth: 5 beams a projector in new scattered directions (hashed from the eighth, so the same music
+        // gives the same burst), flashing on and dying over most of the eighth.
+        const double e = b * 2.0;
+        const std::int64_t n = std::int64_t(std::floor(e));
+        const float k = float(std::max(0.0, 1.0 - (e - std::floor(e)) * 1.4));
+        if (k > 0.0f)
+            for (int p = 0; p < 3; ++p)
+                for (int i = 0; i < 5; ++i) {
+                    const std::uint64_t h = mix64(0x6275727374ull ^ (std::uint64_t(n) * 131 + std::uint64_t(p * 7 + i)));
+                    const double u = double(h & 0xffff) / 65535.0, v = double((h >> 16) & 0xffff) / 65535.0;
+                    beam(p, (p - 1) * 0.3 + 1.3 * (u - 0.5), -0.3 + 0.34 * v, k);
+                }
+        break;
+    }
+    case Pattern::Spin: {
+        // Each projector turns four spokes round its aim (half a turn a bar), the outer two against the middle one.
+        for (int p = 0; p < 3; ++p) {
+            const double dir = p == 1 ? 1.0 : -1.0;
+            const double turn = dir * kPi * bar + p * 0.4;
+            const double r = 0.3 + 0.05 * std::sin(kPi2 * b / 2.0);
+            for (int i = 0; i < 4; ++i) {
+                const double a = turn + kPi2 * i / 4.0;
+                beam(p, (p - 1) * 0.35 + r * std::cos(a), -0.1 + 0.75 * r * std::sin(a), 1.0f);
+            }
         }
         break;
     }

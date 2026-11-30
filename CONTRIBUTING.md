@@ -25,7 +25,13 @@ For larger changes, open an issue first to talk the idea through.
 ```sh
 cmake -S . -B build && cmake --build build -j
 ctest --test-dir build
+scripts/test.sh          # the same, 8 at a time, with a record of each run (below)
 ```
+
+`scripts/test.sh` keeps every run's output and what the machine was doing in `~/Library/Logs/reforce/tests/` (outside
+`build/`, which a full rebuild wipes), with a line a run in `history.tsv`. A test that fails is rerun on its own, up to 5
+times: if it passes alone, suspect contention (time budgets, the shared GPU, parallel tests); if it fails alone, it is
+a real failure.
 
 GitHub Actions runs the same build and tests on every pull request (`.github/workflows/ci.yml`). Its GPU is virtual,
 so time budgets in the tests (`tests/PerfBudget.hpp`) are reported there but not enforced.

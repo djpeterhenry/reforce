@@ -433,6 +433,7 @@ void Settings::apply(const PrefsTable& t) {
     lyricsOffsetMs = std::clamp(t.number("reforce.Lyrics.OffsetMs", lyricsOffsetMs), -1000.0, 1000.0);
     lyricsReviewedOnly = t.flag("reforce.Lyrics.ReviewedOnly", lyricsReviewedOnly);
     lyricsFolder = t.string("reforce.Lyrics.Folder", lyricsFolder);
+    phraseRestartsFile = t.string("reforce.Phrase.RestartsFile", phraseRestartsFile);
     dropSwitch = t.flag("reforce.Drop.Switch", dropSwitch);
     linkTransitionBeats = std::max(0.0, t.number("reforce.Link.TransitionBeats", linkTransitionBeats));
     for (const char* const* k = videoSettingKeys(); *k; ++k) {

@@ -943,6 +943,7 @@ void Visualizer::stepStageFx(double t) {
             fog_.clearAway();
             if (party_) party_->clear();
             lasers_.set(false);
+            laserByDrop_ = false;
             sparks_.clear();
             bubbleMachine_ = false;
             popMachineBubbles();
@@ -956,7 +957,7 @@ void Visualizer::stepStageFx(double t) {
     fx.streaks.clear();
     fx.lights.clear();
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() &&
-        !sparks_.active() && !sparkDrops_ && !co2Drops_) {
+        !sparks_.active() && !sparkDrops_ && !co2Drops_ && !laserDrops_) {
         fxDrop_ = 0;
         return;
     }
@@ -986,13 +987,38 @@ void Visualizer::stepStageFx(double t) {
             sparks_.fire(8.0);
             rlog("[reforce] cold sparks on the drop\n");
         }
+        // Lasers on drops: on for kLaserDropBars from the drop in a random color (never the same twice running); lasers on
+        // by hand are left alone.
+        if (laserDrops_ && (laserByDrop_ || !lasers_.wanted())) {
+            static const char* const kColors[] = {"green", "red", "blue", "cyan", "magenta", "rgb"};
+            constexpr int n = int(sizeof kColors / sizeof *kColors);
+            std::string pick;
+            do {
+                laserDropPicks_ = laserDropPicks_ * 1664525u + 1013904223u;
+                pick = kColors[(laserDropPicks_ >> 16) % n];
+            } while (pick == laserDropColor_);
+            laserDropColor_ = pick;
+            laserByDrop_ = true;
+            laserDropFade_ = false;
+            laserDropUntil_ = beat + 4.0 * kLaserDropBars;
+            lasers_.set(true);
+            rlog("[reforce] lasers on the drop (%s, %d bars)\n", laserDropColor_.c_str(), kLaserDropBars);
+        }
     }
     fxDrop_ = s.drop;
+    laserDropBeat_ = beat;
+    if (laserByDrop_ && beat >= laserDropUntil_) {
+        laserByDrop_ = false;
+        laserDropFade_ = true;  // fading out in the drop's color
+        lasers_.set(false);
+        rlog("[reforce] lasers off: %d bars after the drop\n", kLaserDropBars);
+    }
 
     ball_.step(dt, beat, bps, st);
     lasers_.step(dt, beat, s.drop);
     sparks_.step(dt, beat, bps, st);
-    lasers_.streaks(st, laserColor_, fx.streaks);
+    if (!lasers_.active()) laserDropFade_ = false;
+    lasers_.streaks(st, laserByDrop_ || laserDropFade_ ? laserDropColor_ : laserColor_, fx.streaks);
     sparks_.streaks(fx.streaks);
     sparks_.lights(fx.lights);
     const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));

@@ -117,7 +117,8 @@ struct Analyzer::Impl {
     struct Band {
         int k0 = 1, k1 = 0;
         double ref = 0.0, value = 0.0;
-    } mid, treble;
+    } mid, treble, low, hi;
+    std::array<Band, AnalyzerConfig::kDropBands> dropBands;
     // PCM.
     double peakEnv = 0.0;
     bool waveInit = false;
@@ -277,6 +278,10 @@ void Analyzer::rebuild() {
     };
     m.mid = band(cfg_.midLoHz, cfg_.midHiHz);
     m.treble = band(cfg_.trebleLoHz, cfg_.trebleHiHz);
+    m.low = band(cfg_.lowLoHz, cfg_.lowHiHz);
+    m.hi = band(cfg_.hiLoHz, cfg_.hiHiHz);
+    for (int j = 0; j < AnalyzerConfig::kDropBands; ++j)
+        m.dropBands[std::size_t(j)] = band(cfg_.dropBandEdgesHz[j], cfg_.dropBandEdgesHz[j + 1]);
 
     frame_.wave.assign(cfg_.sampleBins, 0.f);
     m.waveNew.assign(cfg_.sampleBins, 0.f);
@@ -304,7 +309,8 @@ void Analyzer::reset() {
     std::fill(frame_.fft.begin(), frame_.fft.end(), 0.f);
     std::fill(m.fftState.begin(), m.fftState.end(), 0.f);
     std::fill(frame_.fftRaw.begin(), frame_.fftRaw.end(), 0.f);
-    frame_.bass = frame_.level = frame_.energy = frame_.rms = frame_.peak = 0.f;
+    frame_.bass = frame_.level = frame_.energy = frame_.rms = frame_.peak = frame_.low = frame_.hi = 0.f;
+    frame_.bands.fill(0.f);
     frame_.mid = frame_.treble = frame_.beat = frame_.tempo = 0.f;
     frame_.timeSeconds = 0.0;
     frame_.samplesConsumed = 0;
@@ -510,6 +516,24 @@ const AudioFrame& Analyzer::analyze(double dt) {
     };
     frame_.mid = bandMeter(m.mid);
     frame_.treble = bandMeter(m.treble);
+    {
+        // LOW (reforce, for the drop detector): the raw amplitude of [lowLoHz, lowHiHz), no normalization or smoothing
+        // (a full-scale sine there reads ~1), so a breakdown's missing kick and bass stay missing.
+        double sum = 0.0;
+        for (int k = m.low.k0; k <= m.low.k1; ++k) sum += m.power[k];
+        frame_.low = static_cast<float>(std::sqrt(sum / kEnbw));
+        // HI, the same above 5 kHz: the drums' hats, cymbals and snare tops.
+        sum = 0.0;
+        for (int k = m.hi.k0; k <= m.hi.k1; ++k) sum += m.power[k];
+        frame_.hi = static_cast<float>(std::sqrt(sum / kEnbw));
+        // BANDS: the same for 8 bands across the spectrum.
+        for (int j = 0; j < AnalyzerConfig::kDropBands; ++j) {
+            const Impl::Band& b = m.dropBands[std::size_t(j)];
+            sum = 0.0;
+            for (int k = b.k0; k <= b.k1; ++k) sum += m.power[k];
+            frame_.bands[std::size_t(j)] = static_cast<float>(std::sqrt(sum / kEnbw));
+        }
+    }
 
     // ---- BEAT / TEMPO (reforce extensions) ---------------------------------
     frame_.beat = static_cast<float>(m.beat.beat());

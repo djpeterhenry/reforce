@@ -558,3 +558,53 @@ TEST_CASE("dancers: long hair that bends: rest views" * doctest::skip()) {
     out->release();
     q->release();
 }
+
+// Not part of the suite: each laser pattern at four moments of a bar (beats 0.1, 1.5, 2.25, 3.6 of a bar), in the
+// low fog with one dancer, as a 2x2 sheet a pattern (REFORCE_LASER_VIEWS=dir).
+// Run: REFORCE_LASER_VIEWS=/tmp/x reforce_render_tests -tc="*laser pattern views*" --no-skip
+TEST_CASE("dancers: laser pattern views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_LASER_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 480, H = 270;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(1, W, H, 1.0f);
+    base.fx.fogCover = base.fx.fogDensity = 1.0f;
+    base.fx.fogTime = 3.0f;
+    base.fx.grid.assign(std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH), 0.0f);
+    base.fx.gridX0 = -float(base.cam.halfWidth) * 1.6f;
+    base.fx.gridX1 = float(base.cam.halfWidth) * 1.6f;
+    base.fx.gridZ0 = -2.0f;
+    base.fx.gridZ1 = 2.0f;
+    engine::stagefx::Stage st;
+    st.halfWidth = float(base.cam.halfWidth);
+    st.eyeZ = float(base.cam.eye.z);
+    using engine::stagefx::Lasers;
+    const double moments[4] = {0.1, 1.5, 2.25, 3.6};
+    for (int k = 0; k < Lasers::kPatterns; ++k) {
+        const auto pat = Lasers::Pattern(k);
+        std::vector<std::uint8_t> sheet(std::size_t(W) * 2 * H * 2 * 4, 0);
+        for (int m = 0; m < 4; ++m) {
+            Lasers l;
+            l.set(true);
+            for (double b = 0.0; b <= 16.0 + moments[m] + 1e-9; b += 1.0 / 60.0) {
+                l.step(1.0 / 120.0, b, 0.0);
+                l.setPattern(pat);
+            }
+            render::DancerStage s = base;
+            l.streaks(st, "rgb", s.fx.streaks);
+            fill(out, 10, 10, 14);
+            encodeOnce(p, q, out, s);
+            const auto px = read(out);
+            const int ox = (m % 2) * W, oy = (m / 2) * H;
+            for (int y = 0; y < H; ++y)
+                std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                            sheet.begin() + (std::ptrdiff_t(oy + y) * W * 2 + ox) * 4);
+        }
+        const std::string path = std::string(dir) + "/" + std::to_string(k) + "_" + Lasers::patternName(pat) + ".png";
+        CHECK(render::writePngBgra8(path, sheet.data(), W * 2, H * 2, std::size_t(W) * 2 * 4));
+    }
+    out->release();
+    q->release();
+}

@@ -328,6 +328,26 @@ details.library[open] > * + * { margin-top: 8px; }
 .kickmeter.build i { background: var(--downbeat); }
 .rh-drop { font-weight: 400; font-size: 12px; color: var(--muted); }
 .rh-drop.hit { color: var(--downbeat); font-weight: 650; }
+.rh-drops { list-style: none; margin: 2px 0 6px; padding: 0; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.rh-drops:empty { display: none; }
+.rh-drops li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rh-drops .rd-pos { font-variant-numeric: tabular-nums; font-weight: 600; flex: none; }
+.rh-drops .rd-song { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-drops .rd-ago { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+.rh-drops button { padding: 0 6px; font-size: 12px; line-height: 18px; min-width: 0; flex: none; }
+.rh-drops li { border-left: 3px solid transparent; padding-left: 5px; border-radius: 3px; }
+.rh-drops li.v-false { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.rh-drops li.v-right { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.rh-drops li.v-maybe { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.rh-drops .rd-v { flex: none; font-weight: 650; font-size: 11px; }
+.rh-drops li.v-false .rd-v { color: var(--bad); }
+.rh-drops li.v-right .rd-v { color: var(--ok); }
+.rh-drops li.v-maybe .rd-v { color: var(--warn); }
+.rh-drops button[aria-pressed="true"] { font-weight: 700; color: var(--accent-ink); border-color: transparent; }
+.rh-drops button[data-v="false"][aria-pressed="true"] { background: var(--bad); }
+.rh-drops button[data-v="right"][aria-pressed="true"] { background: var(--ok); }
+.rh-drops button[data-v="maybe"][aria-pressed="true"] { background: var(--warn); }
+.rh-drops li.v-false .rd-song { text-decoration: line-through; color: var(--muted); }
 
 /* ---------- look (rendering-quality A/B) ---------- */
 .look { margin-top: 18px; }

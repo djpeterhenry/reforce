@@ -308,6 +308,8 @@ struct Settings {
     double lyricsOffsetMs = 0;                // reforce.Lyrics.OffsetMs: + = words later (on top of the beat offset)
     bool lyricsReviewedOnly = false;          // reforce.Lyrics.ReviewedOnly: only lyrics marked reviewed in djtools
     std::string lyricsFolder;                 // reforce.Lyrics.Folder ("" = ~/Music/PioneerDJ/LocalSamples/Lyrics)
+    std::string phraseRestartsFile;           // reforce.Phrase.RestartsFile: songs' mid-song phrase restarts ("" =
+                                              //   ~/reforce/phrases.json, from tools/drop_review)
     // Drops (PLAN 5O.5, sync/DropDetector.hpp).
     bool dropSwitch = false;                  // reforce.Drop.Switch: on a drop, cut FlowField, WaveShape and ColorMap
                                               //   to their next configs

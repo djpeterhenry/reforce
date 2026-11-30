@@ -74,9 +74,10 @@ Scenes: with no settings, reforce reads an installed G-Force's scene folder dire
 the git-ignored `scenes/`; only needed for the G-Force comparison tools) wins: the installer then writes
 `reforce.ScenesDir` = this repo's `scenes/` into the settings file. `--scenes` overrides both.
 
-Your own images and movies: if `~/reforce` exists, the installer points `reforce.ExternalSpritesDir` at it (images and
-movies in any subfolder become sprites; a folder holding a file named `.reforce-ignore` is skipped with everything in
-it) and `reforce.VideoDir` at `~/reforce/movies` (the video picker).
+Your own images and movies: if `~/reforce/sprites` exists, the installer points `reforce.ExternalSpritesDir` at it
+(images and movies in any subfolder become sprites; a folder holding a file named `.reforce-ignore` is skipped with
+everything in it) and `reforce.VideoDir` at `~/reforce/sprites/movies` (the video picker). Keep everything else (model
+weights, datasets, tool output) outside `sprites/`, e.g. next to it in `~/reforce`: it is never searched.
 
 **First launch: microphone prompt.** macOS asks whether reforce may use the microphone; any audio
 input, including a Loopback device, needs this. The window comes up right away and stays silent
@@ -288,7 +289,7 @@ m:ss; `Black` / `White` / `Gamma` levels for movie sprites, see "Sprite visibili
 over the settings. Only Start..End plays: a loop jumps back to Start, play-once
 ends (and fades out) at End. The movie review writes it: **Loop** button (key `l`), Start/End fields and "here"
 buttons (keys `[` `]`) that take the preview's current position; its search box filters by name (key `/`). and `review.py collect --copy`
-carries it along into `~/reforce/movies` and keeps it in sync. (A plain `<stem>.txt` is G-Force's sprite params file
+carries it along into `~/reforce/sprites/movies` and keeps it in sync. (A plain `<stem>.txt` is G-Force's sprite params file
 and replaces the package defaults, so reforce's options use their own name.) A loop lasts as long as the sprite
 (fade + `Sprite.Duration` hold + fade) or, on the color layer, until you stop it. Alternatively, list movies in `reforce.Video.Loop` (names separated by `;`, matched like the skip
 list, e.g. `reforce --write-setting "reforce.Video.Loop=dance_static; koyaanisqatsi_plane"`). `--syphon-name NAME` renames our Syphon server.
@@ -334,7 +335,7 @@ l = clamp((l − Black) / (White − Black))^Gamma on the frame's Rec. 601 lumin
 
 The movie review (`tools/media_review/review.py`) has small Black / White / Gamma fields per movie; they write these
 keys (keeping Loop, Start/End and the beat keys) into the original's `.reforce.txt` and its copy in
-`~/reforce/movies`. An interpolated copy (`<stem>.rife4x.mov`) reads its original's options, so the levels apply to
+`~/reforce/sprites/movies`. An interpolated copy (`<stem>.rife4x.mov`) reads its original's options, so the levels apply to
 it too. The sprite's start line in the log shows levels that are not the defaults.
 
 **Full-color movie sprites** (option, `reforce.MovieSprite.Color = over`; default `off` = G-Force). Movie and live
@@ -589,12 +590,14 @@ float down and the dancers knock them around; `beatset confetti drop`, `beatset 
 sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
 **Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a
 dancer's hand, head or foot touches them or they reach the floor; `beatset bubbles on|off`, not saved), **Lasers** (three
-projectors at the back throw fans of beams over the dancers, blazing in the fog: sweep, scan, cross and tunnel patterns, 4
-bars each, a new one on a drop; on from the next beat; `beatset lasers on|off`, not saved) with their color (green, red,
+projectors at the back throw fans of beams over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase,
+wave, burst and spin patterns, 4 bars each, a new one on a drop; on from the next beat; `beatset lasers on|off`, not saved) with their color (green, red,
 blue, cyan, magenta, RGB: one projector each, Cycle: a new color every 4 bars; `reforce.Dancer.LaserColor`, `beatset
 lasercolor NAME`), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
 from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
-drops** (`beatset sparkdrops on|off`, not saved),
+drops** (`beatset sparkdrops on|off`, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
+random color, a different one each drop, fading out in it; lasers turned on by hand stay as they are;
+`beatset laserdrops on|off`, not saved),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
@@ -632,12 +635,21 @@ The control panel's **Rhythm** section (design: docs/rhythm-design.md):
   map matches, `"none"` for no MIDI). Your own maps go in `~/Library/Application Support/reforce/Controllers/`
   (format: src/sync/ControllerMap.hpp, or copy `content/Controllers/Pioneer DDJ-1000.txt`). Loops and beat jumps keep the phrase going. The line
   under the buttons shows each deck (▶ / ■, fader up / down, ★ = the start in use).
+- **Phrase restarts**: a few songs start a new phrase mid-song (they drop a bar or two late and count from there).
+  Mark them on the drop review page (`tools/drop_review/drop_review.py`, key **P** at the playhead); they go to
+  `~/reforce/phrases.json` (`reforce.Phrase.RestartsFile`), which reforce rereads when it changes. When the deck whose
+  start set the phrase plays through a marked point, a new phrase starts there (as at a deck start); a jump over it
+  (hot cue, beat jump, loop) does not count. Drops use the song's own 4-bar lines (the deck's rekordbox grid), which
+  the marks shift from that point on.
 - **Slideshow changes / Manual switches / New particles, sprites, solids, organics on**: off, beat, bar or phrase
   (`reforce.Link.Quantize`, `.QuantizeManual`, `reforce.Quantize.Spawn`).
 - **Kick zoom**: the FlowField pushes out (and turns) for a moment on every beat (`reforce.Kick.Zoom`, `.Rotate`,
   `.DecayMs`; 0 = off).
 - **Drops**: breakdown / build / drop status; scenes read `SYNC_BUILD` and `SYNC_DROP`; **On a drop: change scenes**
-  cuts FlowField, WaveShape and ColorMap (`reforce.Drop.Switch`).
+  cuts FlowField, WaveShape and ColorMap (`reforce.Drop.Switch`). Under it, the last 6 drops fired, newest first: where
+  in which song (from rkbx_link) and how long ago, with ✗ (not a drop), ✓ (right) and ? (not sure); click again to take
+  it back (`beatset dropverdict ID=false|right|maybe|clear`). Verdicts are appended to `~/reforce/drops/live.jsonl`, and
+  tools/drop_review counts them as if marked on its review page (and keeps those songs in its analysis).
 
 Commands: `beatset:phrasenow`, `beatset:quantize:phrase`, `beatset:kickzoom:0.01`, ... (web: `{"action":"beatset",
 "key":K,"value":V}`).

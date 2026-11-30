@@ -166,19 +166,110 @@ it is confident (exactly on the grid, with the beat offset), else from the detec
 
 ## Drops (5O.5, sync/DropDetector)
 
-- **Breakdown**: the per-beat bass (BASS) below .65 x its usual level (a slow average over full beats) for 4 beats.
+- **Input**: `AudioFrame::low`, the raw amplitude of 20-150 Hz (kick and bass), with no auto-gain.
+- **Breakdown**: the low end averaged over the last 4 beats falls below .45 x its usual level (a slow average over full
+  stretches). It is an average, not 4 quiet beats in a row, so a breakdown that keeps a kick on the one (2-step
+  garage) still counts.
 - **Build**: 0..1 over 32 beats of breakdown (`SYNC_BUILD`).
-- **Drop**: after at least 8 beats of breakdown, the bass averaged over half a beat comes back 60 % of the way from
-  the breakdown's level to the usual one. Fires at once (no waiting for the beat to end), then rests 8 beats.
-  `SYNC_DROP` = 1, falling to 1/e over a bar. The phrase clock gets a vote at the drop's bar line.
+- **Drop**: after at least 8 beats of breakdown, the low end averaged over half a beat comes back 70 % of the way from
+  the breakdown's level to the usual one, and above 1.3 x the loudest moment of the breakdown's finished beats (that
+  kick on the one is not the drop), with at least 4 beats' worth of energy missing over the last 12 (per beat, 1 - the
+  bar ending there against usual, the lower of low end and kick; the kick is the low end's rises within a beat). That
+  tells a real drop from a shallow 2-bar dip inside a full section, which is a break (Prodigy "Smack My Bitch Up
+  (MGR Mike's Groove)" 2:16.8). With bar lines (Link) it lands on a downbeat: it fires within the first .75 beat of
+  a bar, and bass that comes back later in a bar (a pickup on beats 3-4) waits for the next downbeat. From .7 beat into
+  a beat the beat's mean so far also counts as the low end (`beatMean`): bass slamming back in on the downbeat is
+  there in the mean before the half-beat average catches up after the .75 gate, and without it each loud beat then
+  raised the breakdown's loudest moment so the drop never fired (Paul Kalkbrenner "Feed Your Head (Robin Schulz
+  Remix)" 4:19.7; .6 and .8 scored worse). Then the detector
+  rests 8 beats. `SYNC_DROP` = 1, falling to 1/e over a bar. The phrase clock gets a vote at the drop's bar line
+  (ignored while a deck start sets the phrase). An optional kick check (`kickLevel`) made no difference.
+- **New hits**: a drop also when hits are newly happening in many bands on the one: in at least 2 of 8 raw band levels
+  (`AudioFrame::bands`, 20 Hz-20 kHz), the downbeat's hits (rises) at least 4 x their rate over the 4 bars before
+  (without the last 2 beats: a pickup), judged once, .7 beat in, with the low end there, only on 8-bar lines of the
+  song's own grid (else of the phrase). Drums, percussion and stabs dropping on a bassline that came in first (Ruso
+  "The Word" 0:31.5, 3:08.8). It replaced a hats-only drums path (5-16 kHz), which found the same drops and no more.
+  Offline, "bands with new hits" ranks Ruso's drops 1st-3rd of 144 downbeats where the low end ranks them 5th-18th;
+  across all reviewed songs the low end alone separates drops best (0.96 vs 0.80), so new hits is a second way to drop,
+  not a blend. Which lines (Peter asked for 4-bar, 2026-11-29), by his 43 marks: 4-bar 37 right with 12 false drops
+  overall (new hits are common: at four times the downbeats it needs stricter thresholds and then misses Ruso), 8-bar
+  37 with 10, 16-bar of the live phrase 37 with 8 but only as right as the deck start's 16-bar guess. 8-bar of the
+  song's grid it is: hot cue 1 is on one for 92 % of songs.
+- **4-bar lines from the song's own grid**: drops land only on 4-bar lines. All 45 of Peter's reviewed drops are on
+  4-bar lines from hot cue 1 (89 % on 8-bar lines, 58 % on 16-bar lines), against 25 % of all bar lines. Live, the
+  lines come from the playing song's grid (`DropInput::gridOrigin`): the deck whose start set the phrase (else the
+  master deck), its rkbx_link grid beat, which is a multiple of 16 on every 4-bar line from hot cue 1 because djtools
+  builds the rekordbox grid back from the start cue in 16-beat steps (all 299 recent songs checked). So they are right
+  whichever hot cue a song was started from, through loops and beat jumps, and whether or not a deck start guessed the
+  16-bar phrase. Hot cues are on 4-bar lines but only sometimes on 16-bar lines (Peter), so the 16-bar phrase cannot
+  be read off them. Without rkbx_link the phrase clock's lines are used. Bass back on a downbeat in the bar before a
+  line (a pickup) waits for it; elsewhere it is not a drop. (An option, `offGridMargin`, off, lets an unmistakable drop
+  off the lines fire and moves the detector's own lines there; Peter would rather nothing moved them on its own.) This
+  alone fixed Wiley "Never Be Your Woman" (the stab at 0:57.5 is mid-phrase; the drop at 0:59.3 is on the line). With
+  the lines one bar off from halfway through every song (`drop_review.py score --shift-test`), 7 of 50 drops are lost:
+  that is what marked phrase restarts are for (usage.md "Phrase restarts"): they shift the grid's 4-bar lines from
+  the marked point on, and move the live phrase when the phrase's deck plays through them.
+- Checked 2026-11-29 (read-only, pyrekordbox): rekordbox plays copies of Ableton's audio files that are sample-aligned
+  with them (0 ms on all 20 review songs, FLAC / WAV to AIFF included), its grid matches Ableton's within 0.5 ms, its
+  beat 1 is always a bar line from the start cue, and hot cue 1 is the start cue to the millisecond. rkbx_link's grid
+  beat is the index into rekordbox's grid (rkbx_link src/beatkeeper.rs). Song seconds and grid beats are the same in
+  Ableton, rekordbox and rkbx_link.
+- **No drop**: a breakdown ends quietly when its last 4 beats average back above the drop level without a drop (a
+  short dip, or a return the drop tests rejected), when its last 8 beats average .75 x usual (a lighter section, not a
+  breakdown), or after 256 beats (the usual level was too high, e.g. after a much bassier song: it takes the level it
+  settled at). Without these the loudness rule could keep a breakdown going forever. A lighter stretch inside a
+  breakdown (at least 8 beats above the breakdown line) that goes quiet again starts its level and loudest moment over
+  (Chris Lake "Turn off the Lights": an intro at .6, a quiet bar, then the drop at 1:01.5).
 - **On a drop: change scenes** (`reforce.Drop.Switch`, off): FlowField, WaveShape and ColorMap cut to their next configs
   over 0.4 s.
 
-Tuning: BASS is the whole mix's low band, kick included, and fairly smooth. On Lose Control the demucs stems show a
-bass-only gap at 66-74 s that BASS barely sees (the kick keeps going) and a drum breakdown at 134-144 s at ~55 % of the
-usual level; the detector finds that one and drops at 143.3 s as the drums come back. The first version (40 % / per-step
-bass) found nothing; a one-beat average fired inside the breakdown. Tests: tests/test_sync_drop.cpp (steady music and
-short dips never drop, the build rises, the drop within a beat, silence never drops, 120 BPM without a clock).
+Tuning (2026-11-29, Peter: "resume drop detection improvements") with tools/drop_review. The first version used BASS.
+BASS is 4 x LEVEL: the whole spectrum after G-Force's per-band auto-gain (7.4 s release), which turns a breakdown's
+pads and vocals back up within seconds. So it missed long breakdowns (Caribou "Never Come Back" 1:53-2:23: the low end
+~20 dB down, BASS at its usual level) or dropped early inside them. It was tuned on one track (Lose Control).
+
+`tools/drop_review/drop_review.py analyze` runs Peter's 20 most recently played songs through the real Analyzer,
+BeatClock (Link fed from the warp-marker grid, as rkbx_link does live) and DropDetector (`reforce-drop-eval`). Each
+song starts as if a mix were already playing at its level, as it is live. The labels are downbeats (bars counted from
+the start cue) where the low end is back, the downbeat itself loud, after at least 2 bars each below half of that
+level; the 2 beats before may be loud (a pickup). A quiet stretch from the song's start is an intro and counts neither
+way. Peter's feedback on the review page (`drop_review.py`, http://127.0.0.1:8421: ✓ / ✗ / ? (maybe, neutral) on drops, missed drops,
+notes) overrides the labels; it lives in `~/reforce/drops/feedback.json`. On a reviewed song the drops shown when it
+was ticked Reviewed count as right unless marked (`seen.json`); a drop a later analysis adds there counts as false until
+marked, so the page flags it "new drop" (Show: New drops to check; also All / Unreviewed / Reviewed). Unticking and
+ticking Reviewed again takes the drops shown then as the reviewed set. His first notes: Burial "Archangel (Boy
+8-Bit Remix)" 0:37 and 2:07 are drops; The Ones "Flawless" 0:51 and 0:59 are not; Zero7 "Home (Ben Watt Remix)"
+drops on the downbeat at 3:04.8, not on the pickup at 3:03.9.
+
+| Detector | Found | False | Median time after the downbeat |
+|---|---|---|---|
+| Low end, first retune (.35, in a row, no loudness rule, no bar gate) | 37 / 45 | 29 | 0.25 beat |
+| Low end, bar gate + end level | 42 / 48 | 7 | 0.23 beat |
+| Same, scored against Peter's reviews (12 songs) | 44 / 56 | 8 | |
+| + missing energy | 44 / 56 | 7 | |
+| + drums back, lighter-stretch restart | 48 / 56 | 9 | |
+| Now (+ phrase lines; new hits replace drums back) | 50 / 56 | 8 | |
+
+Scoring (Peter, 2026-11-29: "where drums kick in, considering it a drop would be fine"): where the drums kick in
+(found offline from the high band, like the labels) is neutral, and on a reviewed song so are low-end returns he did
+not mark either way. Of his 43 marks (✓, ✗, missed) the detector now gets 37 right.
+
+(Counts against the truth of the time; it changed as labels got stricter and reviews came in.) A reviewed song's truth
+is what Peter heard: his ✓ and missed drops plus the drops he was shown and left unmarked (`seen.json`).
+
+Tried 2026-11-29 and dropped: arming a drop on the energy of the previous 12-16 beats instead of a breakdown (with or
+without the kick, per beat or per bar): it fixed Wiley's stab and Solomun's half-energy section but lost more real
+drops than it fixed; a bar-level rule (the full groove for two bars after a quieter stretch) fit the reviews well but
+needs the two bars after the downbeat, which a live detector does not have.
+
+Still wrong (Peter's reviews, after phrase lines and new hits): small bumps deep in a quiet outro (Zero7 "Home" 5:38, 5:53); a bassline arriving before the
+drums (Ruso "The Word" 2:53, on an 8-bar line, fires; 1:34.4 is missed); a half-energy section ending in a 1-bar gap (Solomun "Around" 2:55.3) or a shallow breakdown (Nelly
+Furtado "Say It Right" 3:35.3).
+
+Tests: tests/test_sync_drop.cpp (steady music and short dips never drop, the build rises, the drop within a beat,
+silence never drops, 120 BPM without a clock, the bar gate, a pickup drops on the next downbeat, a kick on the one
+through a breakdown, a dip that ends without a drop, a lighter section ends a breakdown, a shallow 2-bar dip is a
+break).
 
 ## More procedural kinds (5O.4, engine/OrganicKinds)
 

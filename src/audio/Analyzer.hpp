@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -133,6 +134,14 @@ struct AnalyzerConfig {
     // reads ~1, quiet passages ~0; scale like BASS (0..~2).
     double midLoHz = 250.0, midHiHz = 2000.0;
     double trebleLoHz = 2000.0, trebleHiHz = 16000.0;
+    // LOW / HI: raw amplitude of these bands (not normalized, not smoothed): kick and bass (the drop detector's input),
+    // hi-hats / cymbals / snare tops (tools/drop_review's drum curve).
+    double lowLoHz = 20.0, lowHiHz = 150.0;
+    double hiLoHz = 5000.0, hiHiHz = 16000.0;
+    // BANDS: raw amplitudes of kDropBands bands between these edges (the drop detector's "new hits" across the
+    // spectrum).
+    static constexpr int kDropBands = 8;
+    double dropBandEdgesHz[kDropBands + 1] = {20, 60, 150, 400, 1000, 2500, 5000, 10000, 20000};
     double bandRefAttackSeconds = 0.1;
     double bandRefReleaseSeconds = 4.0;
     double bandRefMin = 0.02;
@@ -164,6 +173,10 @@ struct AudioFrame {
     float energy = 0.f;  // ENERGY
     float mid = 0.f;     // MID    (reforce extension)
     float treble = 0.f;  // TREBLE (reforce extension)
+    float low = 0.f;     // raw amplitude 20-150 Hz, no auto-gain (reforce; sync/DropDetector's input)
+    float hi = 0.f;      // raw amplitude 5-16 kHz, no auto-gain (reforce; tools/drop_review's drum curve)
+    std::array<float, AnalyzerConfig::kDropBands> bands{};  // raw amplitudes of 8 bands 20 Hz-20 kHz, no auto-gain
+                                                           //   (reforce; sync/DropDetector's new hits)
     float beat = 0.f;    // BEAT   (reforce extension), onset pulse 0..1
     float beatStrength = 0.f;  // how far the latest onset stood out (BeatTracker::lastOnsetStrength)
     float beatLowShare = 0.f;  // share of the latest onset from the kick band (BeatTracker::lastOnsetLowShare)

@@ -1956,6 +1956,53 @@
   const bset = (key, value) => post({ action: 'beatset', key, value: value === undefined ? '' : value });
   const rhEditing = {};
   // An on/off toggle button sent as beatset (shown at once; the next full state confirms it).
+  // The last drops fired live, with ✗ / ✓ / ? for tools/drop_review (beatset dropverdict ID=...). Rebuilt only when
+  // the drops or their verdicts change (so a button is not replaced under the pointer); the "ago" times every update.
+  let recentDropsSig = '';
+  function renderRecentDrops(list) {
+    const ul = $('#rhDropList');
+    const mmss = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+    const ago = (epoch) => {
+      const s = Math.max(0, Date.now() / 1000 - epoch);
+      return s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+    };
+    const sig = list.map((d) => d.id + ':' + d.verdict).join(',');
+    if (sig !== recentDropsSig) {
+      recentDropsSig = sig;
+      ul.textContent = '';
+      for (const d of list) {
+        const li = document.createElement('li');
+        li.className = d.verdict ? 'v-' + d.verdict : '';
+        const known = d.title && d.position >= 0;
+        const pos = document.createElement('span'); pos.className = 'rd-pos';
+        pos.textContent = known ? mmss(d.position) : '–';
+        const song = document.createElement('span'); song.className = 'rd-song';
+        song.textContent = known ? `${d.artist} – ${d.title}` : 'no song known (needs rkbx_link)';
+        song.title = song.textContent;
+        const when = document.createElement('span'); when.className = 'rd-ago'; when.dataset.epoch = d.epoch;
+        when.textContent = ago(d.epoch);
+        li.append(pos, song, when);
+        if (d.verdict) {
+          const v = document.createElement('span'); v.className = 'rd-v';
+          v.textContent = { false: 'not a drop', right: 'right', maybe: 'maybe' }[d.verdict] || d.verdict;
+          li.append(v);
+        }
+        if (known)
+          for (const [v, label, tip] of [['false', '✗', 'Not a drop'], ['right', '✓', 'A real drop'], ['maybe', '?', 'Not sure']]) {
+            const b = document.createElement('button');
+            b.textContent = label;
+            b.dataset.v = v;
+            b.title = tip + (d.verdict === v ? ' (click again to take it back)' : '');
+            b.setAttribute('aria-pressed', String(d.verdict === v));
+            b.addEventListener('click', () => bset('dropverdict', `${d.id}=${d.verdict === v ? 'clear' : v}`));
+            li.append(b);
+          }
+        ul.append(li);
+      }
+    } else {
+      for (const el of ul.querySelectorAll('.rd-ago')) el.textContent = ago(+el.dataset.epoch);
+    }
+  }
   function beatToggle(el, key) {
     el.addEventListener('click', () => {
       const on = el.getAttribute('aria-pressed') !== 'true';
@@ -2048,7 +2095,7 @@
         <span>Lights &amp; fog</span>
         <div class="dn-grid">
           <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
-          <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross and tunnel patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
+          <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
           <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
         </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
@@ -2064,15 +2111,16 @@
             <option value="cycle">Cycle</option></select></label>
       </div>
       <div class="dn-sec">
-        <span>CO₂ &amp; sparks</span>
+        <span>CO₂, sparks &amp; drops</span>
         <div class="dn-grid">
           <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
           <button id="dnCo2Chase" title="The CO2 jets one after another, left to right, a sixteenth apart (beatset co2 chase)">CO₂ chase</button>
           <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
         </div>
-        <div class="dn-grid two">
+        <div class="dn-grid">
           <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
           <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
+          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop); while they run this shows the bars left. Their beam pattern still changes every 4 bars and on the drop. Lasers you turned on yourself (the Lasers button lit) stay as they are, in your color; pressing Lasers during a drop run takes them over (beatset laserdrops; not saved)">Lasers on drops</button>
         </div>
       </div>
       <details class="dn-more" id="dnMore">
@@ -2140,6 +2188,7 @@
     beatToggle($('#dnLasers', box), 'lasers');
     beatToggle($('#dnBubbles', box), 'bubbles');
     beatToggle($('#dnSparkDrops', box), 'sparkdrops');
+    beatToggle($('#dnLaserDrops', box), 'laserdrops');
     $('#dnSparks', box).addEventListener('click', () => bset('sparks', 'fire'));
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
@@ -2359,6 +2408,8 @@
     $('#dnLasers').setAttribute('aria-pressed', String(!!r.danceLasers));
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
+    $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
+    setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `Lasers on drops · ${r.danceLaserDropBars} bars` : 'Lasers on drops');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);
@@ -2398,6 +2449,7 @@
     dt.classList.toggle('hit', hit);
     setText(dt, hit ? `drop! (${r.drops || 0} so far)` : r.breakdown ? `breakdown · build ${Math.round((r.build || 0) * 100)} %`
       : (r.drops ? `${r.drops} drop${r.drops === 1 ? '' : 's'} so far` : 'waiting for a breakdown'));
+    if (r.recentDrops !== undefined) renderRecentDrops(r.recentDrops);
     if (r.nowPlayingLine !== undefined) setText($('#rhNpLine'), r.nowPlayingLine || 'nothing yet (needs rkbx_link)');
     if (r.lyricsLine !== undefined)
       setText($('#rhLyLine'), (r.lyricsLine || 'no lyrics for what is loaded') + (r.lyricsLibrary ? ' · ' + r.lyricsLibrary : ''));

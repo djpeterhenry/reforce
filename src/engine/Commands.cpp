@@ -201,6 +201,14 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     };
     double v = 0;
     if (key == "phrasenow") return {};
+    if (key == "dropverdict") {
+        const auto eq = value.find('=');
+        const std::string id = value.substr(0, eq), v = eq == std::string::npos ? std::string() : value.substr(eq + 1);
+        const bool digits = !id.empty() && id.find_first_not_of("0123456789") == std::string::npos;
+        return digits && (v == "false" || v == "right" || v == "maybe" || v == "clear")
+                   ? std::string()
+                   : "dropverdict: ID=false | right | maybe | clear";
+    }
     if (key == "phrasenudge") return number(-64, 64, v) ? std::string() : "phrasenudge: bars, -64..64";
     if (key == "phrasebars") return number(1, 64, v) ? std::string() : "phrasebars: 1..64";
     if (key == "phraseauto" || key == "dropswitch" || key == "phrasedecks" || key == "nowplaying" || key == "lyrics" ||
@@ -243,7 +251,7 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "partyclear") return std::string();
     if (key == "mirrorball" || key == "fog" || key == "co2drops")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
-    if (key == "lasers" || key == "bubbles" || key == "sparkdrops")
+    if (key == "lasers" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "sparks") return value == "fire" || number(1, 64, v) ? std::string() : "sparks: fire | beats";
     if (key == "lasercolor")

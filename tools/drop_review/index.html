@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drop Review</title>
+<style>
+/* Layout: sticky transport + feedback summary on top, one strip per song below with its feedback controls. */
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --fg: #1a1d23; --fg2: #5b6471; --grid: #e2e5ea; --bar: rgba(90,100,120,.10);
+  --phrase: rgba(90,100,120,.38); --low: #257de0; --bd: rgba(244,114,48,.14); --drop: #f47230; --old: #8a93a0;
+  --label: #00a37f; --head: #1a1d23; --focus: #257de0; --right: #1f9d55; --false: #d93838; --missed: #8b5cf6;
+  --drums: #c0841a; --restart: #d946ef;
+  --sans: -apple-system, "SF Pro Text", system-ui, sans-serif; --mono: "SF Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #111418; --panel: #1a1e24; --fg: #e8ebef; --fg2: #98a1ad; --grid: #2a3038; --bar: rgba(180,190,210,.08);
+  --phrase: rgba(180,190,210,.32); --low: #338ced; --bd: rgba(231,102,36,.16); --drop: #f08040; --old: #6b7481;
+  --label: #19c39a; --head: #e8ebef; --focus: #338ced; --right: #34c26f; --false: #f05252; --missed: #a78bfa;
+  --drums: #e0a63a; --restart: #e879f9;
+  color-scheme: dark } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans) }
+header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--grid);
+  padding: 12px max(16px, env(safe-area-inset-left)) }
+.top { max-width: 1200px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center }
+h1 { font-size: 17px; margin: 0; font-weight: 600 }
+.now { font-family: var(--mono); font-size: 12px; color: var(--fg2); min-width: 0; flex: 1 1 260px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums }
+.now b { color: var(--fg); font-weight: 500 }
+.summary { font: 12px var(--mono); color: var(--fg2); font-variant-numeric: tabular-nums }
+.summary b { color: var(--fg); font-weight: 500 }
+.saved { font: 12px var(--mono); color: var(--fg2) }
+.saved.err { color: var(--false) }
+label, select { font-size: 13px; color: var(--fg2) }
+select { color: var(--fg); background: var(--panel); border: 1px solid var(--grid); border-radius: 5px; padding: 2px 4px }
+.legend { max-width: 1200px; margin: 8px auto 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--fg2) }
+.legend i { display: inline-block; vertical-align: middle; margin-right: 6px }
+.help { max-width: 1200px; margin: 4px auto 0; font-size: 12px; color: var(--fg2) }
+.help kbd { font: 11px var(--mono); border: 1px solid var(--grid); border-radius: 3px; padding: 0 4px }
+main { max-width: 1200px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-left)) 48px; display: flex; flex-direction: column; gap: 10px }
+.song { background: var(--panel); border-radius: 8px; padding: 10px 12px 8px; outline: 2px solid transparent }
+.song.playing { outline-color: var(--focus) }
+.song.hidden { display: none }
+.chip.det.new { border: 2px solid var(--focus); font-weight: 600 }
+.newc { font: 12px var(--mono); color: var(--focus); font-weight: 700 }
+.song.reviewed .name::after { content: " ✓ reviewed"; font: 12px var(--mono); color: var(--right) }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }
+.play { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--head); color: var(--panel);
+  font-size: 11px; cursor: pointer; flex: none }
+.name { font-weight: 500; flex: 1 1 280px; min-width: 0 }
+.meta { font: 12px var(--mono); color: var(--fg2) }
+.btn { font: 12px var(--mono); height: 24px; border: 1px solid var(--grid); background: transparent; color: var(--fg);
+  border-radius: 5px; cursor: pointer; padding: 0 8px }
+.btn.missed { border-color: var(--missed) }
+.zoom { display: flex; gap: 3px; align-items: center }
+.zoom .btn { min-width: 26px; padding: 0 4px }
+.zl { font: 11px var(--mono); color: var(--fg2); min-width: 30px }
+.rv { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--fg2); cursor: pointer }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px }
+.chip { display: inline-flex; align-items: stretch; border: 1px solid var(--grid); border-radius: 12px; overflow: hidden;
+  font: 12px var(--mono); font-variant-numeric: tabular-nums }
+.chip > button { font: inherit; border: 0; background: transparent; color: var(--fg); cursor: pointer; padding: 1px 8px }
+.chip > button + button { border-left: 1px solid var(--grid); padding: 1px 6px; color: var(--fg2) }
+.chip.det { border-color: var(--drop) }
+.chip.det.right { border-color: var(--right); background: color-mix(in srgb, var(--right) 14%, transparent) }
+.chip.det.false { border-color: var(--false); background: color-mix(in srgb, var(--false) 12%, transparent) }
+.chip.det.false > button:first-child { text-decoration: line-through }
+.chip .v.on.r { color: var(--right); font-weight: 700 }
+.chip .v.on.f { color: var(--false); font-weight: 700 }
+.chip.det.maybe { border-style: dashed }
+.chip .v.on.m { color: var(--drop); font-weight: 700 }
+.chip.miss { border-color: var(--missed) }
+.chip.miss.maybe { border-style: dashed }
+.chip.lab { border-color: var(--label) }
+.chip.lab.intro { border-color: var(--old) }
+.chip.drm { border-color: var(--drums); border-style: dashed }
+.chip.rst { border-color: var(--restart) }
+.btn.phr { border-color: var(--restart) }
+.chip button:hover, .chip button:focus-visible, .btn:hover, .btn:focus-visible, .play:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px }
+.note { width: 100%; font: 13px var(--sans); color: var(--fg); background: transparent; border: 1px solid var(--grid);
+  border-radius: 5px; padding: 3px 8px; margin-top: 4px }
+.note:focus { outline: 2px solid var(--focus); outline-offset: -1px }
+.strip { position: relative; cursor: pointer; touch-action: pan-y }
+.phandle { position: absolute; top: -7px; width: 13px; height: 9px; margin-left: -6.5px; background: var(--fg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%); cursor: ew-resize; pointer-events: none }
+svg { display: block; width: 100%; height: 96px }
+.ticks { position: relative; height: 14px; font: 10px var(--mono); color: var(--fg2) }
+.ticks span { position: absolute; transform: translateX(-50%) }
+.tip { position: absolute; top: -4px; pointer-events: none; background: var(--fg); color: var(--bg); font: 11px var(--mono);
+  padding: 2px 6px; border-radius: 4px; white-space: nowrap }
+.empty { color: var(--fg2); padding: 24px 0 }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Drop Review</h1>
+    <div class="now" id="now">Loading…</div>
+    <div class="summary" id="summary"></div>
+    <div class="saved" id="saved" aria-live="polite"></div>
+    <label>Show <select id="show"><option value="all">All songs</option><option value="todo">Unreviewed</option><option value="done">Reviewed</option><option value="new">New drops to check</option></select></label>
+    <label>Grid <select id="grid"><option value="phrase">Phrases</option><option value="bar">Bars + phrases</option><option value="off">Off</option></select></label>
+    <label>Jump lead-in <select id="lead"><option value="4">4 s</option><option value="8" selected>8 s</option><option value="16">16 s</option></select></label>
+  </div>
+  <div class="legend">
+    <span><i style="width:16px;border-top:2px solid var(--low)"></i>Low end 20–150 Hz (1 = the song's usual)</span>
+    <span><i style="width:16px;border-top:1px solid var(--drums)"></i>Drums: hi-hat / snare hits per beat</span>
+    <span><i style="width:5px;height:10px;background:var(--drums)"></i>Drums kick in (a drop there is fine)</span>
+    <span><i style="width:12px;height:10px;background:var(--bd)"></i>Breakdown</span>
+    <span><i style="height:12px;border-left:2px solid var(--drop)"></i>Detected drop</span>
+    <span><i style="height:7px;border-left:2px solid var(--old)"></i>Same rules on BASS (comparison)</span>
+    <span><i style="width:5px;height:10px;background:var(--label)"></i>Offline label</span>
+    <span><i style="height:12px;border-left:2px dashed var(--missed)"></i>Your missed drop</span>
+    <span><i style="height:12px;border-left:1px solid var(--phrase)"></i>16-bar phrase from the start cue</span>
+    <span><i style="height:12px;border-left:2px solid var(--restart)"></i>Your phrase restart</span>
+  </div>
+  <div class="help">Click a strip to listen · <kbd>space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> 5 s ·
+    drag the playhead (▼) · <kbd>,</kbd><kbd>.</kbd> a beat, with <kbd>shift</kbd> a bar ·
+    <kbd>m</kbd> missed drop at the playhead (paused: the nearest bar line) · <kbd>p</kbd> a new phrase starts here · ✓ / ✗ / ? on a drop: right / false / maybe (unmarked on a reviewed song: right) · pinch or ⌘-scroll to zoom around the
+    playhead, drag to pan. Feedback saves as you go.</div>
+</header>
+<main id="songs"><p class="empty">Loading the songs…</p></main>
+<audio id="audio" preload="none"></audio>
+<script>
+let DATA = [];
+const audio = document.getElementById("audio"), nowEl = document.getElementById("now");
+const fmt = t => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
+const W = 1000, H = 96, TOP = 8, BOT = 8, YMAX = 2, MIN_SPAN = 4;
+let cur = -1;
+const cards = [];
+const lead = () => +document.getElementById("lead").value;
+
+// ---- feedback ----
+function fbOf(s) {
+  s.feedback = s.feedback || {};
+  const f = s.feedback;
+  f.verdicts = f.verdicts || []; f.missed = f.missed || []; f.note = f.note || ""; f.reviewed = !!f.reviewed;
+  f.phrase = f.phrase || [];
+  return f;
+}
+const spb = s => 60 / s.bpm;
+// The verdict on a detected drop: the nearest saved verdict within one beat (detections move a little between runs).
+function verdictAt(s, t) {
+  let best = null;
+  for (const v of fbOf(s).verdicts) if (Math.abs(v.t - t) <= spb(s) && (!best || Math.abs(v.t - t) < Math.abs(best.t - t))) best = v;
+  return best;
+}
+// A drop shown after the song was ticked Reviewed (a later analysis) and not marked yet: the score counts it as false
+// until it is marked (unmarked drops count as right only if they were there when the song was reviewed).
+function isNew(s, t) {
+  const f = fbOf(s);
+  // (A drop on one of your missed marks, half a beat before to 4 beats after it, is that drop found: not new.)
+  return f.reviewed && Array.isArray(s.seen) && !verdictAt(s, t) && !s.seen.some(u => Math.abs(u - t) <= spb(s)) &&
+         !f.missed.some(m => t >= m.t - 0.5 * spb(s) && t <= m.t + 4 * spb(s));
+}
+const newCount = s => s.drops.filter(t => isNew(s, t)).length;
+function applyShow() {
+  const v = document.getElementById("show").value;
+  DATA.forEach((s, i) => {
+    if (!cards[i]) return;
+    const f = fbOf(s);
+    const show = v === "all" || (v === "todo" && !f.reviewed) || (v === "done" && f.reviewed) || (v === "new" && newCount(s) > 0);
+    cards[i].card.classList.toggle("hidden", !show);
+  });
+}
+const pending = new Map();
+function save(i) {
+  clearTimeout(pending.get(i));
+  pending.set(i, setTimeout(async () => {
+    const s = DATA[i], st = document.getElementById("saved");
+    try {
+      const r = await fetch("/api/feedback/" + encodeURIComponent(s.key), { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(fbOf(s)) });
+      if (!r.ok) throw new Error(r.status + " " + (await r.text()));
+      const j = await r.json(); st.className = "saved"; st.textContent = "Saved " + j.updated.slice(11);
+    } catch (e) { st.className = "saved err"; st.textContent = "Not saved: " + e.message + " (is drop_review.py still running?)"; }
+  }, 300));
+  summary();
+}
+function summary() {
+  let rv = 0, ok = 0, bad = 0, may = 0, miss = 0;
+  for (const s of DATA) { const f = fbOf(s); rv += f.reviewed; miss += f.missed.length;
+    for (const v of f.verdicts) v.v === "right" ? ok++ : v.v === "maybe" ? may++ : bad++; }
+  const sel = document.getElementById("show"), nr = DATA.filter(s => fbOf(s).reviewed).length;
+  const nn = DATA.filter(s => newCount(s) > 0).length;
+  sel.options[0].text = `All songs (${DATA.length})`; sel.options[1].text = `Unreviewed (${DATA.length - nr})`;
+  sel.options[2].text = `Reviewed (${nr})`; sel.options[3].text = `New drops to check (${nn})`;
+  document.getElementById("summary").innerHTML =
+    `reviewed <b>${rv}/${DATA.length}</b> · ✓ <b>${ok}</b> · ✗ <b>${bad}</b> · ? <b>${may}</b> · missed <b>${miss}</b>`;
+}
+
+// ---- playback ----
+function play(i, t) {
+  const s = DATA[i];
+  if (cur !== i) {
+    const was = cur;
+    if (cur >= 0) cards[cur].card.classList.remove("playing"), cards[cur].btn.textContent = "▶";
+    cur = i; audio.src = s.audio; cards[i].card.classList.add("playing");
+    if (was >= 0) cards[was].placeHead();
+  }
+  const go = () => { audio.currentTime = Math.max(0, t); audio.play().catch(e => nowEl.textContent = "Could not play: " + e.message); };
+  audio.readyState >= 1 ? go() : audio.addEventListener("loadedmetadata", go, { once: true });
+  if (audio.readyState < 1) audio.load();
+}
+// The bar line for a mark at the playhead. Playing: the one at or before it within 2.5 s (reaction time). Paused
+// (placed on purpose): the nearest within a beat. Else the playhead itself.
+function snapBar(s, t) {
+  let snap;
+  if (audio.paused) {
+    const near = s.bar.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, Infinity);
+    snap = Math.abs(near - t) <= spb(s) ? near : undefined;
+  } else snap = s.bar.filter(b => b <= t + 0.15 && t - b <= 2.5).pop();
+  return Math.round((snap ?? t) * 100) / 100;
+}
+// A phrase restart at the playhead: reforce re-anchors its phrase lines there.
+function markPhrase(i) {
+  const s = DATA[i];
+  if (cur !== i) { nowEl.textContent = "Play the song first: a phrase restart goes where the playhead is"; return; }
+  const at = snapBar(s, audio.currentTime), f = fbOf(s);
+  if (!f.phrase.some(p => Math.abs(p.t - at) < spb(s))) f.phrase.push({ t: at });
+  f.phrase.sort((a, b) => a.t - b.t);
+  cards[i].redraw(); save(i);
+}
+// Phrase lines: every 16 bars from the start cue, and from each phrase restart (its nearest bar) on.
+function phraseLines(s) {
+  const B = s.bar;
+  if (!B.length) return s.phrase || [];
+  const idx = t => B.reduce((bi, b, k) => Math.abs(b - t) < Math.abs(B[bi] - t) ? k : bi, 0);
+  const starts = [[-Infinity, s.phrase_start != null ? idx(s.phrase_start) : (s.phrase && s.phrase.length ? idx(s.phrase[0]) : 0)]];
+  for (const p of fbOf(s).phrase) starts.push([p.t - 0.05, idx(p.t)]);
+  starts.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  B.forEach((t, k) => {
+    const o = starts.filter(x => x[0] <= t).pop()[1];
+    if (((k - o) % 16 + 16) % 16 === 0) out.push(t);
+  });
+  return out;
+}
+// A missed drop at the playhead. Playing: snapped to the bar line at or before it, within 2.5 s (reaction time).
+// Paused (the playhead placed on purpose): snapped to the nearest bar line within a beat. Else as is.
+function markMissed(i, maybe) {
+  const s = DATA[i], t = cur === i ? audio.currentTime : null;
+  if (t === null) { nowEl.textContent = "Play the song first: a missed drop goes where the playhead is"; return; }
+  const at = snapBar(s, t);
+  const f = fbOf(s);
+  if (!f.missed.some(m => Math.abs(m.t - at) < spb(s))) f.missed.push(maybe ? { t: at, maybe: true } : { t: at });
+  f.missed.sort((a, b) => a.t - b.t);
+  cards[i].redraw(); save(i);
+}
+
+// Beat times from the bar lines (4 beats a bar), for stepping the playhead.
+function beatTimes(s) {
+  if (s._beats) return s._beats;
+  const out = [];
+  for (let k = 0; k + 1 < s.bar.length; k++) for (let j = 0; j < 4; j++) out.push(s.bar[k] + j * (s.bar[k + 1] - s.bar[k]) / 4);
+  if (s.bar.length) out.push(s.bar[s.bar.length - 1]);
+  return (s._beats = out);
+}
+function step(dir, bar) {
+  if (cur < 0) return;
+  const s = DATA[cur], t = audio.currentTime, list = bar ? s.bar : beatTimes(s);
+  const next = dir > 0 ? list.find(b => b > t + 0.02) : [...list].reverse().find(b => b < t - 0.02);
+  if (next !== undefined) seek(next);
+}
+function seek(t) {
+  if (cur < 0) return;
+  audio.currentTime = Math.max(0, Math.min(DATA[cur].dur, t));
+  const c = cards[cur], span = c.view.b - c.view.a;
+  if (audio.currentTime < c.view.a || audio.currentTime > c.view.b) c.setView(audio.currentTime - span / 2, audio.currentTime + span / 2);
+  c.placeHead();
+}
+function tickStep(span) { for (const s of [0.5, 1, 2, 5, 10, 15, 30, 60, 120]) if (span / s <= 12) return s; return 300; }
+function tickLabel(t, step) {
+  const m = Math.floor(t / 60), sec = t - 60 * m;
+  return m + ":" + (step < 1 ? sec.toFixed(1).padStart(4, "0") : String(Math.round(sec)).padStart(2, "0"));
+}
+
+function build() {
+  const box = document.getElementById("songs");
+  box.textContent = "";
+  if (!DATA.length) { box.innerHTML = '<p class="empty">No songs yet: run <code>drop_review.py analyze</code>.</p>'; return; }
+  DATA.forEach((s, i) => {
+    const f = fbOf(s);
+    const card = document.createElement("section"); card.className = "song";
+    card.innerHTML = `<div class="head"><button class="play" aria-label="Play">▶</button><div class="name"></div>
+      <div class="meta">${s.bpm} BPM · ${fmt(s.dur).replace(/\.\d$/, "")} · ${s.drops.length} drop${s.drops.length === 1 ? "" : "s"}</div>
+      <span class="newc"></span>
+      <button class="btn missed" title="A drop the detector missed, at the playhead (key m); shift-click: maybe">+ Missed drop</button>
+      <button class="btn phr" title="The song starts a new phrase here (key p): reforce re-anchors its phrase lines when it plays through this point">+ Phrase restart</button>
+      <label class="rv"><input type="checkbox" class="rvc"> Reviewed</label>
+      <div class="zoom" role="group" aria-label="Zoom"><button class="btn" data-z="in" title="Zoom in">+</button><button class="btn" data-z="out" title="Zoom out">−</button><button class="btn" data-z="fit" title="Show the whole song">Fit</button><span class="zl"></span></div></div>
+      <div class="chips"></div><div class="strip"></div><div class="ticks"></div>
+      <input class="note" type="text" placeholder="Note on this song (what you heard, what a drop should be here)…" aria-label="Note">`;
+    card.querySelector(".name").textContent = s.id;
+    card.classList.toggle("reviewed", f.reviewed);
+    const rvc = card.querySelector(".rvc"); rvc.checked = f.reviewed;
+    rvc.onchange = () => {
+      f.reviewed = rvc.checked; card.classList.toggle("reviewed", f.reviewed);
+      // The server keeps the drops shown now as the reviewed set (and forgets them when unticked).
+      if (f.reviewed) { if (!Array.isArray(s.seen)) s.seen = s.drops.slice(); } else s.seen = null;
+      redraw(); save(i);
+    };
+    const note = card.querySelector(".note"); note.value = f.note;
+    note.oninput = () => { f.note = note.value; save(i); };
+    card.querySelector(".btn.missed").onclick = e => markMissed(i, e.shiftKey);
+    card.querySelector(".btn.phr").onclick = () => markPhrase(i);
+    const view = { a: 0, b: s.dur };
+    const X = t => t / s.dur * W, Y = v => TOP + (1 - v / YMAX) * (H - TOP - BOT);
+    const strip = card.querySelector(".strip");
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": s.id + " timeline" }, strip);
+    const ns = { "vector-effect": "non-scaling-stroke" };
+    const gBar = el("g", {}, svg), gPhrase = el("g", {}, svg);
+    for (const t of s.bar) el("line", { x1: X(t), x2: X(t), y1: 0, y2: H, stroke: "var(--bar)", ...ns }, gBar);
+    const drawPhrase = () => {
+      gPhrase.textContent = "";
+      for (const t of phraseLines(s)) el("line", { x1: X(t), x2: X(t), y1: 0, y2: H, stroke: "var(--phrase)", ...ns }, gPhrase);
+    };
+    drawPhrase();
+    for (const [a, b] of s.bd) el("rect", { x: X(a), y: 0, width: Math.max(0.2, X(b) - X(a)), height: H, fill: "var(--bd)" }, svg);
+    el("line", { x1: 0, x2: W, y1: Y(1), y2: Y(1), stroke: "var(--grid)", "stroke-dasharray": "3 3", ...ns }, svg);
+    if (s.dpts && s.dpts.length)
+      el("path", { d: s.dpts.map((p, k) => (k ? "L" : "M") + X(p[0]).toFixed(2) + " " + Y(p[1]).toFixed(1)).join(""),
+        fill: "none", stroke: "var(--drums)", "stroke-width": 1, "stroke-linejoin": "round", opacity: 0.8, ...ns }, svg);
+    el("path", { d: s.pts.map((p, k) => (k ? "L" : "M") + X(p[0]).toFixed(2) + " " + Y(p[1]).toFixed(1)).join(""),
+      fill: "none", stroke: "var(--low)", "stroke-width": 1.5, "stroke-linejoin": "round", ...ns }, svg);
+    for (const t of s.drums || []) el("line", { x1: X(t), x2: X(t), y1: H - 12, y2: H, stroke: "var(--drums)", "stroke-width": 6, ...ns }, svg);
+    for (const t of s.bass) el("line", { x1: X(t), x2: X(t), y1: 0, y2: 18, stroke: "var(--old)", "stroke-width": 2, ...ns }, svg);
+    for (const L of s.labels) el("line", { x1: X(L.t), x2: X(L.t), y1: H - 12, y2: H, stroke: L.kind === "intro" ? "var(--old)" : "var(--label)", "stroke-width": 6, ...ns }, svg);
+    const gFb = el("g", {}, svg);  // drops colored by verdict, missed drops (redrawn on change)
+    const head = el("line", { y1: 0, y2: H, stroke: "var(--fg)", "stroke-width": 1.5, ...ns, visibility: "hidden" }, svg);
+    const chips = card.querySelector(".chips");
+    const ticks = card.querySelector(".ticks"), zl = card.querySelector(".zl");
+    const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; strip.appendChild(tip);
+    const handle = document.createElement("div"); handle.className = "phandle"; handle.hidden = true; strip.appendChild(handle);
+    // The playhead: the line in the strip and a handle above it to drag.
+    function placeHead() {
+      if (cur !== i) { head.setAttribute("visibility", "hidden"); handle.hidden = true; return; }
+      const t = audio.currentTime;
+      head.setAttribute("x1", X(t)); head.setAttribute("x2", X(t)); head.setAttribute("visibility", "visible");
+      const fr = (t - view.a) / (view.b - view.a);
+      handle.hidden = fr < 0 || fr > 1; handle.style.left = fr * 100 + "%";
+    }
+    const headPx = () => (audio.currentTime - view.a) / (view.b - view.a) * strip.clientWidth;
+    const nearHead = e => cur === i && audio.readyState >= 1 && Math.abs(e.clientX - strip.getBoundingClientRect().left - headPx()) <= 8;
+
+    function chip(cls, text, title, onPlay, extra) {
+      const c = document.createElement("span"); c.className = "chip " + cls;
+      const p = document.createElement("button"); p.textContent = text; p.title = title; p.onclick = onPlay; c.appendChild(p);
+      for (const [label, ttl, fn, on] of extra || []) {
+        const b = document.createElement("button"); b.textContent = label; b.title = ttl; b.onclick = fn;
+        if (on !== undefined) b.className = on; c.appendChild(b);
+      }
+      chips.appendChild(c);
+    }
+    function jump(t) { if (t < view.a || t > view.b) center(t); play(i, t - lead()); }
+    function setVerdict(t, v) {
+      const old = verdictAt(s, t);
+      f.verdicts = f.verdicts.filter(x => x !== old);
+      if (!old || old.v !== v) f.verdicts.push({ t, v });
+      redraw(); save(i);
+    }
+    function redraw() {
+      const nc = newCount(s);
+      card.querySelector(".newc").textContent = nc ? `${nc} new drop${nc === 1 ? "" : "s"} to check` : "";
+      chips.textContent = "";
+      gFb.textContent = "";
+      drawPhrase();
+      for (const p of f.phrase) el("line", { x1: X(p.t), x2: X(p.t), y1: 0, y2: H, ...ns, "stroke-width": 2, stroke: "var(--restart)" }, gFb);
+      const items = [...s.drops.map(t => ["det", t]), ...f.missed.map(m => ["miss", m.t, m]), ...f.phrase.map(p => ["rst", p.t, p]),
+                     ...s.labels.map(L => ["lab", L.t, L]), ...(s.drums || []).map(t => ["drm", t])].sort((a, b) => a[1] - b[1]);
+      for (const [k, t, x] of items) {
+        if (k === "det") {
+          const v = verdictAt(s, t), vv = v ? v.v : "";
+          const nw = isNew(s, t);
+          chip("det " + vv + (nw ? " new" : ""), (nw ? "new drop " : "drop ") + fmt(t),
+            nw ? "Found after you reviewed this song: mark it ✓, ✗ or ? (unmarked it counts as false). Play from a few seconds before"
+               : "Play from a few seconds before", () => jump(t), [
+            ["✓", "Right: a real drop", () => setVerdict(t, "right"), "v r" + (vv === "right" ? " on" : "")],
+            ["✗", "False: not a drop", () => setVerdict(t, "false"), "v f" + (vv === "false" ? " on" : "")],
+            ["?", "Maybe: could be a drop or not (neither right nor false)", () => setVerdict(t, "maybe"), "v m" + (vv === "maybe" ? " on" : "")]]);
+          el("line", { x1: X(t), x2: X(t), y1: 0, y2: H, ...ns, "stroke-width": 2,
+            stroke: vv === "right" ? "var(--right)" : vv === "false" ? "var(--false)" : "var(--drop)",
+            "stroke-dasharray": vv === "false" ? "4 3" : vv === "maybe" ? "1 3" : "" }, gFb);
+        } else if (k === "miss") {
+          chip("miss" + (x.maybe ? " maybe" : ""), (x.maybe ? "maybe missed " : "missed ") + fmt(t), "Play from a few seconds before", () => jump(t), [
+            [x.maybe ? "sure" : "maybe", x.maybe ? "I'm sure it's a drop" : "Not sure it's a drop",
+              () => { if (x.maybe) delete x.maybe; else x.maybe = true; redraw(); save(i); }],
+            ["×", "Remove", () => { f.missed = f.missed.filter(m => m !== x); redraw(); save(i); }]]);
+          el("line", { x1: X(t), x2: X(t), y1: 0, y2: H, ...ns, "stroke-width": 2, stroke: "var(--missed)", "stroke-dasharray": "5 3" }, gFb);
+        } else if (k === "rst") {
+          chip("rst", "phrase restarts " + fmt(t), "Play from a few seconds before", () => jump(t), [
+            ["×", "Remove", () => { f.phrase = f.phrase.filter(p => p !== x); redraw(); save(i); }]]);
+        } else if (k === "drm") {
+          chip("drm", "drums in " + fmt(t), "Offline: the drums kick in here (a drop here counts as fine)", () => jump(t));
+        } else {
+          chip("lab" + (x.kind === "intro" ? " intro" : ""), (x.kind === "intro" ? "intro ends " : "label ") + fmt(t),
+            "Offline label: the low end back after " + x.bars + " quiet bars", () => jump(t));
+        }
+      }
+    }
+    function render() {
+      svg.setAttribute("viewBox", `${X(view.a)} 0 ${X(view.b) - X(view.a)} ${H}`);
+      const span = view.b - view.a, step = tickStep(span);
+      ticks.textContent = "";
+      for (let t = Math.ceil(view.a / step) * step; t <= view.b; t += step) {
+        const fr = (t - view.a) / span; if (fr < 0.02 || fr > 0.98) continue;
+        const e = document.createElement("span"); e.textContent = tickLabel(t, step); e.style.left = fr * 100 + "%"; ticks.appendChild(e);
+      }
+      const z = s.dur / span;
+      zl.textContent = z < 1.05 ? "" : (z < 10 ? z.toFixed(1) : Math.round(z)) + "×";
+      gBar.style.visibility = strip.clientWidth / span * (240 / s.bpm) >= 6 ? "" : "hidden";
+      placeHead();
+    }
+    function setView(a, b) {
+      const span = Math.min(s.dur, Math.max(MIN_SPAN, b - a));
+      a = Math.min(Math.max(0, a), s.dur - span);
+      view.a = a; view.b = a + span; render();
+    }
+    const center = t => { const h = (view.b - view.a) / 2; setView(t - h, t + h); };
+    const zoomAt = (t, k) => { if (t < view.a || t > view.b) center(t); setView(t - (t - view.a) / k, t + (view.b - t) / k); };
+    const anchor = fallback => cur === i && audio.readyState >= 1 ? audio.currentTime : fallback;
+    const timeAt = x => { const r = strip.getBoundingClientRect(); return view.a + (x - r.left) / r.width * (view.b - view.a); };
+    card.querySelector(".zoom").addEventListener("click", e => {
+      const z = e.target.dataset.z; if (!z) return;
+      const mid = anchor((view.a + view.b) / 2);
+      if (z === "in") zoomAt(mid, 2); else if (z === "out") zoomAt(mid, 0.5); else setView(0, s.dur);
+    });
+    strip.addEventListener("wheel", e => {
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(anchor(timeAt(e.clientX)), Math.exp(-e.deltaY * 0.01)); }
+      else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && view.b - view.a < s.dur) {
+        e.preventDefault(); const d = e.deltaX / strip.clientWidth * (view.b - view.a); setView(view.a + d, view.b + d);
+      }
+    }, { passive: false });
+    // Drag near the playhead: scrub it. Drag elsewhere: pan. A click (under 4 px of movement): play from there.
+    let drag = null;
+    strip.addEventListener("pointerdown", e => {
+      drag = { x: e.clientX, a: view.a, b: view.b, moved: false, scrub: nearHead(e) };
+      strip.setPointerCapture(e.pointerId);
+    });
+    strip.addEventListener("pointermove", e => {
+      const t = Math.max(0, Math.min(s.dur, timeAt(e.clientX))), r = strip.getBoundingClientRect();
+      if (drag) {
+        if (Math.abs(e.clientX - drag.x) > 4) drag.moved = true;
+        if (drag.scrub) { audio.currentTime = t; placeHead(); strip.style.cursor = "ew-resize"; }
+        else if (drag.moved) { const d = (drag.x - e.clientX) / strip.clientWidth * (drag.b - drag.a); setView(drag.a + d, drag.b + d); strip.style.cursor = "grabbing"; }
+      } else strip.style.cursor = nearHead(e) ? "ew-resize" : "";
+      tip.textContent = fmt(t); tip.hidden = false; tip.style.left = Math.min(r.width - 50, e.clientX - r.left + 8) + "px";
+    });
+    strip.addEventListener("pointerup", e => {
+      if (drag && !drag.moved && !drag.scrub) play(i, timeAt(e.clientX));
+      drag = null; strip.style.cursor = "";
+    });
+    strip.addEventListener("pointerleave", () => tip.hidden = true);
+    strip.addEventListener("dblclick", e => zoomAt(anchor(timeAt(e.clientX)), 4));
+    const btn = card.querySelector(".play");
+    btn.onclick = () => { if (cur === i && !audio.paused) audio.pause(); else if (cur === i) audio.play(); else play(i, 0); };
+    cards.push({ card, btn, head, gBar, gPhrase, X, view, setView, render, redraw, placeHead });
+    box.appendChild(card);
+    redraw(); render();
+  });
+  applyGrid(); applyShow(); summary();
+  nowEl.textContent = "Click a strip to listen";
+}
+function applyGrid() {
+  const g = document.getElementById("grid").value;
+  for (const c of cards) { c.gBar.style.display = g === "bar" ? "" : "none"; c.gPhrase.style.display = g === "off" ? "none" : ""; }
+}
+// The playhead moves smoothly while playing (timeupdate alone comes only a few times a second).
+(function frame() { if (cur >= 0 && !audio.paused) cards[cur].placeHead(); requestAnimationFrame(frame); })();
+audio.addEventListener("seeked", () => cur >= 0 && cards[cur].placeHead());
+audio.addEventListener("timeupdate", () => {
+  if (cur < 0) return;
+  const s = DATA[cur], c = cards[cur], t = audio.currentTime;
+  c.placeHead();
+  const span = c.view.b - c.view.a;
+  if (!audio.paused && span < s.dur && (t > c.view.b - 0.02 * span || t < c.view.a)) c.setView(t - 0.1 * span, t + 0.9 * span);
+  const bd = s.bd.some(([a, b]) => t >= a && t <= b), last = s.drops.filter(d => d <= t).pop();
+  nowEl.innerHTML = `<b>${fmt(t)}</b>  ${s.id.replace(/</g, "&lt;")}${bd ? "  · breakdown" : ""}${last !== undefined && t - last < 4 ? "  · DROP" : ""}`;
+});
+audio.addEventListener("play", () => cur >= 0 && (cards[cur].btn.textContent = "❚❚"));
+audio.addEventListener("pause", () => cur >= 0 && (cards[cur].btn.textContent = "▶"));
+audio.addEventListener("error", () => nowEl.textContent = "Could not play this song's audio file");
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space" && cur >= 0) { e.preventDefault(); audio.paused ? audio.play() : audio.pause(); }
+  if (cur >= 0 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) seek(audio.currentTime + (e.key === "ArrowLeft" ? -5 : 5));
+  if (e.key === "," || e.key === "<") step(-1, e.shiftKey);
+  if (e.key === "." || e.key === ">") step(1, e.shiftKey);
+  if (cur >= 0 && (e.key === "m" || e.key === "M")) markMissed(cur, e.shiftKey);
+  if (cur >= 0 && (e.key === "p" || e.key === "P")) markPhrase(cur);
+});
+window.addEventListener("resize", () => cards.forEach(c => c.render()));
+document.getElementById("grid").onchange = applyGrid;
+// Show: remembered; applied when changed (not when a song is ticked, so it does not vanish while you work on it).
+const showSel = document.getElementById("show");
+showSel.value = localStorage.getItem("dropReviewShow") || "all";
+showSel.onchange = () => { localStorage.setItem("dropReviewShow", showSel.value); applyShow(); };
+fetch("/api/data").then(r => r.json()).then(d => { DATA = d.songs || []; build(); })
+  .catch(() => { document.getElementById("songs").innerHTML = '<p class="empty">Could not load the songs. Is drop_review.py running?</p>'; });
+</script>
+</body>
+</html>

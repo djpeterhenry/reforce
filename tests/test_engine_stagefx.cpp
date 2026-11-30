@@ -7,6 +7,8 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <set>
+#include <string>
 
 #include "engine/StageFx.hpp"
 
@@ -389,4 +391,48 @@ TEST_CASE("stagefx: cold sparks spray from the next beat for two bars, arc, boun
     run(2.0);
     CHECK(!sp.active());
     CHECK(sp.count() == 0);
+}
+
+TEST_CASE("stagefx: every laser pattern draws beams that stay in the room, and all of them come round") {
+    // Each pattern through two bars: beams (a burst only while it flashes), finite, never past the camera.
+    for (int k = 0; k < Lasers::kPatterns; ++k) {
+        const auto pat = Lasers::Pattern(k);
+        INFO(Lasers::patternName(pat));
+        CHECK(std::string(Lasers::patternName(pat)) != "?");
+        Lasers l;
+        l.set(true);
+        int most = 0;
+        for (double b = 0.0; b < 8.0; b += 1.0 / 30.0) {
+            l.step(1.0 / 60.0, b, 0.0);
+            l.setPattern(pat);
+            std::vector<Streak> s;
+            l.streaks(stage(), "cycle", s);
+            int beams = 0;
+            for (const Streak& x : s) {
+                if (x.kind != Streak::Laser) continue;
+                ++beams;
+                REQUIRE((std::isfinite(x.b.x) && std::isfinite(x.b.y) && std::isfinite(x.b.z)));
+                CHECK(x.b.z <= stage().eyeZ - 2.5f + 1e-3f);
+                CHECK(x.b.y >= -1e-3f);
+            }
+            most = std::max(most, beams);
+        }
+        CHECK(most >= 4);
+        CHECK(most <= 60);  // the streak budget
+    }
+    // Left alone, the lasers go through every pattern (a new one every 4 bars, never the same twice running).
+    Lasers l;
+    l.set(true);
+    std::set<int> seen;
+    int last = -1;
+    for (double b = 0.0; b < 4.0 * 4 * 60; b += 1.0 / 30.0) {
+        l.step(1.0 / 60.0, b, 0.0);
+        const int p = int(l.pattern());
+        if (p != last) {
+            CHECK(p != last);
+            seen.insert(p);
+            last = p;
+        }
+    }
+    CHECK(int(seen.size()) == Lasers::kPatterns);
 }

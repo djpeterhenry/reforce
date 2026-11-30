@@ -2,7 +2,7 @@
 # Builds "The Making of reforce", one self-contained HTML file for friends: tools/story/story.html with the dancer
 # preview (WebAssembly + WebGL renderer + mocap sample), the organics picture, two 3D solid clips rendered by reforce (tools/story/solid_clips.py; needs the built app)
 # and the dance-clip examples
-# (tools/story/clips.py, from ~/reforce/movies) inlined as base64.
+# (tools/story/clips.py, from ~/reforce/sprites/movies) inlined as base64.
 #   tools/story/build.sh [OUT_FILE]      default: build-web/story/reforce-story.html
 # Needs Emscripten for the dancer preview (tools/dancer_web/build.sh).
 set -e

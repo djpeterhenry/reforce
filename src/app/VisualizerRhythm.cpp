@@ -27,6 +27,8 @@
 #include "scene/SceneConfig.hpp"
 #include "scene/SceneFile.hpp"
 
+#include <limits>
+
 #include "app/VisualizerInternal.hpp"
 
 namespace reforce::app {
@@ -89,12 +91,33 @@ void Visualizer::stepBeatClock(double t, const audio::AudioFrame* audio) {
         rlog("[reforce] phrase: lines found at beat %.0f of %d (confidence %.2f)\n", ps.origin,
              int(std::lround(ps.bars * ps.quantum)), ps.confidence);
     stepDeckStarts(s);
-    // Drops (PLAN 5O.5): a drop most likely starts a phrase.
-    drop_.update(beatClockDt_, s, audio ? audio->bass : 0.0);
+    // Drops (PLAN 5O.5): from the raw low end (not BASS, which is auto-gained) and 8 band levels; with known phrase
+    // lines (a deck start, set by hand, or found) drops land only on 4-bar lines. A drop most likely starts a phrase.
+    sync::DropInput din;
+    if (audio) {
+        din.low = audio->low;
+        din.bands = audio->bands.data();
+        din.nbands = int(audio->bands.size());
+    }
+    if (ps.on && (ps.how == "deck" || ps.aligned)) din.phraseOrigin = ps.origin;
+    din.gridOrigin = songGridOrigin(s);
+    drop_.update(beatClockDt_, s, din);
     if (drop_.dropped()) {
         dropPending_ = true;
         phrase_.hint(drop_.state().lastDropBeat, 2.0);
         rlog("[reforce] drop #%d at %.1f s (beat %.1f)\n", drop_.state().drops, beatClockT_, drop_.state().lastDropBeat);
+        // For the Rhythm card's list: the song and where in it.
+        std::string artist, title;
+        double pos = -1;
+        if (const int d = songDeck(); d >= 0) {
+            const sync::DeckTrack track = deckFeed_->track(d);
+            artist = track.artist;
+            title = track.title;
+            pos = deckClocks_[std::size_t(d)].position(sync::DeckFeed::now());
+        }
+        const double epoch =
+            std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+        liveDrops_.add(artist, title, pos, epoch);
     }
     stepKick(audio);
 }
@@ -103,7 +126,10 @@ void Visualizer::stepDeckStarts(const sync::BeatClockState& s) {
     // Deck starts (PLAN 5O.8): the song just brought in started on a phrase line.
     if (!deckFeed_) return;
     deckFeed_->drain(deckStarts_, [this](double now, const sync::DeckFrame& f) {
-        if (f.deck >= 0 && f.deck < sync::DeckStarts::kDecks) deckClocks_[std::size_t(f.deck)].frame(now, f);
+        if (f.deck >= 0 && f.deck < sync::DeckStarts::kDecks) {
+            deckClocks_[std::size_t(f.deck)].frame(now, f);
+            deckFrames_[std::size_t(f.deck)] = {f, now};
+        }
     });
     // A jump moves the master deck's bar phase and rkbx_link then moves Link's timeline to match; that arrives
     // after the jump's frame, so a start is placed only once Link has settled.
@@ -140,6 +166,7 @@ void Visualizer::stepDeckStarts(const sync::BeatClockState& s) {
             ++it;
         }
     }
+    stepPhraseRestarts(s, now);
     for (const sync::DeckCommit& c : due) {
         if (!deckStartsOn_ || !phrase_.state().on) continue;
         // Beats since the start as of now (the commit is as of its last rkbx frame).
@@ -150,6 +177,73 @@ void Visualizer::stepDeckStarts(const sync::BeatClockState& s) {
              c.deck + 1, c.why.c_str(), elapsed, phrase_.state().origin,
              int(std::lround(phrase_.state().bars * phrase_.state().quantum)), before,
              sync::beatSourceName(s.source));
+    }
+}
+
+int Visualizer::songDeck() const {
+    if (!deckFeed_ || !deckFeed_->rkbxActive()) return -1;
+    const sync::PhraseState& ps = phrase_.state();
+    const int d = ps.on && ps.how == "deck" && ps.deck >= 0 ? ps.deck : deckFeed_->masterDeck();
+    if (d < 0 || d >= sync::DeckStarts::kDecks || !deckClocks_[std::size_t(d)].playing()) return -1;
+    return d;
+}
+
+double Visualizer::songGridOrigin(const sync::BeatClockState& s) const {
+    // The playing song's own 4-bar lines, as a beat-clock beat: the deck whose start set the phrase (else the master
+    // deck), its grid beat now (rkbx_link; a multiple of 16 on every 4-bar line from hot cue 1, as djtools builds the
+    // grid), shifted to the bar of the last marked phrase restart it has passed. NaN without a playing deck on a grid.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (!deckFeed_ || !deckFeed_->rkbxActive() || s.source == sync::BeatSource::None || !s.bars) return nan;
+    const int d = songDeck();
+    if (d < 0) return nan;
+    const auto& [f, at] = deckFrames_[std::size_t(d)];
+    const double now = sync::DeckFeed::now();
+    if (!std::isfinite(f.gridBeat) || f.bpm <= 0 || now - at > 0.5) return nan;
+    const double gridNow = f.gridBeat + (now - at) * f.bpm / 60.0;
+    double anchor = 0;  // grid beat of the 4-bar line that counts: 0 (hot cue 1's lines), or the last restart's bar
+    if (phraseRestarts_ && f.originalBpm > 0) {
+        const sync::DeckTrack track = deckFeed_->track(d);
+        if (const std::vector<double>* rs = phraseRestarts_->find(track.artist, track.title)) {
+            const double pos = deckClocks_[std::size_t(d)].position(now);
+            for (double r : *rs)
+                if (r <= pos + 0.05) anchor = 4.0 * std::round((gridNow - (pos - r) * f.originalBpm / 60.0) / 4.0);
+        }
+    }
+    return std::round(s.beat - (gridNow - anchor));
+}
+
+void Visualizer::stepPhraseRestarts(const sync::BeatClockState& s, double now) {
+    // Mid-song phrase restarts (tools/drop_review, Peter marks them): when the deck whose start set the phrase plays
+    // through one of its song's restarts, a new phrase starts there, as at a deck start.
+    if (!phraseRestarts_) {
+        std::string path = opts_.prefs.phraseRestartsFile;
+        const char* home = std::getenv("HOME");
+        if (path.empty()) path = home && *home ? std::string(home) + "/reforce/phrases.json" : std::string();
+        else if (path.rfind("~/", 0) == 0 && home && *home) path = std::string(home) + path.substr(1);
+        phraseRestarts_ = std::make_unique<sync::PhraseRestarts>(path);
+    }
+    if (phraseRestarts_->poll(now)) {
+        if (phraseRestarts_->error().empty())
+            rlog("[reforce] phrase restarts: %zu songs in %s\n", phraseRestarts_->size(), phraseRestarts_->path().c_str());
+        else
+            rlog("[reforce] phrase restarts: %s: %s\n", phraseRestarts_->path().c_str(), phraseRestarts_->error().c_str());
+    }
+    for (int d = 0; d < sync::DeckStarts::kDecks; ++d) {
+        const double pos = deckClocks_[std::size_t(d)].position(now);
+        const double prev = restartPos_[std::size_t(d)];
+        restartPos_[std::size_t(d)] = pos;
+        const sync::PhraseState& ps = phrase_.state();
+        if (!deckStartsOn_ || !ps.on || ps.how != "deck" || ps.deck != d || !deckClocks_[std::size_t(d)].playing()) continue;
+        const sync::DeckTrack track = deckFeed_->track(d);
+        const std::vector<double>* rs = phraseRestarts_->find(track.artist, track.title);
+        if (!rs) continue;
+        const double r = sync::phraseRestartCrossed(*rs, prev, pos);
+        if (!std::isfinite(r)) continue;
+        const double elapsed = (pos - r) * s.bpm / 60.0;  // beats since the restart (a frame or so)
+        const double before = ps.origin;
+        phrase_.startAt(s.beat - elapsed, d);
+        rlog("[reforce] phrase: deck %d restarts its phrase at %.1f s of %s - %s -> phrase line at beat %.0f (was %.0f)\n",
+             d + 1, r, track.artist.c_str(), track.title.c_str(), phrase_.state().origin, before);
     }
 }
 
@@ -306,6 +400,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         rlog("[reforce] CO2 %s on the next beat\n", value == "chase" ? "chase" : "blast");
     } else if (key == "lasers") {
         lasers_.set(value == "on" || value == "1");
+        laserByDrop_ = laserDropFade_ = false;  // by hand now: on stays on, off stays off (until the next drop)
         rlog("[reforce] lasers %s\n", lasers_.wanted() ? "on from the next beat" : "off");
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
@@ -322,6 +417,28 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "ballcolor") {
         if (engine::stagefx::spotColors(value)) ballColor_ = value;
         rlog("[reforce] mirror ball spots: %s\n", ballColor_.c_str());
+    } else if (key == "dropverdict") {  // ID=false|right|maybe|clear: a live drop called from the Rhythm card
+        const auto eq = value.find('=');
+        const int id = std::atoi(value.substr(0, eq).c_str());
+        const std::string v = value.substr(eq + 1) == "clear" ? std::string() : value.substr(eq + 1);
+        const sync::LiveDrop* d = liveDrops_.setVerdict(id, v);
+        if (!d) return "dropverdict: that drop is no longer in the list";
+        if (d->title.empty() || d->position < 0) return "dropverdict: no song known for that drop (needs rkbx_link)";
+        const char* home = std::getenv("HOME");
+        const std::string path = home && *home ? std::string(home) + "/reforce/drops/live.jsonl" : std::string();
+        std::string err;
+        if (path.empty() || !sync::appendLine(path, sync::liveVerdictLine(*d), &err))
+            return "dropverdict: " + (err.empty() ? std::string("no home folder") : err);
+        rlog("[reforce] drop at %.1f s in %s - %s: %s\n", d->position, d->artist.c_str(), d->title.c_str(),
+             v.empty() ? "verdict cleared" : v.c_str());
+    } else if (key == "laserdrops") {
+        laserDrops_ = value == "on" || value == "1";
+        if (!laserDrops_ && laserByDrop_) {
+            lasers_.set(false);
+            laserByDrop_ = false;
+            laserDropFade_ = true;  // fading out in the drop's color
+        }
+        rlog("[reforce] lasers on drops %s\n", laserDrops_ ? "on" : "off");
     } else if (key == "co2drops") {
         co2Drops_ = value == "on" || value == "1";
         rlog("[reforce] CO2 on drops %s\n", co2Drops_ ? "on" : "off");
@@ -399,8 +516,13 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceCo2Drops = co2Drops_;
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
-    r.danceLasers = lasers_.wanted();
+    r.danceLasers = lasers_.wanted() && !laserByDrop_;  // lit only when on by hand (a drop run shows on Lasers on drops)
     r.danceLaserColor = laserColor_;
+    r.danceLaserDrops = laserDrops_;
+    r.danceLaserDropBars = laserByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
+    r.recentDrops.clear();
+    for (const sync::LiveDrop& d : liveDrops_.list())
+        r.recentDrops.push_back({d.id, d.artist, d.title, d.position, d.epoch, d.verdict});
     r.danceSparkDrops = sparkDrops_;
     r.danceBubbles = bubbleMachine_;
     r.guests = guestsOn_;

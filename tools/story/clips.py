@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders the story page's dance-video examples from Peter's clips in ~/reforce/movies (personal media, not in the
+"""Renders the story page's dance-video examples from Peter's clips in ~/reforce/sprites/movies (personal media, not in the
 repo), with borders flashing on the beats of each clip's saved grid (.reforce.txt; red on the downbeat) and a click
 track on the same beats:
 
@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-MOVIES = pathlib.Path.home() / "reforce" / "movies"
+MOVIES = pathlib.Path.home() / "reforce" / "sprites" / "movies"
 
 
 def grid(stem):

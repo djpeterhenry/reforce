@@ -74,6 +74,7 @@
 #include "web/Guests.hpp"
 #include "sync/DeckStarts.hpp"
 #include "sync/DropDetector.hpp"
+#include "sync/LiveDrops.hpp"
 #include "sync/PhraseClock.hpp"
 #include "video/BodyTracker.hpp"
 #include "video/VideoSource.hpp"
@@ -515,6 +516,16 @@ private:
     engine::stagefx::Sparks sparks_{0x53504152ull};
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
     bool sparkDrops_ = false;
+    // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
+    // color (a new one each drop, not the last); lasers already on by hand stay as they are.
+    static constexpr int kLaserDropBars = 16;  // Peter 2026-11-29 (8 felt short)
+    bool laserDrops_ = false;
+    bool laserByDrop_ = false;     // the lasers are on because of a drop (off again at laserDropUntil_)
+    bool laserDropFade_ = false;   // ... and then fading out, still in the drop's color
+    double laserDropUntil_ = 0;    // beat
+    double laserDropBeat_ = 0;     // the beat now (stepStageFx), for the bars left
+    std::string laserDropColor_;
+    std::uint32_t laserDropPicks_ = 0x4c415352u;
     void stepStageFx(double t);
     // Shatter (Mesh="shatter", docs/3d-design.md "Shatter"): the glass pane over the colorized frame, after the rain.
     std::unique_ptr<render::ShatterPipeline> shatter_;
@@ -767,6 +778,18 @@ private:
     static constexpr int kLyricSlots = 4;
     std::unique_ptr<sync::LyricsLibrary> lyricsLib_;
     std::array<sync::DeckClock, sync::DeckStarts::kDecks> deckClocks_;
+    std::unique_ptr<sync::PhraseRestarts> phraseRestarts_;       // songs' mid-song phrase restarts
+    std::array<double, sync::DeckStarts::kDecks> restartPos_{};  // each deck's position at the last step (s)
+    void stepPhraseRestarts(const sync::BeatClockState& s, double now);
+    // Each deck's latest rkbx_link frame and when it came (DeckFeed::now()); the song grid's 4-bar origin for drops.
+    std::array<std::pair<sync::DeckFrame, double>, sync::DeckStarts::kDecks> deckFrames_{};
+    double songGridOrigin(const sync::BeatClockState& s) const;
+    // The deck playing the song drops belong to: the one whose start set the phrase, else the master deck; -1 when
+    // none is playing (or no rkbx_link).
+    int songDeck() const;
+    // The last drops fired live, for the Rhythm card's list (beatset dropverdict ID=false|right|maybe|clear);
+    // verdicts go to ~/reforce/drops/live.jsonl for tools/drop_review.
+    sync::LiveDrops liveDrops_;
     sync::KaraokePicker karaokePick_;
     std::unique_ptr<render::TextOverlay> lyricsText_;
     bool lyricsOn_ = false;                   // reforce.Lyrics.Show

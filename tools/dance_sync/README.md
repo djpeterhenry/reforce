@@ -4,8 +4,8 @@ Tools for playing dance clips in time with the music (PLAN.md 5J). The clips are
 the dancers' motion.
 
 ```sh
-tools/dance_sync/run dance_beats.py "~/reforce/movies/ dance_luma_1.mov" --preview   # analyze, render, open
-tools/dance_sync/run dance_beats.py ~/reforce/movies                                 # table for a folder
+tools/dance_sync/run dance_beats.py "~/reforce/sprites/movies/ dance_luma_1.mov" --preview   # analyze, render, open
+tools/dance_sync/run dance_beats.py ~/reforce/sprites/movies                                 # table for a folder
 tools/dance_sync/run dance_beats.py CLIP --bpm 100 --downbeat 2 --preview            # fix octave / bar
 tools/dance_sync/run dance_beats.py CLIP --write                                     # save to <stem>.reforce.txt
 tools/dance_sync/run selftest.py                                                     # synthetic check
@@ -67,7 +67,7 @@ The analysis JSON (envelope, peaks, grid, per-window phase drift) is cached next
 
 ```sh
 tools/dance_sync/run interpolate.py --install                                    # fetch RIFE (437 MB, checksummed)
-tools/dance_sync/run interpolate.py "~/reforce/movies/ dance_luma_2.mov" --compare
+tools/dance_sync/run interpolate.py "~/reforce/sprites/movies/ dance_luma_2.mov" --compare
 ```
 
 **What it does:**

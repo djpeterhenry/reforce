@@ -1423,7 +1423,14 @@ floor rule above (refused with nobody dancing, gone with the last dancer).
   their apertures glowing. Patterns hold 4 bars, then the next (seeded, never the same twice): sweep (fans of 9 beams
   swinging side to side), scan (wide fans tilting from the floor to over the camera on one beat and back on the next,
   snapping then gliding), cross (single beams from the outer projectors crossing, the middle one swinging the other
-  way), tunnel (a turning cone of 14 beams from the middle aimed just above the camera, seen down its length). On from
+  way), tunnel (a turning cone of 14 beams from the middle aimed just above the camera, seen down its length), and
+  (Peter 2026-11-29, "more laser patterns") fan (each projector's 11-beam fan snapping wide on the beat and closing
+  through it), chase (two chasers, one from each side, stepping across 21 aims a sixteenth, there and back, crossing in
+  the middle; each aim a bundle of 3 beams with a fading tail), wave (a broad sheet of 21 beams from the middle just over
+  the crowd, its tilt rippling across once a bar, the outer fans riding the same wave), burst (on every eighth, 5 beams a
+  projector in new scattered directions, hashed from the eighth, flashing and dying) and spin (four-spoke propellers, the
+  outer two turning against the middle one, half a turn a bar). Snapshot sheets of all nine:
+  `REFORCE_LASER_VIEWS=dir reforce_render_tests -tc="*laser pattern views*" --no-skip`. On from
   the next beat; off at once. A little flash every beat; a drop changes the pattern at once with a bigger flash. A beam
   ends on the floor or the wall with a glow dot, or fades out in the air short of the camera. Colors:
   `reforce.Dancer.LaserColor` (green, red, blue, cyan, magenta, rgb: one projector each, cycle: a new color every 4
