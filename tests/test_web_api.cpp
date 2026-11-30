@@ -44,6 +44,13 @@ TEST_CASE("json: writer escapes and round-trips") {
     CHECK(v->get("name")->str == "a\"b\n\x01");
 }
 
+TEST_CASE("json: writer keeps large numbers whole (wall-clock times), small ones short") {
+    web::json::Writer w;
+    w.beginObject().field("epoch", 1764443123.4).field("ms", 1764443123456.0).field("bass", 0.123456789);
+    w.field("big", 123456.0).endObject();
+    CHECK(w.str() == R"({"epoch":1764443123.4,"ms":1764443123456,"bass":0.123457,"big":123456})");
+}
+
 TEST_CASE("state JSON: layers, slideshow summary, stable form omits volatile fields") {
     engine::EngineState s;
     s.simTime = 12.5;

@@ -53,7 +53,17 @@ const engine::LayerPrefs& layerPrefs(const engine::Settings& p, Layer l) {
 Director::Director(std::unique_ptr<Visualizer> vis, const engine::Settings& prefs, const DirectorOptions& opts)
     : vis_(std::move(vis)), prefs_(prefs), opts_(opts), rng_(opts.seed), spawnRng_(opts.seed * 7919 + 17) {
     vis_->setContentDir(opts.contentDir);  // camera presets for model scenes
-    // Objects hold two scene types (solids and organics, objectSolids_ says which); d.type is Organic for them.
+    // The catalogs (engine/Catalogs; the control panel's library lists the same). Objects hold two scene types
+    // (solids and organics, catalogs_.solidIds says which); d.type is Organic for them.
+    engine::CatalogSources sources;
+    sources.scenesDir = opts.scenesDir;
+    sources.contentDir = opts.contentDir;
+    sources.exclude = prefs.exclude;
+    sources.externalSpritesDir = prefs.externalSpritesDir;
+    sources.solidDir = prefs.solidDir;
+    sources.modelDir = engine::modelFolder(prefs.modelDir);
+    catalogs_ = engine::buildSceneCatalogs(sources);
+    for (const auto& n : catalogs_.notes) rlog("[reforce] %s\n", n.c_str());
     const Layer ls[8] = {Layer::WaveShape, Layer::ColorMap, Layer::FlowField, Layer::Union, Layer::Particle,
                          Layer::Sprite,    Layer::Object,   Layer::Dancer};
     const SceneType ts[8] = {SceneType::WaveShape, SceneType::ColorMap, SceneType::FlowField,
@@ -70,103 +80,17 @@ Director::Director(std::unique_ptr<Visualizer> vis, const engine::Settings& pref
         if (!d.fn->error().empty())
             rlog("[reforce] %s.Transition.Function \"%s\": %s (using t)\n", engine::layerName(ls[i]),
                          lp.transitionFunction.c_str(), d.fn->error().c_str());
-        if (!opts.scenesDir.empty() && ls[i] != Layer::Object) d.catalog = engine::listScenes(opts.scenesDir, ts[i]);
-        // reforce's own G-Force-type scenes (content/Packages/G-Force.*.package, e.g. Infinity Hexagon) join
-        // after G-Force's; the first of an id wins, so a G-Force scene of the same name is never shadowed.
-        if (!opts.contentDir.empty() && ls[i] != Layer::Object && ls[i] != Layer::Dancer) {
-            for (auto& e : engine::listScenes(opts.contentDir, ts[i])) {
-                const bool dup = std::any_of(d.catalog.begin(), d.catalog.end(),
-                                             [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); });
-                if (!dup) d.catalog.push_back(std::move(e));
-            }
-        }
+        d.catalog = catalogs_.of(ls[i]);
     }
-    // Objects: solids (reforce's own content, then G-Force-style scenes/, then reforce.Solid.Dir as "Extra/...") and
-    // organics (content, then scenes/); the first of an id wins.
-    {
-        LayerData& objects = layers_[6];
-        const auto excludeRules = engine::parseExcludeList(prefs.exclude);
-        auto add = [&](std::vector<engine::SceneEntry> more, SceneType type) {
-            engine::removeExcluded(more, type, excludeRules);
-            for (auto& e : more) {
-                const bool dup = std::any_of(objects.catalog.begin(), objects.catalog.end(),
-                                             [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); });
-                if (dup) continue;
-                if (type == SceneType::Solid) objectSolids_.insert(lower(e.id));
-                objects.catalog.push_back(std::move(e));
-            }
-        };
-        if (!opts.contentDir.empty()) add(engine::listScenes(opts.contentDir, SceneType::Solid), SceneType::Solid);
-        if (!opts.scenesDir.empty()) add(engine::listScenes(opts.scenesDir, SceneType::Solid), SceneType::Solid);
-        if (!prefs.solidDir.empty())
-            add(engine::listSceneFolder(prefs.solidDir, SceneType::Solid, "Extra/"), SceneType::Solid);
-        // 3D model scenes (docs/model-design.md): the user's own models in reforce.Model.Dir, "Model/..." ids; in
-        // the slideshow like any Object (Peter 2026-11-22). Scenes whose model file is missing are left out.
-        {
-            std::vector<std::string> skipped;
-            auto models = engine::listModelScenes(engine::modelFolder(prefs.modelDir), &skipped);
-            for (const auto& s : skipped) rlog("[reforce] model scene left out: %s\n", s.c_str());
-            if (!models.empty()) rlog("[reforce] models: %zu model scene file(s)\n", models.size());
-            add(std::move(models), SceneType::Solid);
-        }
-        if (!opts.contentDir.empty()) add(engine::listScenes(opts.contentDir, SceneType::Organic), SceneType::Organic);
-        if (!opts.scenesDir.empty()) add(engine::listScenes(opts.scenesDir, SceneType::Organic), SceneType::Organic);
-        objectInterval_ = prefs.object.slideshowInterval;
-        if (!objects.catalog.empty())
-            rlog("[reforce] objects: %zu scene file(s) (%zu solids, %zu organics)\n", objects.catalog.size(),
-                 objectSolids_.size(), objects.catalog.size() - objectSolids_.size());
-    }
-    // Dancers (PLAN 5P): reforce's own content, then G-Force-style scenes/.
-    {
-        LayerData& dancers = layers_[7];
-        std::vector<engine::SceneEntry> fromScenes = std::move(dancers.catalog);
-        dancers.catalog.clear();
-        if (!opts.contentDir.empty()) dancers.catalog = engine::listScenes(opts.contentDir, SceneType::Dancer);
-        for (auto& e : fromScenes) {
-            const bool dup = std::any_of(dancers.catalog.begin(), dancers.catalog.end(),
-                                         [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); });
-            if (!dup) dancers.catalog.push_back(std::move(e));
-        }
-        dancerInterval_ = prefs.dancer.slideshowInterval;
-        if (!dancers.catalog.empty()) rlog("[reforce] dancers: %zu scene file(s)\n", dancers.catalog.size());
-    }
+    objectInterval_ = prefs.object.slideshowInterval;
+    dancerInterval_ = prefs.dancer.slideshowInterval;
     movieTimer_ = engine::LayerSlideshow(prefs.sprite);
     movieTimer_.setInterval(prefs.movieSpriteInterval >= 0 ? prefs.movieSpriteInterval
                                                            : prefs.sprite.slideshowInterval);
     spriteHidden_ = engine::parseIdList(prefs.spriteHidden);
-    // Skip list (reforce.Exclude): applied to every catalog, external sprites included.
-    std::vector<std::string> excludeErrors;
-    const auto excludeRules = engine::parseExcludeList(prefs.exclude, &excludeErrors);
-    for (const auto& e : excludeErrors) rlog("[reforce] %s (ignored)\n", e.c_str());
-    // Phase 5F: an external sprite folder (images and movies) joins the Sprite
-    // catalog, like G-Force's ExternalSprites.Path; movies also feed the video
-    // source picker together with reforce.VideoDir.
-    LayerData& sprites = layers_[5];
-    for (const auto& e : sprites.catalog)
-        if (engine::isSpriteVideoFile(e.path)) videoFiles_.push_back({"Sprites/" + e.id, e.name, e.path});
-    if (!prefs.externalSpritesDir.empty()) {
-        auto ext = engine::listMediaFolder(prefs.externalSpritesDir, "External/", false);
-        rlog("[reforce] external sprites (reforce.ExternalSpritesDir %s): %zu file(s)\n",
-             prefs.externalSpritesDir.c_str(), ext.size());
-        for (const auto& e : ext) {
-            if (engine::isSpriteVideoFile(e.path)) videoFiles_.push_back(e);
-            sprites.catalog.push_back(e);
-        }
-    }
-    for (int i = 0; i < 8; ++i) {
-        LayerData& d = layers_[std::size_t(i)];
-        if (d.layer == Layer::Object) continue;  // excluded per scene type while listing
-        if (const std::size_t n = engine::removeExcluded(d.catalog, d.type, excludeRules))
-            rlog("[reforce] reforce.Exclude: %zu %s(s) skipped\n", n, std::string(scene::sceneTypeName(d.type)).c_str());
-    }
-    // Movie sprites skipped above stay out of the video source picker too.
-    videoFiles_.erase(std::remove_if(videoFiles_.begin(), videoFiles_.end(),
-                                     [&](const engine::SceneEntry& v) {
-                                         engine::SceneEntry e = v;
-                                         if (e.id.rfind("Sprites/", 0) == 0) e.id = e.id.substr(8);
-                                         return engine::isExcluded(excludeRules, SceneType::Sprite, e);
-                                     }),
-                      videoFiles_.end());
+    // Phase 5F: the sprite movies (package and reforce.ExternalSpritesDir, reforce.Exclude applied) feed the video
+    // source picker, with reforce.VideoDir.
+    videoFiles_ = catalogs_.spriteMovies;
     if (!prefs.videoDir.empty())
         for (auto& e : engine::listMediaFolder(prefs.videoDir, "Videos/", true)) {
             std::error_code ec;
@@ -221,7 +145,7 @@ double Director::startBars(const LayerData& d, const engine::SceneEntry& e) {
 
 SceneType Director::entryType(const LayerData& d, const engine::SceneEntry& e) const {
     if (d.layer != Layer::Object) return d.type;
-    return objectSolids_.count(lower(e.id)) ? SceneType::Solid : SceneType::Organic;
+    return catalogs_.objectType(e.id);
 }
 
 void Director::prefetchNext(LayerData& d, engine::SchedRng& rng) {

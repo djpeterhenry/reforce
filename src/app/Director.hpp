@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/Visualizer.hpp"
+#include "engine/Catalogs.hpp"
 #include "engine/Commands.hpp"
 #include "engine/Prefs.hpp"
 #include "engine/SceneLibrary.hpp"
@@ -85,6 +86,9 @@ public:
     // "syphon:NAME", a video library name/id, or an existing file path.
     std::optional<video::SourceSpec> resolveVideo(const std::string& text, std::string* error = nullptr) const;
     std::size_t catalogSize(engine::Layer layer) const;
+    // Every layer's scenes as built at start (read-only afterwards, so any thread may read it): the control panel's
+    // library is made from them (web::buildLibrary).
+    const engine::SceneCatalogs& catalogs() const { return catalogs_; }
     std::size_t playlistSize(engine::Layer layer) const;
 
 private:
@@ -136,7 +140,7 @@ private:
     std::string theme_ = "(Standard)";
     std::array<LayerData, 8> layers_;  // WaveShape, ColorMap, FlowField, Union, Particle, Sprite, Object, Dancer
     double objectInterval_ = 0;        // Object interval outside themes (setting, or the last interval command)
-    std::set<std::string> objectSolids_;  // lower-case ids of the Object catalog's solids (the rest are organics)
+    engine::SceneCatalogs catalogs_;      // as built at start (each layer's catalog is copied into layers_)
     double dancerInterval_ = 0;        // the same for Dancers
     engine::SchedRng spawnRng_;        // Particle/Sprite decisions (keeps the other layers' sequence)
     engine::Playlist moviePlaylist_;   // slideshow movie sprites (kept out of layers_[5].playlist)

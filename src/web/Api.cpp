@@ -1,6 +1,5 @@
 #include "web/Api.hpp"
 
-#include "engine/ModelScenes.hpp"
 #include "engine/ObjectBeat.hpp"
 
 #include "engine/DanceClips.hpp"
@@ -15,6 +14,7 @@
 #include <sstream>
 
 #include "engine/Blend.hpp"
+#include "engine/Catalogs.hpp"
 #include "engine/MediaOptions.hpp"
 #include "engine/SceneLibrary.hpp"
 #include "engine/Scheduler.hpp"
@@ -384,7 +384,18 @@ const LibraryLayer* Library::find(Layer l) const {
 
 Library buildLibrary(const fs::path& scenesDir, const std::string& exclude, const fs::path& externalSpritesDir,
                      const fs::path& contentDir, const fs::path& solidDir, const fs::path& modelDir) {
-    const auto excludeRules = engine::parseExcludeList(exclude);
+    if (scenesDir.empty() && contentDir.empty()) return {};
+    engine::CatalogSources src;
+    src.scenesDir = scenesDir;
+    src.contentDir = contentDir;
+    src.exclude = exclude;
+    src.externalSpritesDir = externalSpritesDir;
+    src.solidDir = solidDir;
+    src.modelDir = modelDir;
+    return buildLibrary(engine::buildSceneCatalogs(src), scenesDir, contentDir);
+}
+
+Library buildLibrary(const engine::SceneCatalogs& catalogs, const fs::path& scenesDir, const fs::path& contentDir) {
     Library lib;
     if (scenesDir.empty() && contentDir.empty()) return lib;
     const engine::ThemeLibrary themes = engine::ThemeLibrary::loadAll(scenesDir, contentDir);
@@ -394,48 +405,7 @@ Library buildLibrary(const fs::path& scenesDir, const std::string& exclude, cons
         ll.layer = ti.layer;
         const bool objects = ti.layer == Layer::Object;
         const std::string typeName = objects ? std::string("Object") : std::string(scene::sceneTypeName(ti.type));
-        std::vector<engine::SceneEntry> entries;
-        std::set<std::string> solidIds;  // Objects: which entries are solids
-        if (objects) {
-            // Like the Director: solids (content/, scenes/, reforce.Solid.Dir), then organics (content/, scenes/);
-            // the first of an id wins; each list skips its own type's reforce.Exclude rules.
-            auto add = [&](std::vector<engine::SceneEntry> more, scene::SceneType type) {
-                engine::removeExcluded(more, type, excludeRules);
-                for (auto& e : more)
-                    if (std::none_of(entries.begin(), entries.end(),
-                                     [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); })) {
-                        if (type == scene::SceneType::Solid) solidIds.insert(lower(e.id));
-                        entries.push_back(std::move(e));
-                    }
-            };
-            const auto S = scene::SceneType::Solid, O = scene::SceneType::Organic;
-            if (!contentDir.empty()) add(engine::listScenes(contentDir, S), S);
-            if (!scenesDir.empty()) add(engine::listScenes(scenesDir, S), S);
-            if (!solidDir.empty()) add(engine::listSceneFolder(solidDir, S, "Extra/"), S);
-            if (!modelDir.empty()) add(engine::listModelScenes(modelDir), S);  // reforce.Model.Dir, "Model/..."
-            if (!contentDir.empty()) add(engine::listScenes(contentDir, O), O);
-            if (!scenesDir.empty()) add(engine::listScenes(scenesDir, O), O);
-        } else if (ti.type == scene::SceneType::Dancer) {
-            // Like the Director: content/, then scenes/; the first of an id wins.
-            if (!contentDir.empty()) entries = engine::listScenes(contentDir, ti.type);
-            if (!scenesDir.empty())
-                for (auto& e : engine::listScenes(scenesDir, ti.type))
-                    if (std::none_of(entries.begin(), entries.end(),
-                                     [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); }))
-                        entries.push_back(std::move(e));
-        } else {
-            // Like the Director: G-Force's scenes/, then reforce's own G-Force-type scenes in content/ (e.g. Infinity
-            // Hexagon); the first of an id wins, so a G-Force scene of the same name is never shadowed.
-            if (!scenesDir.empty()) entries = engine::listScenes(scenesDir, ti.type);
-            if (!contentDir.empty())
-                for (auto& e : engine::listScenes(contentDir, ti.type))
-                    if (std::none_of(entries.begin(), entries.end(),
-                                     [&](const engine::SceneEntry& c) { return lower(c.id) == lower(e.id); }))
-                        entries.push_back(std::move(e));
-        }
-        if (ti.type == scene::SceneType::Sprite && !externalSpritesDir.empty())
-            for (auto& e : engine::listMediaFolder(externalSpritesDir, "External/", false)) entries.push_back(std::move(e));
-        if (!objects) engine::removeExcluded(entries, ti.type, excludeRules);
+        const std::vector<engine::SceneEntry>& entries = catalogs.of(ti.layer);
         for (const fs::path& root : {scenesDir, contentDir}) {
             if (root.empty()) continue;
             for (auto& c : categoryTitles(root, typeName))
@@ -475,7 +445,7 @@ Library buildLibrary(const fs::path& scenesDir, const std::string& exclude, cons
             // The green note: Objects that follow the beat (engine/ObjectBeat: expressions, and per kind in code).
             if (objects)
                 if (const auto file = scene::loadSceneFile(e.path)) {
-                    const auto type = solidIds.count(lower(e.id)) ? scene::SceneType::Solid : scene::SceneType::Organic;
+                    const auto type = catalogs.objectType(e.id);
                     le.beat = engine::objectFollowsBeat(type, scene::compileConfig(*file, type));
                 }
             for (std::size_t i = 0; i < cats.size(); ++i)
@@ -610,11 +580,6 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     w.field("phrase", r.phrase).field("barInPhrase", r.barInPhrase).field("bpm", r.bpm);
     w.field("confidence", r.confidence).field("kick", r.kick);
     w.field("breakdown", r.breakdown).field("build", r.build).field("drop", r.drop).field("drops", r.drops);
-    w.key("recentDrops").beginArray();
-    for (const auto& d : r.recentDrops)
-        w.beginObject().field("id", d.id).field("artist", d.artist).field("title", d.title).field("position", d.position)
-            .field("epoch", d.epoch).field("verdict", d.verdict).endObject();
-    w.endArray();
     w.field("decks", r.decks).field("deckInputs", r.deckInputs).field("nowPlayingLine", r.nowPlayingLine);
     w.field("lyricsLine", r.lyricsLine).field("lyricsLibrary", r.lyricsLibrary);
     w.key("dancing").stringArray(r.dancing);
@@ -622,6 +587,14 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     for (const auto& d : r.danceRuns)
         w.beginObject().field("id", static_cast<unsigned long long>(d.id)).field("name", d.name).field("guest", d.guest)
             .field("leaving", d.leaving).field("bustMove", d.bustMove).endObject();
+    w.endArray();
+}
+// ... and the lists that change now and then (a drop, a verdict, a guest): full states only (a change sends one).
+void writeRhythmLists(json::Writer& w, const engine::RhythmState& r) {
+    w.key("recentDrops").beginArray();
+    for (const auto& d : r.recentDrops)
+        w.beginObject().field("id", d.id).field("artist", d.artist).field("title", d.title).field("position", d.position)
+            .field("epoch", d.epoch).field("verdict", d.verdict).endObject();
     w.endArray();
     w.key("guestBook").beginArray();
     for (const auto& g : r.guestBook)
@@ -691,6 +664,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         const engine::RhythmState& r = s.rhythm;
         w.key("rhythm").beginObject();
         if (!stable) writeRhythmLive(w, r);
+        writeRhythmLists(w, r);
         w.field("on", r.phraseOn).field("bars", r.bars).field("quantum", r.quantum).field("how", r.how);
         w.field("autoAlign", r.autoAlign).field("quantize", r.quantize).field("quantizeManual", r.quantizeManual);
         w.field("quantizeSpawn", r.quantizeSpawn).field("kickZoom", r.kickZoom).field("kickRotate", r.kickRotate);

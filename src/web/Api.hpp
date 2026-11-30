@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "engine/Commands.hpp"
+#include "engine/Catalogs.hpp"
 #include "engine/Transition.hpp"
 
 namespace reforce::web {
@@ -77,11 +78,11 @@ struct Library {
     const LibraryLayer* find(engine::Layer l) const;
 };
 
-// Scans <scenesDir> (Packages, Themes, Categories). Empty dir -> empty library.
-// `exclude`: reforce.Exclude (skipped scenes are left out).
-// `externalSpritesDir`: reforce.ExternalSpritesDir joins the Sprite list ("External/..." ids, like the Director).
-// `contentDir` (reforce.ContentDir) adds reforce's own solids, themes and categories; `solidDir`
-// (reforce.Solid.Dir) more solids ("Extra/..." ids), in the Director's order.
+// The library from the scene catalogs (engine/Catalogs: the Director's own, so the panel lists exactly what the
+// slideshow knows), with the themes and categories of <scenesDir> and <contentDir>. Both empty -> empty library.
+Library buildLibrary(const engine::SceneCatalogs& catalogs, const std::filesystem::path& scenesDir,
+                     const std::filesystem::path& contentDir);
+// Same, building the catalogs from the folders and settings (engine::CatalogSources; tests and tools).
 Library buildLibrary(const std::filesystem::path& scenesDir, const std::string& exclude = {},
                      const std::filesystem::path& externalSpritesDir = {},
                      const std::filesystem::path& contentDir = {}, const std::filesystem::path& solidDir = {},

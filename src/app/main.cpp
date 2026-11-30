@@ -133,7 +133,6 @@
 #include "render/SolidPipeline.hpp"
 #include "audio/MicPermission.hpp"
 #include "audio/SystemAudioTap.hpp"
-#include "engine/ModelScenes.hpp"
 #include "engine/Commands.hpp"
 #include "engine/DanceClips.hpp"
 #include "engine/Prefs.hpp"
@@ -684,12 +683,9 @@ int main(int argc, char** argv) {
                         wo.host = "0.0.0.0";
                         wo.token = web::generateToken();
                     }
+                    // The Director's own catalogs: the panel lists exactly what the slideshow knows.
                     auto library = std::make_shared<const web::Library>(
-                        web::buildLibrary(haveRoot ? root : fs::path(), prefs.exclude,
-                                          prefs.externalSpritesDir.empty() ? fs::path() : fs::path(prefs.externalSpritesDir),
-                                          dopts.contentDir,
-                                          prefs.solidDir.empty() ? fs::path() : fs::path(prefs.solidDir),
-                                          engine::modelFolder(prefs.modelDir)));
+                        web::buildLibrary(dir->catalogs(), haveRoot ? root : fs::path(), dopts.contentDir));
                     // Video source picker: the Director's video library is read-only
                     // after construction; cameras and Syphon servers are listed live.
                     auto videoSources = [dir] {
@@ -746,8 +742,8 @@ int main(int argc, char** argv) {
                                                           return err;
                                                       return std::string();
                                                   });
-                    if (!noPrefs)  // Look panel "Save as default" (engine/Look.hpp)
-                        ui->setLookSaver([settingsPath](const engine::PrefsTable& t) {
+                    if (!noPrefs)  // Look "Save as default" and every other panel setting (WebServer::setSettingsSaver)
+                        ui->setSettingsSaver([settingsPath](const engine::PrefsTable& t) {
                             std::string err;
                             return engine::mergeSettingsFile(settingsPath, t, &err) ? std::string() : err;
                         });

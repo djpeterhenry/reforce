@@ -15,7 +15,7 @@
 //   GET  /api/sprites/image?id=ID   an image sprite's file (ids from the library only)
 //   POST /api/movies/colorkey  {"id":ID,"colorKey":bool}: ColorKey in a movie sprite's .reforce.txt
 //                          (engine::setMediaColorKey; ids from the library only), used from its next start
-//   (POST /api/command with a Look "save" writes settings.json: setLookSaver)
+//   (POST /api/command with a Look "save" writes settings.json: setSettingsSaver)
 //
 // Security: binds 127.0.0.1 by default and then only accepts loopback Host
 // headers (DNS rebinding). LAN mode binds 0.0.0.0 and requires the token on
@@ -62,11 +62,10 @@ public:
     // engine::mergeSettingsFile; returns "" or an error) and then queues
     // "look:saved:KEY=VALUE" so the engine knows the new saved values.
     // Without a saver, save answers 501. Set before start().
-    // The same saver also makes slideshow settings from the panel permanent:
-    // interval, transition, Particle/Sprite duration and the movie sprite
-    // interval are written as they are posted (engine::slideshowSaveEntries);
-    // without a saver they last for this run.
-    void setLookSaver(std::function<std::string(const engine::PrefsTable&)> saver);
+    // The same saver makes every other panel setting permanent (slideshow sliders,
+    // Rhythm, Dancers, lights, backdrop, body...): written as posted
+    // (engine::slideshowSaveEntries); without a saver they last for this run.
+    void setSettingsSaver(std::function<std::string(const engine::PrefsTable&)> saver);
     // Favorites (control panel top bar, star in the lists). GET /api/favorites;
     // POST /api/favorites {"layer":L,"id":ID,"on":bool} changes the list and
     // saves it through `saver` (reforce.Favorites text; returns "" or an

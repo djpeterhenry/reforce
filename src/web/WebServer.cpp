@@ -89,7 +89,7 @@ struct WebServer::Impl {
     std::string libraryJson;  // libraryToJson(libraryShown) (under libMutex)
     std::map<std::string, std::filesystem::path> movieFiles;  // lower-case id -> movie sprite file
     std::function<VideoSourceList()> videoSources;
-    std::function<std::string(const engine::PrefsTable&)> lookSaver;
+    std::function<std::string(const engine::PrefsTable&)> settingsSaver;
     std::mutex favMutex;
     std::vector<Favorite> favorites;
     std::function<std::string(const std::string&)> favSaver;
@@ -152,9 +152,9 @@ struct WebServer::Impl {
                 out.push_back(c);
                 continue;
             }
-            if (!lookSaver) return *error = "501";
+            if (!settingsSaver) return *error = "501";
             const auto key = c.arg.empty() ? std::nullopt : engine::parseLookKey(c.arg);
-            const std::string err = lookSaver(engine::lookSaveEntries(look->current(), key));
+            const std::string err = settingsSaver(engine::lookSaveEntries(look->current(), key));
             if (!err.empty()) return *error = "saving the Look: " + err;
             for (const auto& k : engine::lookKeys()) {
                 if (key && *key != k.key) continue;
@@ -409,13 +409,13 @@ struct WebServer::Impl {
             // Slideshow settings from the panel are saved as they change (file I/O here,
             // not on the render thread). A failed save still applies the change.
             std::string saveError;
-            if (lookSaver) {
+            if (settingsSaver) {
                 engine::PrefsTable save;
                 for (const auto& c : queue) {
                     const engine::PrefsTable t = engine::slideshowSaveEntries(c);  // keep alive while iterating
                     for (const auto& [k, e] : t.entries()) save.set(e.key, e.value, e.quoted);
                 }
-                if (!save.entries().empty()) saveError = lookSaver(save);
+                if (!save.entries().empty()) saveError = settingsSaver(save);
             }
             json::Writer w;
             w.beginObject().field("ok", true);
@@ -457,8 +457,8 @@ WebServer::WebServer(WebServerOptions options, engine::CommandQueue& commands, S
 WebServer::~WebServer() { stop(); }
 
 void WebServer::setVideoSources(std::function<VideoSourceList()> provider) { impl_->videoSources = std::move(provider); }
-void WebServer::setLookSaver(std::function<std::string(const engine::PrefsTable&)> saver) {
-    impl_->lookSaver = std::move(saver);
+void WebServer::setSettingsSaver(std::function<std::string(const engine::PrefsTable&)> saver) {
+    impl_->settingsSaver = std::move(saver);
 }
 
 void WebServer::setFavorites(const std::string& initial, std::function<std::string(const std::string&)> saver) {

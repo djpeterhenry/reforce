@@ -5,7 +5,7 @@ centered lines, the line being sung filling from gray to white word by word, the
 It follows the deck you hear in rekordbox, so cue jumps, loops, beat jumps and the pitch fader stay in sync.
 
 It needs the rekordbox deck feed (rkbx_link's "reforce" output, see [rhythm-design.md](rhythm-design.md)) and a
-lyrics file per song. Without either, nothing shows. Off by default: Rhythm card, Lyrics, Show lyrics.
+lyrics file per song. Without either, nothing shows. Off by default: the control panel's Lyrics card, Show lyrics.
 
 ## Where the timing comes from
 
@@ -82,7 +82,7 @@ Like the now-playing text, lyrics are drawn over the finished frame: never in th
 
 ## Settings
 
-Rhythm card, Lyrics; saved to settings.json:
+The control panel's Lyrics card; saved to settings.json:
 
 | Setting | Key | Default |
 | --- | --- | --- |

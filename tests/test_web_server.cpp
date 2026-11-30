@@ -45,8 +45,8 @@ std::shared_ptr<web::Library> fakeLibrary() {
     web::LibraryLayer ff;
     ff.layer = Layer::FlowField;
     ff.categories = {"Spin"};
-    ff.configs.push_back({"HAL/Crop Spiral", "Crop Spiral", false, {"Spin"}, {}});
-    ff.configs.push_back({"(Hidden)", "(Hidden)", true, {}, {}});
+    ff.configs.push_back({.id = "HAL/Crop Spiral", .name = "Crop Spiral", .categories = {"Spin"}});
+    ff.configs.push_back({.id = "(Hidden)", .name = "(Hidden)", .parenthesized = true});
     lib->layers.push_back(ff);
     lib->themes = {"Club"};
     return lib;
@@ -259,7 +259,7 @@ TEST_CASE("web server: Look save writes through the saver and queues look:saved"
     web::WebServer server(testOptions(), queue, [&] { return eng.snapshot(); }, fakeLibrary());
     std::vector<engine::PrefsTable> saved;
     std::string failWith;
-    server.setLookSaver([&](const engine::PrefsTable& t) {
+    server.setSettingsSaver([&](const engine::PrefsTable& t) {
         saved.push_back(t);
         return failWith;
     });
@@ -306,7 +306,7 @@ TEST_CASE("web server: slideshow settings from the panel are saved and applied")
     web::WebServer server(testOptions(), queue, [&] { return eng.snapshot(); }, fakeLibrary());
     std::vector<engine::PrefsTable> saved;
     std::string failWith;
-    server.setLookSaver([&](const engine::PrefsTable& t) {
+    server.setSettingsSaver([&](const engine::PrefsTable& t) {
         saved.push_back(t);
         return failWith;
     });
@@ -412,9 +412,9 @@ TEST_CASE("web server: hidden sprites (GET/POST /api/sprites/hidden) and sprite 
     auto lib = fakeLibrary();
     web::LibraryLayer sp;
     sp.layer = Layer::Sprite;
-    web::LibraryEntry rose{"Abstract/Rose", "Rose", false, {}, {}};
+    web::LibraryEntry rose{.id = "Abstract/Rose", .name = "Rose"};
     rose.path = dir / "Rose.jpg";
-    web::LibraryEntry movie{"External/movies/ dance", " dance", false, {}, {}};
+    web::LibraryEntry movie{.id = "External/movies/ dance", .name = " dance"};
     movie.movie = true;
     movie.path = dir / "dance.mov";
     sp.configs = {rose, movie};
@@ -490,9 +490,9 @@ TEST_CASE("web server: a movie sprite's ColorKey (POST /api/movies/colorkey)") {
     auto lib = fakeLibrary();
     web::LibraryLayer sp;
     sp.layer = Layer::Sprite;
-    web::LibraryEntry rose{"Abstract/Rose", "Rose", false, {}, {}};
+    web::LibraryEntry rose{.id = "Abstract/Rose", .name = "Rose"};
     rose.path = dir / "Rose.jpg";
-    web::LibraryEntry movie{"External/movies/ dance", " dance", false, {}, {}};
+    web::LibraryEntry movie{.id = "External/movies/ dance", .name = " dance"};
     movie.movie = true;
     movie.path = dir / "dance.mov";
     sp.configs = {rose, movie};

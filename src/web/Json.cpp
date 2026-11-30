@@ -85,8 +85,11 @@ Writer& Writer::value(double d) {
         out_ += "null";
         return *this;
     }
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.6g", d);
+    // Six significant digits keep the panel's 20 Hz numbers short, but they would round a large value: a wall-clock
+    // time (1.76444e+09 s, off by up to ~1.4 h) or a count past 999999. From 1e5 up, enough digits for the whole
+    // number and a few decimals.
+    char buf[40];
+    std::snprintf(buf, sizeof buf, std::fabs(d) >= 1e5 ? "%.15g" : "%.6g", d);
     out_ += buf;
     return *this;
 }

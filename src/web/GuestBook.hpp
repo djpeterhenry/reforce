@@ -12,9 +12,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace reforce::engine { class FileJobs; }
 
 namespace reforce::web {
 
@@ -31,12 +35,15 @@ public:
     // Reads the folder (created on the first save).
     explicit GuestBook(std::filesystem::path dir);
 
-    // Saves or updates a guest: `sceneText` without Guest= / Seen= (they are added). Returns "" or what went wrong.
+    // The file writes go to `jobs` (off the render thread; a failure goes to `onError`) instead of happening in save().
+    void setFileJobs(engine::FileJobs* jobs, std::function<void(const std::string&)> onError);
+    // Saves or updates a guest: `sceneText` without Guest= / Seen= (they are added). Returns "" or what went wrong
+    // (with file jobs: only what is wrong before writing; the write's own failure goes to onError).
     std::string save(const std::string& id, const std::string& name, const std::string& sceneText, std::int64_t seen);
     // Newest first.
     const std::vector<SavedGuest>& guests() const { return guests_; }
     const SavedGuest* find(const std::string& idOrLabel) const;
-    // The saved scene file's text (nullopt: no such guest, or the file is gone).
+    // The saved scene file's text, as read at start or last saved (nullopt: no such guest).
     std::optional<std::string> sceneText(const std::string& id) const;
     const std::filesystem::path& dir() const { return dir_; }
 
@@ -47,6 +54,9 @@ private:
 
     std::filesystem::path dir_;
     std::vector<SavedGuest> guests_;
+    std::map<std::string, std::string> texts_;  // id -> the file's text (no disk read when a guest is brought on)
+    engine::FileJobs* jobs_ = nullptr;
+    std::function<void(const std::string&)> onError_;
 };
 
 // A file name from a guest's name: letters, digits, spaces and - _ . ' kept (the rest dropped), trimmed, at most 40

@@ -211,7 +211,7 @@ build/reforce-syphon-probe            # lists Syphon servers, receives frames fr
 build/reforce-syphon-probe --alpha    # ... and prints the frame's alpha (shares and a coarse map)
 ```
 
-**Syphon alpha** (on by default; `reforce.Syphon.Alpha = 0` or *Syphon alpha* on the Video card turns it off): the Syphon output carries
+**Syphon alpha** (on by default; `reforce.Syphon.Alpha = 0` or *Syphon alpha* on the control panel's Syphon output card turns it off; the key sliders are there too): the Syphon output carries
 transparency in its alpha channel, so OBS can put a camera behind reforce without a Color Key filter. The colors
 (and the window) are unchanged. The visuals are keyed exactly like OBS's Color Key on black (similarity 80,
 smoothness 50 by default: `reforce.Syphon.KeySimilarity` / `KeySmoothness`, in OBS's units). The dancers and their
@@ -260,8 +260,8 @@ One video-source layer (`src/video/`, architecture §5c) feeds two places:
   sampled through a half-size box filter plus mipmaps (`src/render/VideoMips`), ~0.25 ms GPU per new 4K frame.
 
 Controls: the web UI's **Video layer** section (collapsed by default; source picker listing movie files, cameras and
-Syphon servers; play on the layer; stop; all layer settings), the **Movie sprites** card (movie files from its
-library; no camera picker there since 2026-11-22: the camera goes under the visuals as the Camera backdrop; a camera or
+Syphon servers; play on the layer; stop; the layer settings, keying and rate under More), the **Movie sprites** card (movie files from its
+library, with Loop until stopped, Beat sync and Full color; no camera picker there since 2026-11-22: the camera goes under the visuals as the Camera backdrop; a camera or
 Syphon server can still be a live sprite by command, `video:sprite:SOURCE`), the **Video** menu, and commands (`--command T=CMD`, `POST
 /api/command` with `{"command": ...}`):
 
@@ -281,7 +281,7 @@ Settings: `reforce.VideoDir` (movie folder for the picker), `reforce.ExternalSpr
 
 **Play once vs loop.** Movies play through once by default, as sprites and on the color layer (the layer fades
 out over its crossfade time as the movie ends; `reforce.Video.Layer.Loop = 1` or the control panel's "Loop layer movies" checkbox loops; the checkbox also changes
-the movie playing on the layer now). **Loop until stopped** (control panel, Video card; command `videohold`): the movie
+the movie playing on the layer now). **Loop until stopped** (control panel, Movie sprites card; command `videohold`): the movie
 sprite playing now loops, stays (no ageing out, no new slideshow sprites meanwhile) until "Stop video sprites"; this
 playback only, nothing is saved. Per movie: a
 `<stem>.reforce.txt` beside the movie (`Loop = 1` or `0`, `Rate = 0.5`, `Start = 12`, `End = 1:05.5`; seconds or
@@ -623,7 +623,8 @@ ones too (normally only guests have one), for trying things.
 
 ## Rhythm: phrases, kick zoom, drops (PLAN 5O)
 
-The control panel's **Rhythm** section (design: docs/rhythm-design.md):
+The control panel's **Rhythm** section (design: docs/rhythm-design.md; it folds away like Room lights and Video layer, its
+line showing the phrase status, and stays as you left it; Now playing and Lyrics have folds of their own below it):
 
 - **Phrase strip**: the bars of the current phrase (`reforce.Phrase.Bars`, 16). Phrase lines are found by themselves
   from loudness changes (**Auto-align**), or tap **Phrase starts now** on the first beat of a phrase (‹ bar / bar ›

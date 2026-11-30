@@ -285,7 +285,7 @@ void App::onFrame(const platform::FrameInfo& frame) {
     cmd->addCompletedHandler([inFlight, gpu, stats, recIndex](MTL::CommandBuffer* cb) {
         const double ms = (cb->GPUEndTime() - cb->GPUStartTime()) * 1000.0;
         if (ms > 0 && ms < 1000) {
-            gpu->sumMs.store(gpu->sumMs.load() + ms);
+            gpu->sumMs.fetch_add(ms);
             gpu->count.fetch_add(1);
         }
         stats->setGpu(recIndex, ms > 0 && ms < 10000 ? ms : 0.0);

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "engine/FileJobs.hpp"
 #include "web/Guests.hpp"
 
 using reforce::web::parseCheckins;
@@ -198,6 +199,47 @@ TEST_CASE("guest book: each guest's latest dancer is kept, named after them, apa
     CHECK(again.find("id-robin")->seen == 5000);
     CHECK(again.find("id-sam2")->label == "Sam 2");
     CHECK(again.find("id-sam1")->name == "Samantha");
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("guest book: with file jobs the writes happen off the caller's thread, in order") {
+    using reforce::web::GuestBook;
+    const auto dir = freshDir("guestbook-jobs");
+    {
+        reforce::engine::FileJobs jobs;
+        std::vector<std::string> errors;
+        GuestBook book(dir);
+        book.setFileJobs(&jobs, [&](const std::string& e) { errors.push_back(e); });
+        CHECK(book.save("id-robin", "Robin", "Vers=100\nStyle=\"jazz\"\nName=\"Robin\"\n", 1000).empty());
+        // Known at once (from memory), whether or not the file is written yet.
+        REQUIRE(book.sceneText("id-robin"));
+        CHECK(book.sceneText("id-robin")->find("Style=\"jazz\"") != std::string::npos);
+        CHECK(book.save("id-robin", "Robbie", "Vers=100\nStyle=\"disco\"\nName=\"Robbie\"\n", 2000).empty());
+        jobs.wait();
+        CHECK(errors.empty());
+        CHECK_FALSE(std::filesystem::exists(dir / "Robin.txt"));  // renamed: the old file went after the new one
+        CHECK(std::filesystem::exists(dir / "Robbie.txt"));
+    }
+    GuestBook again(dir);
+    REQUIRE(again.find("id-robin"));
+    CHECK(again.find("id-robin")->style == "disco");
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("file jobs: run in order; the destructor finishes what is queued") {
+    const auto dir = freshDir("filejobs");
+    std::vector<int> order;
+    std::string err = "not run";
+    {
+        reforce::engine::FileJobs jobs;
+        for (int i = 0; i < 50; ++i) jobs.post([&order, i] { order.push_back(i); });
+        jobs.post([&err, dir] { err = reforce::engine::writeFileAtomic(dir / "sub" / "a.txt", "hello"); });
+    }
+    CHECK(err.empty());
+    REQUIRE(order.size() == 50);
+    for (int i = 0; i < 50; ++i) CHECK(order[std::size_t(i)] == i);
+    CHECK(std::filesystem::file_size(dir / "sub" / "a.txt") == 5);
+    CHECK_FALSE(std::filesystem::exists(dir / "sub" / "a.txt.tmp"));
     std::filesystem::remove_all(dir);
 }
 

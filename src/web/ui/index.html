@@ -113,17 +113,14 @@
         <button id="bdStop" title="Fade the backdrop out; the Syphon output gets its alpha again">Off</button>
         <label class="beatsync" title="Flip the backdrop left-right. Saved to settings.json (reforce.Backdrop.Mirror)"><input type="checkbox" id="bdMirror"> Mirror</label>
       </div>
-      <div class="settings vsettings cols4">
+      <div class="settings vsettings cols2">
         <label class="field" title="Fades the backdrop towards black. Saved to settings.json (reforce.Backdrop.Opacity)"><span>Brightness <em id="bdOpacityVal"></em></span>
           <input type="range" id="bdOpacity" min="0" max="1" step="0.01" aria-label="Backdrop brightness"></label>
         <label class="field" title="Saved to settings.json (reforce.Backdrop.Fit)"><span>Fit</span>
           <select id="bdFit"><option>cover</option><option>contain</option><option>stretch</option></select></label>
-        <label class="field" title="How dark the visuals must be to show the backdrop: OBS Color Key Similarity (1-1000), the same setting as the Syphon alpha. Saved to settings.json (reforce.Syphon.KeySimilarity)"><span>Key similarity <em id="bdKeySimVal"></em></span>
-          <input type="range" id="bdKeySim" min="1" max="400" step="1" aria-label="Key similarity"></label>
-        <label class="field" title="How soft the edge from backdrop to visuals is: OBS Color Key Smoothness (1-1000), the same setting as the Syphon alpha. Saved to settings.json (reforce.Syphon.KeySmoothness)"><span>Key smoothness <em id="bdKeySmoothVal"></em></span>
-          <input type="range" id="bdKeySmooth" min="1" max="400" step="1" aria-label="Key smoothness"></label>
       </div>
-      <div class="vmeta" id="bdNote">While the backdrop is on, the Syphon output is opaque: hide the camera source in OBS.</div>
+      <div class="vmeta" id="bdNote">While the backdrop is on, the Syphon output is opaque: hide the camera source in OBS.
+        How dark the visuals must be to show it: Key similarity and smoothness on the Syphon output card.</div>
       <div class="hint" id="bdError" hidden></div>
     </article>
    </details>
@@ -184,21 +181,7 @@
       </div>
       <div class="row buttons">
         <button class="primary" id="vPlayLayer" title="Crossfade the color layer to this source">Play on layer</button>
-      </div>
-      <div class="row buttons">
         <button id="vStopLayer">Stop layer</button>
-        <button id="vHoldSprites" title="The movie sprite playing now loops and stays until you stop it (this playback only)">⟳ Loop until stopped</button>
-        <label id="vBeatSyncLabel" class="beatsync" title="Movies with a BPM (found by tools/dance_sync), as sprites or on the color layer, play locked to the beat: Link when it runs, else the audio. Saved to settings.json (reforce.Video.BeatSync)"><input type="checkbox" id="vBeatSync"> Beat sync <em id="vBeatClock"></em></label>
-        <label id="vSpriteColorLabel" class="beatsync" title="Movie and live sprites in full color, drawn over the visualizer (alpha = fade × (0.5 + 0.5 × Mix)) instead of as luminance in it. Off = G-Force. Saved to settings.json (reforce.MovieSprite.Color)"><input type="checkbox" id="vSpriteColor"> Full color</label>
-      </div>
-      <div class="row buttons">
-        <label class="beatsync" title="Send transparency in the Syphon output's alpha (the window is unchanged): the visuals are keyed like OBS's Color Key on black, the dancers stay opaque, and so do full-color movie sprites whose .reforce.txt says ColorKey = 0. In OBS: tick Allow Transparency on the Syphon source and remove its Color Key filter. Saved to settings.json (reforce.Syphon.Alpha)"><input type="checkbox" id="vSyphonAlpha"> Syphon alpha</label>
-      </div>
-      <div class="settings vsettings" id="vSyphonKey">
-        <label class="field" title="OBS Color Key Similarity (1-1000): colors this close to black are fully transparent. Saved to settings.json (reforce.Syphon.KeySimilarity)"><span>Key similarity <em id="vKeySimVal"></em></span>
-          <input type="range" id="vKeySim" min="1" max="400" step="1" aria-label="Key similarity"></label>
-        <label class="field" title="OBS Color Key Smoothness (1-1000): how far past Similarity the fade to opaque runs. Saved to settings.json (reforce.Syphon.KeySmoothness)"><span>Key smoothness <em id="vKeySmoothVal"></em></span>
-          <input type="range" id="vKeySmooth" min="1" max="400" step="1" aria-label="Key smoothness"></label>
       </div>
       <div class="settings vsettings">
         <label class="field"><span>Opacity <em id="vOpacityVal"></em></span>
@@ -211,30 +194,60 @@
           <select id="vOrder"><option value="over">over visualizer</option><option value="under">under visualizer</option></select></label>
         <label class="field"><span>Fit</span>
           <select id="vFit"><option>cover</option><option>contain</option><option>stretch</option></select></label>
-        <label class="field"><span>Key</span>
-          <select id="vKey"><option>none</option><option>luma</option><option>chroma</option></select></label>
-        <label class="field vkey-luma"><span>Luma threshold <em id="vThresholdVal"></em></span>
-          <input type="range" id="vThreshold" min="0" max="1" step="0.01"></label>
-        <label class="field vkey-chroma"><span>Key color</span>
-          <input type="color" id="vKeyColor" value="#00ff00"></label>
-        <label class="field vkey-chroma"><span>Tolerance <em id="vToleranceVal"></em></span>
-          <input type="range" id="vTolerance" min="0" max="0.8" step="0.01"></label>
-        <label class="field vkey-any"><span>Softness <em id="vSoftnessVal"></em></span>
-          <input type="range" id="vSoftness" min="0" max="0.5" step="0.01"></label>
-        <label class="field"><span>Rate (next file) <em id="vRateVal"></em></span>
-          <input type="range" id="vRate" min="0" max="4" step="0.05"></label>
         <div class="row checks">
           <label title="Color layer only: loop the movie on the layer (now and the next ones). Sprites: per movie (.reforce.txt) or Loop until stopped"><input type="checkbox" id="vLoop"> Loop layer movies</label>
           <label title="Off: Syphon gets the plain visualizer, the window shows the composite"><input type="checkbox" id="vSyphon"> In Syphon output</label>
         </div>
       </div>
+      <details class="dn-more" id="vMore">
+        <summary title="Keying the layer's video (luma or chroma) and the playback rate of the next file">More: keying, rate</summary>
+        <div class="settings vsettings">
+          <label class="field"><span>Key</span>
+            <select id="vKey"><option>none</option><option>luma</option><option>chroma</option></select></label>
+          <label class="field vkey-luma"><span>Luma threshold <em id="vThresholdVal"></em></span>
+            <input type="range" id="vThreshold" min="0" max="1" step="0.01"></label>
+          <label class="field vkey-chroma"><span>Key color</span>
+            <input type="color" id="vKeyColor" value="#00ff00"></label>
+          <label class="field vkey-chroma"><span>Tolerance <em id="vToleranceVal"></em></span>
+            <input type="range" id="vTolerance" min="0" max="0.8" step="0.01"></label>
+          <label class="field vkey-any"><span>Softness <em id="vSoftnessVal"></em></span>
+            <input type="range" id="vSoftness" min="0" max="0.5" step="0.01"></label>
+          <label class="field"><span>Rate (next file) <em id="vRateVal"></em></span>
+            <input type="range" id="vRate" min="0" max="4" step="0.05"></label>
+        </div>
+      </details>
       <div class="hint" id="vError" hidden></div>
       <div class="hint" id="vCamera" hidden><span id="vCameraText"></span>
         <a id="vCameraLink" href="x-apple.systempreferences:com.apple.preference.security?Privacy_Camera">Open System Settings › Camera</a></div>
     </article>
    </details>
   </section>
+  <section class="video" id="syphonCard" aria-labelledby="syTitle">
+   <details class="fold" id="syphonWrap">
+    <summary title="What OBS gets over Syphon: transparency in its alpha, and how dark the visuals must be to turn transparent (that is also where the Camera backdrop shows through)">
+      <span class="vsum-title">Syphon output</span> <span class="vsum-note" id="sySummary">opaque</span></summary>
+    <article class="card">
+      <header class="card-head">
+        <h2 id="syTitle">Syphon output</h2>
+        <span class="chip status" id="syStatus">opaque</span>
+      </header>
+      <div class="row buttons">
+        <label class="beatsync" title="Send transparency in the Syphon output's alpha (the window is unchanged): the visuals are keyed like OBS's Color Key on black, the dancers stay opaque, and so do full-color movie sprites whose .reforce.txt says ColorKey = 0. In OBS: tick Allow Transparency on the Syphon source and remove its Color Key filter. Saved to settings.json (reforce.Syphon.Alpha)"><input type="checkbox" id="vSyphonAlpha"> Syphon alpha</label>
+      </div>
+      <div class="settings vsettings cols2">
+        <label class="field" title="OBS Color Key Similarity (1-1000): colors this close to black are fully transparent in the Syphon alpha, and show the Camera backdrop. Saved to settings.json (reforce.Syphon.KeySimilarity)"><span>Key similarity <em id="vKeySimVal"></em></span>
+          <input type="range" id="vKeySim" min="1" max="400" step="1" aria-label="Key similarity"></label>
+        <label class="field" title="OBS Color Key Smoothness (1-1000): how far past Similarity the fade to opaque runs (how soft the edge to the backdrop is). Saved to settings.json (reforce.Syphon.KeySmoothness)"><span>Key smoothness <em id="vKeySmoothVal"></em></span>
+          <input type="range" id="vKeySmooth" min="1" max="400" step="1" aria-label="Key smoothness"></label>
+      </div>
+      <div class="vmeta">The sync test flash is the Flash button next to the Beat offset at the top.</div>
+    </article>
+   </details>
+  </section>
   <section class="rhythm" id="rhythm" aria-labelledby="rhythmTitle">
+   <details class="fold" id="rhythmWrap">
+    <summary title="Phrase lines, quantize, kick zoom and drops (they keep working while this is closed)">
+      <span class="vsum-title">Rhythm</span> <span class="vsum-note" id="rhSummary">no beat clock</span></summary>
     <article class="card">
       <header class="card-head">
         <h2 id="rhythmTitle">Rhythm</h2>
@@ -252,41 +265,6 @@
           <select id="rhBars"><option value="4">4</option><option value="8">8</option><option value="16">16</option><option value="32">32</option></select>
         </label>
       </div>
-      <h3 class="rh-sub" title="Artist, title and year of the song you are playing, over the output (window and Syphon), like djtools' history_server overlay. Read from rekordbox through rkbx_link; the deck you hear most by the DDJ-1000's faders (rekordbox's master deck without the controller). Year and vocal come from the [#yNN] / [#vocal] tags djtools puts in the title; a vocal deck gets its own line above.">Now playing</h3>
-      <div class="row buttons">
-        <button class="toggle" id="rhNp" aria-pressed="false" title="Show the now-playing text over the output. Saved to settings.json (reforce.NowPlaying.Show).">Show now playing</button>
-        <label class="field compact" title="Which corner. Saved to settings.json (reforce.NowPlaying.Corner).">
-          <span>Corner</span>
-          <select id="rhNpCorner"><option value="bl">bottom left</option><option value="br">bottom right</option><option value="tl">top left</option><option value="tr">top right</option></select>
-        </label>
-      </div>
-      <div class="rh-grid">
-        <label class="field" title="Text size; 100 % = history_server's (48 px type on a 1080 p output). Saved to settings.json (reforce.NowPlaying.Size).">
-          <span>Size <b id="rhNpSizeVal">100 %</b></span><input type="range" id="rhNpSize" min="25" max="300" step="5"></label>
-        <label class="field" title="A deck that becomes the loudest takes over after leading this long (a brief swing of the faders does not flip it). Saved to settings.json (reforce.NowPlaying.SwitchSeconds).">
-          <span>Switch after <b id="rhNpSwitchVal">3 s</b></span><input type="range" id="rhNpSwitch" min="0" max="20" step="0.5"></label>
-        <label class="field" title="A soft dark shadow around the letters, only where the picture behind them is bright (averaged over a quarter second, so flashes do not pump it). On dark scenes the text stays plain white. 0 = off. Saved to settings.json (reforce.NowPlaying.Shadow).">
-          <span>Shadow on bright <b id="rhNpShadowVal">80 %</b></span><input type="range" id="rhNpShadow" min="0" max="1" step="0.05"></label>
-        <label class="field" title="How bright the picture behind the text must be before the shadow starts (0 = black, 1 = white); it is full 0.3 above this. Lower = it comes in sooner. Saved to settings.json (reforce.NowPlaying.ShadowFrom).">
-          <span>Shadow starts at <b id="rhNpShadowFromVal">0.55</b></span><input type="range" id="rhNpShadowFrom" min="0" max="0.95" step="0.05"></label>
-      </div>
-      <p class="rh-decks" id="rhNpLine" title="What the now-playing text shows (also while it is hidden)"></p>
-      <h3 class="rh-sub" title="Word-timed lyrics as karaoke over the output, for songs djtools made lyrics for (lyrics.py, reviewed in lyrics_server.py). They follow the deck's position in rekordbox through rkbx_link, so cues, loops and the pitch fader stay in sync. Shown for the deck you hear most that has lyrics (rekordbox's master deck without the controller).">Lyrics</h3>
-      <div class="row buttons">
-        <button class="toggle" id="rhLy" aria-pressed="false" title="Show lyrics over the output when the deck you hear has them. Saved to settings.json (reforce.Lyrics.Show).">Show lyrics</button>
-        <button class="toggle" id="rhLyReviewed" aria-pressed="false" title="Only lyrics marked reviewed in djtools' lyrics page. Saved to settings.json (reforce.Lyrics.ReviewedOnly).">Reviewed only</button>
-        <label class="field compact" title="Where the two lines go. Saved to settings.json (reforce.Lyrics.Position).">
-          <span>Position</span>
-          <select id="rhLyPosition"><option value="bottom">bottom</option><option value="center">center</option><option value="top">top</option></select>
-        </label>
-      </div>
-      <div class="rh-grid">
-        <label class="field" title="Text size; 100 % = 64 px type on a 1080 p output (long lines get smaller to fit). Saved to settings.json (reforce.Lyrics.Size).">
-          <span>Size <b id="rhLySizeVal">100 %</b></span><input type="range" id="rhLySize" min="25" max="300" step="5"></label>
-        <label class="field" title="Moves every word later (+) or earlier (−), on top of the beat offset and each song's own offset. For a fixed lag of the whole chain; a single song's timing is fixed in djtools. Saved to settings.json (reforce.Lyrics.OffsetMs).">
-          <span>Words later by <b id="rhLyOffsetVal">0 ms</b></span><input type="range" id="rhLyOffset" min="-300" max="300" step="5"></label>
-      </div>
-      <p class="rh-decks" id="rhLyLine" title="What the lyrics show (also while hidden), and the lyrics folder (reforce.Lyrics.Folder)"></p>
       <p class="rh-decks" id="rhDeckLine" title="Decks seen through rkbx_link: ▶ playing, ■ stopped; up / down = channel fader (down? = not moved yet, counts as down); ★ the start that set the phrase lines, ✓ a start used before, (start) one waiting for its fader"></p>
       <div class="rh-grid">
         <label class="field" title="Slideshow changes (FlowField, WaveShape, ColorMap) wait for the next line. Beat and bar: with Link only. Saved to settings.json (reforce.Link.Quantize).">
@@ -311,6 +289,62 @@
         <button class="toggle" id="rhDropSwitch" aria-pressed="false" title="On a drop, cut FlowField, WaveShape and ColorMap to their next configs (0.4 s). Saved to settings.json (reforce.Drop.Switch).">On a drop: change scenes</button>
       </div>
     </article>
+   </details>
+  </section>
+  <section class="rhythm" id="nowPlaying" aria-labelledby="npTitle">
+   <details class="fold" id="npWrap">
+    <summary title="Artist, title and year of the song you are playing, over the output (window and Syphon), like djtools' history_server overlay. Read from rekordbox through rkbx_link; the deck you hear most by the DDJ-1000's faders (rekordbox's master deck without the controller). Year and vocal come from the [#yNN] / [#vocal] tags djtools puts in the title; a vocal deck gets its own line above.">
+      <span class="vsum-title">Now playing</span> <span class="vsum-note" id="npSummary">off</span></summary>
+    <article class="card">
+      <header class="card-head">
+        <h2 id="npTitle">Now playing</h2>
+      </header>
+      <div class="row buttons">
+        <button class="toggle" id="rhNp" aria-pressed="false" title="Show the now-playing text over the output. Saved to settings.json (reforce.NowPlaying.Show).">Show now playing</button>
+        <label class="field compact" title="Which corner. Saved to settings.json (reforce.NowPlaying.Corner).">
+          <span>Corner</span>
+          <select id="rhNpCorner"><option value="bl">bottom left</option><option value="br">bottom right</option><option value="tl">top left</option><option value="tr">top right</option></select>
+        </label>
+      </div>
+      <div class="rh-grid">
+        <label class="field" title="Text size; 100 % = history_server's (48 px type on a 1080 p output). Saved to settings.json (reforce.NowPlaying.Size).">
+          <span>Size <b id="rhNpSizeVal">100 %</b></span><input type="range" id="rhNpSize" min="25" max="300" step="5"></label>
+        <label class="field" title="A deck that becomes the loudest takes over after leading this long (a brief swing of the faders does not flip it). Saved to settings.json (reforce.NowPlaying.SwitchSeconds).">
+          <span>Switch after <b id="rhNpSwitchVal">3 s</b></span><input type="range" id="rhNpSwitch" min="0" max="20" step="0.5"></label>
+        <label class="field" title="A soft dark shadow around the letters, only where the picture behind them is bright (averaged over a quarter second, so flashes do not pump it). On dark scenes the text stays plain white. 0 = off. Saved to settings.json (reforce.NowPlaying.Shadow).">
+          <span>Shadow on bright <b id="rhNpShadowVal">80 %</b></span><input type="range" id="rhNpShadow" min="0" max="1" step="0.05"></label>
+        <label class="field" title="How bright the picture behind the text must be before the shadow starts (0 = black, 1 = white); it is full 0.3 above this. Lower = it comes in sooner. Saved to settings.json (reforce.NowPlaying.ShadowFrom).">
+          <span>Shadow starts at <b id="rhNpShadowFromVal">0.55</b></span><input type="range" id="rhNpShadowFrom" min="0" max="0.95" step="0.05"></label>
+      </div>
+      <p class="rh-decks" id="rhNpLine" title="What the now-playing text shows (also while it is hidden)"></p>
+    </article>
+   </details>
+  </section>
+  <section class="rhythm" id="lyrics" aria-labelledby="lyTitle">
+   <details class="fold" id="lyWrap">
+    <summary title="Word-timed lyrics as karaoke over the output, for songs djtools made lyrics for (lyrics.py, reviewed in lyrics_server.py). They follow the deck's position in rekordbox through rkbx_link, so cues, loops and the pitch fader stay in sync. Shown for the deck you hear most that has lyrics (rekordbox's master deck without the controller).">
+      <span class="vsum-title">Lyrics</span> <span class="vsum-note" id="lySummary">off</span></summary>
+    <article class="card">
+      <header class="card-head">
+        <h2 id="lyTitle">Lyrics</h2>
+      </header>
+      <div class="row buttons">
+        <button class="toggle" id="rhLy" aria-pressed="false" title="Show lyrics over the output when the deck you hear has them. Saved to settings.json (reforce.Lyrics.Show).">Show lyrics</button>
+        <button class="toggle" id="rhLyReviewed" aria-pressed="false" title="Only lyrics marked reviewed in djtools' lyrics page. Saved to settings.json (reforce.Lyrics.ReviewedOnly).">Reviewed only</button>
+        <label class="field compact" title="Where the two lines go. Saved to settings.json (reforce.Lyrics.Position).">
+          <span>Position</span>
+          <select id="rhLyPosition"><option value="bottom">bottom</option><option value="center">center</option><option value="top">top</option></select>
+        </label>
+      </div>
+      <div class="rh-grid">
+        <label class="field" title="Text size; 100 % = 64 px type on a 1080 p output (long lines get smaller to fit). Saved to settings.json (reforce.Lyrics.Size).">
+          <span>Size <b id="rhLySizeVal">100 %</b></span><input type="range" id="rhLySize" min="25" max="300" step="5"></label>
+        <label class="field" title="Moves every word later (+) or earlier (−), on top of the beat offset and each song's own offset. For a fixed lag of the whole chain; a single song's timing is fixed in djtools. Saved to settings.json (reforce.Lyrics.OffsetMs).">
+          <span>Words later by <b id="rhLyOffsetVal">0 ms</b></span><input type="range" id="rhLyOffset" min="-300" max="300" step="5"></label>
+      </div>
+      <p class="rh-decks" id="rhLyLine" title="What the lyrics show (also while hidden), and the lyrics folder (reforce.Lyrics.Folder)"></p>
+    </article>
+   </details>
   </section>
   <section class="look" id="look" aria-labelledby="lookTitle" hidden>
    <details class="fold" id="lookWrap">

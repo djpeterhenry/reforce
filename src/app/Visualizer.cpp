@@ -48,6 +48,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
       mapFn_(opts.prefs.mapFunction),
       cache_(std::make_unique<ConfigCache>(opts.syncBuilds ? 0 : 2)),
       evalPool_(std::make_unique<scene::WorkerPool>(opts.evalThreads)) {
+    fileJobs_ = std::make_unique<engine::FileJobs>(opts.syncBuilds);
     particles_.setPool(evalPool_.get());
     {
         sync::PhraseConfig pc;
@@ -189,6 +190,9 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
             // the network (a test copy can bring them on); written only when a guest checks in.
             const std::string settings = engine::defaultSettingsPath();
             guestBook_ = std::make_unique<web::GuestBook>(settings.substr(0, settings.find_last_of('/') + 1) + "Guests");
+            guestBook_->setFileJobs(fileJobs_.get(), [](const std::string& err) {
+                rlog("[reforce] guest not saved: %s\n", err.c_str());
+            });
         }
         if (!opts.guestsTestUrl.empty()) {
             // A test service (--guests-url): its own, remembering nothing between runs.

@@ -34,6 +34,7 @@
 #include "engine/SceneLibrary.hpp"
 #include "engine/Blend.hpp"
 #include "engine/Commands.hpp"
+#include "engine/FileJobs.hpp"
 #include "engine/FlowFieldBuilder.hpp"
 #include "engine/LineGeometry.hpp"
 #include "engine/MovieBeatSync.hpp"
@@ -647,6 +648,9 @@ private:
     void stepNameTags(double dt);
     // Stream guests (web/Guests.hpp, reforce.Guests.*): new check-ins become dancers with their name tag.
     std::unique_ptr<web::GuestFeed> guestFeed_;   // null when opts.network is off
+    // Small file writes off the render thread (guest files, guests-floor.txt, drop verdicts); inline with syncBuilds.
+    // Declared before guestBook_, which posts to it, so it outlives it (and finishes what is queued at quit).
+    std::unique_ptr<engine::FileJobs> fileJobs_;
     std::unique_ptr<web::GuestBook> guestBook_;   // past guests (Guests/ next to settings.json)
     bool callGuest(const std::string& idOrLabel, double t);  // beatset guestcall: a past guest on stage, until cleared
     bool guestsOn_ = false;

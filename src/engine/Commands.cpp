@@ -267,8 +267,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "guestminutes") return number(1, 240, v) ? std::string() : "guestminutes: 1..240";
     if (key == "dancerandom")
         return normalizeRandomStyles(value) ? std::string()
-                                            : "dancerandom: all | none | a comma list of styles (disco, hiphop, house, "
-                                              "pop, robot, rave, retro, chill)";
+                                            : "dancerandom: all | none | a comma list of styles (house, pop, lock, "
+                                              "break, disco, stomp, hiphop, jazz, ballet)";
     if (key == "dancelight") return number(0, 1, v) ? std::string() : "dancelight: 0..1";
     if (key == "dancereflect") return number(0, 1, v) ? std::string() : "dancereflect: 0..1";
     if (key == "dancefloorlights") return number(0, 1, v) ? std::string() : "dancefloorlights: 0..1";

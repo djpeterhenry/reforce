@@ -75,7 +75,8 @@
         let msg = `HTTP ${r.status}`;
         try { msg = (await r.json()).error || msg; } catch { /* not JSON */ }
         toast(msg);
-      } else if (cmd.seconds !== undefined) {
+      } else {
+        // Any saved setting (slideshow sliders, Rhythm, Dancers, lights, backdrop...) can fail to save.
         try {
           const j = await r.json();
           if (j.saveError) toast(`Applied, but not saved: ${j.saveError}`);
@@ -180,7 +181,11 @@
     }
   }
 
-  const isCurrent = (cfg, ls) => !!ls && !!ls.current && (cfg.id === ls.current || cfg.name === ls.current);
+  // `joined`: the sprite cards, whose current is every one on screen joined with ", " (each is marked; a movie's
+  // name may carry a note: "Name (beat-synced)").
+  const isCurrent = (cfg, ls) => !!ls && !!ls.current &&
+    (cfg.id === ls.current || cfg.name === ls.current ||
+     (!!ls.joined && ls.alive.some((n) => n === cfg.name || n.startsWith(cfg.name + ' ('))));
 
   // Throttle: fn runs at most every `ms`, with a trailing call.
   function throttle(fn, ms) {
@@ -557,9 +562,13 @@
       const ls = stateLayer('union');
       return ls ? { current: ls.target || ls.current } : ls;
     }
+    if (view.key === 'sprite') {
+      const ls = stateLayer('sprite');
+      return ls ? { ...ls, joined: true, alive: ls.alive || [] } : ls;
+    }
     if (view.key !== 'movie') return stateLayer(view.key);
     const names = (state && state.video && state.video.sprites) || [];
-    return { current: names.join(', '), alive: names };
+    return { current: names.join(', '), alive: names, joined: true };
   }
 
   function matches(cfg, words, filter) {
@@ -840,6 +849,7 @@
 
   function tickCountdowns() {
     if (!state) return;
+    tickDropAges();
     const dt = (performance.now() - stateAt) / 1000;
     for (const key of MAIN) {
       const view = views.get(key);
@@ -912,20 +922,15 @@
         $('.row.buttons', root).after(row);
       }
       if (key === 'movie') {
-        // "Loop until stopped" lives here now (handlers and state stay in the Video code).
-        const hold = $('#vHoldSprites');
-        if (hold) {
-          const row = document.createElement('div');
-          row.className = 'row buttons movierow';  // wraps: the checkboxes go under the button in a narrow card
-          row.append(hold);
-          const beat = $('#vBeatSyncLabel');
-          if (beat) row.append(beat);
-          const color = $('#vSpriteColorLabel');
-          if (color) row.append(color);
-          $('.row.buttons', root).after(row);
-          // No live (camera / Syphon) sprites here: the camera goes under the visuals as the Camera backdrop
-          // (Peter 2026-11-22).
-        }
+        // Movie sprite controls (handlers and state are in the Video code: setupVideo, updateVideo). No live
+        // (camera / Syphon) sprites here: the camera goes under the visuals as the Camera backdrop (Peter 2026-11-22).
+        const row = document.createElement('div');
+        row.className = 'row buttons movierow';  // wraps: the checkboxes go under the button in a narrow card
+        row.innerHTML = `
+          <button id="vHoldSprites" title="The movie sprite playing now loops and stays until you stop it (this playback only)">⟳ Loop until stopped</button>
+          <label class="beatsync" title="Movies with a BPM (found by tools/dance_sync), as sprites or on the color layer, play locked to the beat: Link when it runs, else the audio. Saved to settings.json (reforce.Video.BeatSync)"><input type="checkbox" id="vBeatSync"> Beat sync <em id="vBeatClock"></em></label>
+          <label class="beatsync" title="Movie and live sprites in full color, drawn over the visualizer (alpha = fade × (0.5 + 0.5 × Mix)) instead of as luminance in it. Off = G-Force. Saved to settings.json (reforce.MovieSprite.Color)"><input type="checkbox" id="vSpriteColor"> Full color</label>`;
+        $('.row.buttons', root).after(row);
       }
     }
     view.note = document.createElement('div');
@@ -1464,9 +1469,12 @@
     // The Video layer section opens on demand (most sets never use it); remembered per browser.
     rememberOpen($('#videoWrap'), 'reforce.videoOpen');
     $('#vStopLayer').addEventListener('click', () => post({ action: 'videostop', target: 'layer' }));
-    $('#vHoldSprites').addEventListener('click', () => post({ action: 'videohold' }));
-    $('#vBeatSync').addEventListener('change', (e) => vset('beatsync', e.target.checked));
-    $('#vSpriteColor').addEventListener('change', (e) => vset('spritecolor', e.target.checked ? 'over' : 'off'));
+    // On the Movie sprites card (buildLayer), which is left out when there are no movie sprites.
+    $('#vHoldSprites')?.addEventListener('click', () => post({ action: 'videohold' }));
+    $('#vBeatSync')?.addEventListener('change', (e) => vset('beatsync', e.target.checked));
+    $('#vSpriteColor')?.addEventListener('change', (e) => vset('spritecolor', e.target.checked ? 'over' : 'off'));
+    rememberOpen($('#vMore'), 'reforce.videoMoreOpen');
+    rememberOpen($('#syphonWrap'), 'reforce.syphonOpen');
     $('#vSyphonAlpha').addEventListener('change', (e) => vset('syphonalpha', e.target.checked));
     const slider = (id, key, fmt) => {
       const input = $('#' + id);
@@ -1514,8 +1522,6 @@
     $('#bdMirror').addEventListener('change', (e) => vset('backdropmirror', e.target.checked));
     $('#bdFit').addEventListener('change', (e) => vset('backdropfit', e.target.value));
     slider('bdOpacity', 'backdropopacity', pct);
-    slider('bdKeySim', 'keysimilarity', fmtInt);
-    slider('bdKeySmooth', 'keysmoothness', fmtInt);
     // Body tracking (docs/body.md)
     const bset = (key, value) => vset('body' + key, value);
     $('#bodyTrack').addEventListener('change', (e) => bset('track', e.target.checked));
@@ -1584,8 +1590,6 @@
     setText($('#bdMeta'), meta.join(' · '));
     setVal('bdOpacity', b.opacity, pct);
     setVal('bdFit', b.fit);
-    if (v.keySimilarity !== undefined) setVal('bdKeySim', v.keySimilarity, fmtInt);
-    if (v.keySmoothness !== undefined) setVal('bdKeySmooth', v.keySmoothness, fmtInt);
     $('#bdMirror').checked = !!b.mirror;
     const err = $('#bdError');
     const e = /^backdrop:/.test(v.error || '') ? v.error : '';
@@ -1700,15 +1704,25 @@
     if (v.dropped) meta.push(`${v.dropped} dropped`);
     if (v.sprites && v.sprites.length) meta.push(`sprites: ${v.sprites.join(', ')}`);
     const hold = $('#vHoldSprites');
-    hold.disabled = !(v.sprites && v.sprites.length) || !!v.spritesHeld;
-    hold.textContent = v.spritesHeld ? '⟳ Looping until stopped' : '⟳ Loop until stopped';
+    if (hold) {
+      hold.disabled = !(v.sprites && v.sprites.length) || !!v.spritesHeld;
+      setText(hold, v.spritesHeld ? '⟳ Looping until stopped' : '⟳ Loop until stopped');
+    }
     $('#vMeta').textContent = meta.join(' · ');
     setScale($('#vFade'), 'X', v.crossfade >= 0 ? v.crossfade : 0);
     setVal('vOpacity', v.opacity, pct);
     if (v.keySimilarity !== undefined) setVal('vKeySim', v.keySimilarity, fmtInt);
     if (v.keySmoothness !== undefined) setVal('vKeySmooth', v.keySmoothness, fmtInt);
     $('#vSyphonAlpha').checked = !!v.syphonAlpha;
-    $('#vSyphonKey').hidden = !v.syphonAlpha;
+    {
+      // Syphon output card: its status and the closed fold's line.
+      const backdrop = !!(v.backdrop && v.backdrop.on);
+      const sy = !v.syphonAlpha ? 'opaque' : backdrop ? 'alpha on (opaque while the backdrop is on)' : 'alpha on';
+      setText($('#syStatus'), v.syphonAlpha ? 'alpha' : 'opaque');
+      $('#syStatus').className = 'chip status' + (v.syphonAlpha ? ' on' : '');
+      setText($('#sySummary'), sy);
+      $('#sySummary').classList.toggle('on', !!v.syphonAlpha && !backdrop);
+    }
     setVal('vXfade', v.crossfadeSeconds, fmtSec);
     setVal('vThreshold', v.threshold, (x) => x.toFixed(2));
     setVal('vTolerance', v.tolerance, (x) => x.toFixed(2));
@@ -1720,11 +1734,11 @@
     setVal('vKey', v.key);
     setVal('vKeyColor', v.keyColor);
     $('#vLoop').checked = v.loop;
-    $('#vBeatSync').checked = !!v.beatSync;
-    $('#vSpriteColor').checked = v.spriteColor === 'over';
+    if ($('#vBeatSync')) $('#vBeatSync').checked = !!v.beatSync;
+    if ($('#vSpriteColor')) $('#vSpriteColor').checked = v.spriteColor === 'over';
     const clock = v.beatSource === 'none' ? 'no beat clock'
       : `${v.beatSource === 'link' ? 'Link' : 'audio'}${v.beatBpm ? ' ' + v.beatBpm.toFixed(1) : ''}${v.beatConfident ? '' : ' (not locked)'}`;
-    $('#vBeatClock').textContent = clock;
+    if ($('#vBeatClock')) setText($('#vBeatClock'), clock);
     $('#vSyphon').checked = v.syphon;
     for (const el of document.querySelectorAll('.vkey-luma')) el.hidden = v.key !== 'luma';
     for (const el of document.querySelectorAll('.vkey-chroma')) el.hidden = v.key !== 'chroma';
@@ -1802,9 +1816,10 @@
     ] },
   ];
   // Same as engine::lookPreset.
+  // Every LOOK id: the chip compares them all, so one missing here never matches ("custom" forever).
   const LOOK_PRESETS = {
-    gforce: { thinlines: 'gforce', intensity: 'gforce', flowrounding: 'fixed16', flowprecision: 'double', aa: 'on', linescale: 'gforce', sprites: 'gforce' },
-    right: { thinlines: 'smooth', intensity: 'hq', flowrounding: 'nearest', flowprecision: 'double', aa: 'on', linescale: 'frame', sprites: 'gforce' },
+    gforce: { thinlines: 'gforce', intensity: 'gforce', flowrounding: 'fixed16', flowprecision: 'double', aa: 'on', edges: 'gforce', supersample: '1x', linescale: 'gforce', sprites: 'gforce' },
+    right: { thinlines: 'smooth', intensity: 'hq', flowrounding: 'nearest', flowprecision: 'double', aa: 'on', edges: 'gforce', supersample: '1x', linescale: 'frame', sprites: 'gforce' },
   };
   const lookViews = new Map();
   const lookPost = (body) => post(Object.assign({ action: 'look' }, body));
@@ -1959,13 +1974,18 @@
   // The last drops fired live, with ✗ / ✓ / ? for tools/drop_review (beatset dropverdict ID=...). Rebuilt only when
   // the drops or their verdicts change (so a button is not replaced under the pointer); the "ago" times every update.
   let recentDropsSig = '';
+  const dropAgo = (epoch) => {
+    const s = Math.max(0, Date.now() / 1000 - epoch);
+    return s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  };
+  // The list comes with full states only; its "ago" times run on here (tickCountdowns).
+  function tickDropAges() {
+    for (const el of document.querySelectorAll('#rhDropList .rd-ago')) setText(el, dropAgo(+el.dataset.epoch));
+  }
   function renderRecentDrops(list) {
     const ul = $('#rhDropList');
     const mmss = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-    const ago = (epoch) => {
-      const s = Math.max(0, Date.now() / 1000 - epoch);
-      return s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-    };
+    const ago = dropAgo;
     const sig = list.map((d) => d.id + ':' + d.verdict).join(',');
     if (sig !== recentDropsSig) {
       recentDropsSig = sig;
@@ -2000,7 +2020,7 @@
         ul.append(li);
       }
     } else {
-      for (const el of ul.querySelectorAll('.rd-ago')) el.textContent = ago(+el.dataset.epoch);
+      tickDropAges();
     }
   }
   function beatToggle(el, key) {
@@ -2027,6 +2047,9 @@
     setText($('#' + el.dataset.fmt), el._fmt(Number(v)));
   }
   function setupRhythm() {
+    rememberOpen($('#rhythmWrap'), 'reforce.rhythmOpen');  // collapsed unless opened
+    rememberOpen($('#npWrap'), 'reforce.nowPlayingOpen');
+    rememberOpen($('#lyWrap'), 'reforce.lyricsOpen');
     $('#rhNow').addEventListener('click', () => bset('phrasenow'));
     $('#rhEarlier').addEventListener('click', () => bset('phrasenudge', '-1'));
     $('#rhLater').addEventListener('click', () => bset('phrasenudge', '1'));
@@ -2135,7 +2158,7 @@
         <label class="field" title="The disco floor's vibe. Auto: a vibe holds 8 bars (reforce.Dancer.FloorHold) and changes on the 8-bar line, never the same twice in a row (Chill only when picked here). Picking one holds it until Auto (not saved).">
           <span>Floor vibe <b id="dnVibeNow"></b></span><select id="dnVibe"><option value="auto">Auto</option></select></label>
         <label class="field" title="Dancer height as a share of the frame height. Saved to settings.json (reforce.Dancer.Height).">
-          <span>Size <b id="dnHeightVal">24 %</b></span><input type="range" id="dnHeight" min="0.12" max="0.7" step="0.01"></label>
+          <span>Size <b id="dnHeightVal">24 %</b></span><input type="range" id="dnHeight" min="0.15" max="0.7" step="0.01"></label>
         <label class="field" title="Cartoon outline width in pixels (at 1080p; 0 = none). Saved to settings.json (reforce.Dancer.Outline).">
           <span>Outline <b id="dnOutlineVal">2 px</b></span><input type="range" id="dnOutline" min="0" max="5" step="0.25"></label>
         <label class="field" title="How long a stream guest dances after tapping “I'm here” (tapping again later brings them back). Saved to settings.json (reforce.Guests.Minutes).">
@@ -2475,11 +2498,14 @@
       const how = r.how || 'none';
       const conf = Number(r.confidence || 0);
       const phraseNo = on ? Math.floor(Number(r.phrase || 0)) : 0;
-      setText($('#rhStatus'), !on ? 'no beat clock'
+      const status = !on ? 'no beat clock'
         : how === 'auto' ? `auto · ${(conf * 100).toFixed(0)} % sure · phrase ${phraseNo}`
         : how === 'manual' ? `set by hand · phrase ${phraseNo}`
         : how === 'deck' ? `deck ${(r.deck ?? -1) + 1} start · phrase ${phraseNo}`
-        : `guessing (Link bar 1) · phrase ${phraseNo}`);
+        : `guessing (Link bar 1) · phrase ${phraseNo}`;
+      setText($('#rhStatus'), status);
+      setText($('#rhSummary'), status);  // the fold's line, seen while closed
+      $('#rhSummary').classList.toggle('on', on);
     }
     if (!full) return;
     $('#rhAuto').setAttribute('aria-pressed', String(!!r.autoAlign));
@@ -2487,6 +2513,11 @@
     $('#rhDropSwitch').setAttribute('aria-pressed', String(!!r.dropSwitch));
     $('#rhNp').setAttribute('aria-pressed', String(!!r.nowPlaying));
     $('#rhLy').setAttribute('aria-pressed', String(!!r.lyrics));
+    // The closed folds' lines: shown or not.
+    setText($('#npSummary'), r.nowPlaying ? 'shown' : 'off');
+    $('#npSummary').classList.toggle('on', !!r.nowPlaying);
+    setText($('#lySummary'), r.lyrics ? (r.lyricsReviewedOnly ? 'shown (reviewed only)' : 'shown') : 'off');
+    $('#lySummary').classList.toggle('on', !!r.lyrics);
     $('#rhLyReviewed').setAttribute('aria-pressed', String(!!r.lyricsReviewedOnly));
     const sel = (id, v) => { const el = $('#' + id); if (document.activeElement !== el && v !== undefined) el.value = String(v); };
     sel('rhBars', bars);
@@ -2593,21 +2624,33 @@
     }
   });
 
+  // The library and a first state. Until reforce answers (the page opened before it started, or it is restarting),
+  // try again every 2 s: the cards are built from the library, so building them without it would leave them empty.
+  async function loadFirst() {
+    for (let tries = 0; ; ++tries) {
+      try {
+        const [lr, sr] = await Promise.all([fetch(api('/api/library')), fetch(api('/api/state'))]);
+        if (lr.status === 401 || sr.status === 401) {
+          toast('Access denied: open the URL with ?token=… from the reforce log or window title.');
+          $('#conn').className = 'dot bad';
+          return null;
+        }
+        if (lr.ok && sr.ok) return { library: await lr.json(), first: await sr.json() };
+      } catch { /* not running yet */ }
+      if (tries === 0) toast('Cannot reach reforce: trying again…');
+      $('#conn').className = 'dot bad';
+      $('#conn').title = 'waiting for reforce…';
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+
   async function init() {
     setupGlobal();
-    let first = null;
-    try {
-      const [lr, sr] = await Promise.all([fetch(api('/api/library')), fetch(api('/api/state'))]);
-      if (lr.status === 401 || sr.status === 401) {
-        toast('Access denied: open the URL with ?token=… from the reforce log or window title.');
-        $('#conn').className = 'dot bad';
-        return;
-      }
-      if (lr.ok) library = await lr.json();
-      if (sr.ok) first = await sr.json();
-    } catch {
-      toast('Cannot reach reforce');
-    }
+    const got = await loadFirst();
+    if (!got) return;
+    library = got.library;
+    const first = got.first;
+    $('#toast').hidden = true;
     library.layers = library.layers || [];
     library.themes = library.themes || [];
 

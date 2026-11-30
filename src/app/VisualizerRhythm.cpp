@@ -426,9 +426,12 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (d->title.empty() || d->position < 0) return "dropverdict: no song known for that drop (needs rkbx_link)";
         const char* home = std::getenv("HOME");
         const std::string path = home && *home ? std::string(home) + "/reforce/drops/live.jsonl" : std::string();
-        std::string err;
-        if (path.empty() || !sync::appendLine(path, sync::liveVerdictLine(*d), &err))
-            return "dropverdict: " + (err.empty() ? std::string("no home folder") : err);
+        if (path.empty()) return "dropverdict: no home folder";
+        // Appended off the render thread, in order (a quick ✓ then ? lands as two lines, the last one counting).
+        fileJobs_->post([path, line = sync::liveVerdictLine(*d)] {
+            std::string err;
+            if (!sync::appendLine(path, line, &err)) rlog("[reforce] dropverdict: %s\n", err.c_str());
+        });
         rlog("[reforce] drop at %.1f s in %s - %s: %s\n", d->position, d->artist.c_str(), d->title.c_str(),
              v.empty() ? "verdict cleared" : v.c_str());
     } else if (key == "laserdrops") {

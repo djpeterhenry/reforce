@@ -11,7 +11,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
+
+#include <unistd.h>
 
 namespace reforce::engine {
 namespace {
@@ -536,6 +539,10 @@ bool mergeSettingsFile(const std::string& settingsPath, const PrefsTable& entrie
     if (lower(fs::weakly_canonical(fs::absolute(settingsPath), ec).string()).find("/preferences/soundspectrum") !=
         std::string::npos)
         return fail("refusing to write settings under G-Force's preferences folder: " + settingsPath);
+    // One read-modify-write at a time: the web server's threads save panel changes concurrently (a slider sends while
+    // it is dragged), and two writers sharing one .tmp file could leave settings.json half one, half the other.
+    static std::mutex writeMutex;
+    std::lock_guard<std::mutex> lock(writeMutex);
     PrefsTable merged;
     std::string existing;
     if (readText(settingsPath, existing)) {
@@ -548,11 +555,16 @@ bool mergeSettingsFile(const std::string& settingsPath, const PrefsTable& entrie
 
     fs::create_directories(fs::path(settingsPath).parent_path(), ec);
     if (ec) return fail("cannot create " + fs::path(settingsPath).parent_path().string() + ": " + ec.message());
-    const std::string tmp = settingsPath + ".tmp";
+    // Per process: a test instance writing the same file never shares our temporary.
+    const std::string tmp = settingsPath + "." + std::to_string(::getpid()) + ".tmp";
     {
         std::ofstream out(tmp, std::ios::out | std::ios::binary | std::ios::trunc);
         out << merged.toJson();
-        if (!out) return fail("cannot write " + tmp);
+        out.close();  // a failed flush (disk full) shows here, before the rename
+        if (!out) {
+            fs::remove(tmp, ec);
+            return fail("cannot write " + tmp);
+        }
     }
     fs::rename(tmp, settingsPath, ec);
     if (ec) return fail("cannot rename " + tmp + ": " + ec.message());

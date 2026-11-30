@@ -1,5 +1,7 @@
 #include "web/GuestBook.hpp"
 
+#include "engine/FileJobs.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -100,6 +102,7 @@ void GuestBook::load() {
         } catch (...) {
             g.seen = 0;
         }
+        texts_[g.id] = *text;
         guests_.push_back(std::move(g));
     }
     std::sort(guests_.begin(), guests_.end(), [](const SavedGuest& a, const SavedGuest& b) { return a.seen > b.seen; });
@@ -125,12 +128,14 @@ std::string GuestBook::freeLabel(const std::string& name, const std::string& id)
     }
 }
 
+void GuestBook::setFileJobs(engine::FileJobs* jobs, std::function<void(const std::string&)> onError) {
+    jobs_ = jobs;
+    onError_ = std::move(onError);
+}
+
 std::string GuestBook::save(const std::string& id, const std::string& name, const std::string& sceneText,
                             std::int64_t seen) {
     if (id.empty()) return "a guest without an id";
-    std::error_code ec;
-    fs::create_directories(dir_, ec);
-    if (ec) return "can't make " + dir_.string() + ": " + ec.message();
     auto it = std::find_if(guests_.begin(), guests_.end(), [&](const SavedGuest& g) { return g.id == id; });
     SavedGuest g = it != guests_.end() ? *it : SavedGuest{};
     const std::string oldLabel = g.label;
@@ -146,17 +151,23 @@ std::string GuestBook::save(const std::string& id, const std::string& name, cons
         if (c != '"' && c != '\n' && c != '\r') safeId.push_back(c);
     std::string text = without(sceneText, {"Guest", "Seen"});
     text += "Guest=\"" + safeId + "\"\nSeen=\"" + std::to_string(g.seen) + "\"\n";
-    // Written next to it and renamed over it, so a crash never leaves half a file.
-    const fs::path path = pathOf(g), tmp = dir_ / (g.label + ".txt.tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return "can't write " + tmp.string();
-        f << text;
-        if (!f) return "can't write " + tmp.string();
+    // Written next to it and renamed over it, so a crash never leaves half a file; the old name's file goes.
+    const fs::path path = pathOf(g);
+    const fs::path old = !oldLabel.empty() && oldLabel != g.label ? dir_ / (oldLabel + ".txt") : fs::path();
+    auto write = [path, old, text]() -> std::string {
+        if (std::string err = engine::writeFileAtomic(path, text); !err.empty()) return err;
+        std::error_code ec;
+        if (!old.empty()) fs::remove(old, ec);
+        return {};
+    };
+    if (jobs_) {
+        jobs_->post([write, onError = onError_] {
+            if (const std::string err = write(); !err.empty() && onError) onError(err);
+        });
+    } else if (std::string err = write(); !err.empty()) {
+        return err;
     }
-    fs::rename(tmp, path, ec);
-    if (ec) return "can't write " + path.string() + ": " + ec.message();
-    if (!oldLabel.empty() && oldLabel != g.label) fs::remove(dir_ / (oldLabel + ".txt"), ec);
+    texts_[g.id] = text;
     if (it != guests_.end()) *it = g;
     else guests_.push_back(g);
     std::sort(guests_.begin(), guests_.end(), [](const SavedGuest& a, const SavedGuest& b) { return a.seen > b.seen; });
@@ -172,9 +183,9 @@ const SavedGuest* GuestBook::find(const std::string& idOrLabel) const {
 }
 
 std::optional<std::string> GuestBook::sceneText(const std::string& id) const {
-    for (const auto& g : guests_)
-        if (g.id == id) return readFile(pathOf(g));
-    return std::nullopt;
+    const auto it = texts_.find(id);
+    if (it == texts_.end()) return std::nullopt;
+    return it->second;
 }
 
 }  // namespace reforce::web

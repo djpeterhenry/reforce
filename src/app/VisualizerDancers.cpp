@@ -228,20 +228,13 @@ void Visualizer::saveFloor(double t) {
     std::vector<web::FloorGuest> guests;
     for (const auto& [id, at] : on)
         guests.push_back({id, at < 0 ? 0 : now + std::int64_t(std::llround((at - t) * 1000.0))});
-    const std::string tmp = floorPath_ + ".tmp";
-    if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
-        const std::string text = web::floorText(now, guests);
-        const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), floorPath_.c_str()) == 0) {
-            floorSaved_ = std::move(key);
-            floorSavedAt_ = now;
-            return;
-        }
-    }
-    std::remove(tmp.c_str());
-    floorSaved_ = std::move(key);  // (not again every step: the next change or minute tries again)
+    // Written off the render thread; a failure is logged and the next change or minute tries again.
+    fileJobs_->post([path = floorPath_, text = web::floorText(now, guests)] {
+        if (const std::string err = engine::writeFileAtomic(path, text); !err.empty())
+            rlog("[reforce] guests: %s\n", err.c_str());
+    });
+    floorSaved_ = std::move(key);
     floorSavedAt_ = now;
-    rlog("[reforce] guests: could not write %s\n", floorPath_.c_str());
 }
 
 void Visualizer::restoreFloor(double t) {

@@ -5,6 +5,8 @@
 
 add_library(reforce_engine STATIC
     src/engine/Blend.cpp
+    src/engine/Catalogs.cpp
+    src/engine/FileJobs.cpp
     src/engine/Commands.cpp
     src/engine/FlowFieldBuilder.cpp
     src/engine/LineGeometry.cpp
