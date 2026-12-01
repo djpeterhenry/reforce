@@ -856,75 +856,146 @@ TEST_CASE("bubbles: blowHeart (guest hearts) blows one heart in that rises and p
     CHECK(ok == 24);  // Max 48: 24 hearts
 }
 
-TEST_CASE("bubbles: at Blow 0 a drop blows nothing in (no hearts nobody sent)") {
-    bubbles::Settings st;
-    st.source = Source::Edge;
-    st.hearts = true;
-    st.cluster = 0;
-    st.maxBubbles = 80;
+// The reactions matrix (Peter 2026-11-30: the guests' hearts got the objects' drop for free and blew hearts nobody
+// sent). Every user of the sim (an object with its defaults, the guests' hearts, the bubble machine on and off) through
+// the same music: a build, a drop at its height, and quiet after. Adding a reaction to Reactions, or a new user: give
+// it a row here and a decision in each preset (Bubbles.hpp), then update this count.
+static_assert(sizeof(bubbles::Reactions) == 4 * sizeof(bool),
+              "a new reaction: decide it in bubbles::guestHearts() / bubbleMachine() and in the reactions matrix");
+
+namespace {
+struct MatrixRun {
+    Tally tally;
+    std::int64_t blownAtDrop = 0;  // blown before the drop's beat line
+    std::int64_t blownJustAfter = 0;  // ... and by its next beat (8.6 s)
+    double maxTremble = 0;
+    bool handHeartLived = true;    // a heart put in by hand just before the drop was still whole after it
+};
+// 0-3 s quiet, 3-8 s a build rising to 1, a drop at 8.1 s, quiet to 16 s. `hand`: a heart put in at 7.5 s.
+MatrixRun runMatrix(const bubbles::Settings& st, const bubbles::Controls& c, bool hand) {
     Sim s(st, kAspect, 0.0);
-    bubbles::Controls c;
-    c.blow = 0;
-    c.pop = 0;
-    c.life = 24;
-    s.step(0.0, c, clock120(0.0));
-    REQUIRE(s.blowHeart(1.6, 1.06, 45.0 / 1080.0, 0.0, -0.25) != 0);
-    for (int i = 1; i <= 60 * 20; ++i) {
+    MatrixRun m;
+    std::uint32_t heart = 0;
+    for (int i = 0; i <= 60 * 16; ++i) {
         const double t = i / 60.0;
         Clock k = clock120(t);
-        k.drop = (t > 4.1 && t < 6.0) || (t > 12.1 && t < 14.0) ? 1.0 : 0.0;
+        k.build = t >= 3.0 && t < 8.1 ? std::min(1.0, (t - 3.0) / 5.0) : 0.0;
+        k.drop = t >= 8.1 && t < 10.0 ? 1.0 : 0.0;
+        if (hand && i == 450) heart = s.blowHeart(1.6, 0.6, 0.04, 0.0, -0.02);
+        if (t < 8.1) m.blownAtDrop = s.tally().blown;
         s.step(t, c, k);
+        if (t < 8.6) m.blownJustAfter = s.tally().blown;
+        m.maxTremble = std::max(m.maxTremble, s.tremble());
+        if (heart && t >= 8.1 && t < 15.0) {
+            int whole = 0;
+            for (const Bubble& b : s.bubbles()) whole += (b.id == heart || b.mate == heart) && b.pop < 0;
+            if (whole != 2) m.handHeartLived = false;
+        }
     }
-    CHECK(s.tally().bursts == 2);  // the drops still pop
-    CHECK(s.tally().blown == 2);   // only the heart put in by hand
+    m.tally = s.tally();
+    checkBounds(s);
+    return m;
+}
+}  // namespace
+
+TEST_CASE("bubbles: the reactions matrix: each user gets the music's reactions it decided on, and nothing else") {
+    SUBCASE("an object (the defaults): blows, a build trembles, a drop pops many and bursts in") {
+        bubbles::Settings st;
+        st.seed = 7;
+        bubbles::Controls c;
+        c.pop = 0;
+        c.life = 4096;
+        const MatrixRun m = runMatrix(st, c, false);
+        CHECK(m.blownAtDrop > 0);
+        CHECK(m.maxTremble > 0.5);
+        CHECK(m.tally.bursts == 1);
+        CHECK(m.tally.dropPops > 0);
+        CHECK(m.tally.blown - m.blownAtDrop >= 16);  // the burst (2 Blow + 4) and the bars after
+    }
+    SUBCASE("the guests' hearts: only hearts put in, none lost to the drop, trembling on the build") {
+        const bubbles::Preset p = bubbles::guestHearts();
+        const MatrixRun m = runMatrix(p.settings, p.controls, true);
+        CHECK(m.tally.blown == 2);  // the one heart put in by hand: no puff, no burst
+        CHECK(m.tally.dropPops == 0);
+        CHECK(m.handHeartLived);
+        CHECK(m.maxTremble > 0.5);
+    }
+    SUBCASE("the bubble machine on: blows, a drop pops many and bursts in") {
+        const bubbles::Preset p = bubbles::bubbleMachine(true);
+        const MatrixRun m = runMatrix(p.settings, p.controls, false);
+        CHECK(m.blownAtDrop > 0);
+        CHECK(m.tally.dropPops > 0);
+        CHECK(m.tally.blown - m.blownAtDrop >= 32);  // the burst: 2 x 14 + 4
+    }
+    SUBCASE("the bubble machine off: nothing blown, through the build and the drop") {
+        const bubbles::Preset p = bubbles::bubbleMachine(false);
+        const MatrixRun m = runMatrix(p.settings, p.controls, false);
+        CHECK(m.tally.blown == 0);
+    }
+    SUBCASE("a heart put in by hand into an object's sim still goes with the drop (the default)") {
+        bubbles::Settings st;
+        st.hearts = true;
+        bubbles::Controls c;
+        c.blow = 0;
+        c.pop = 0;
+        c.life = 4096;
+        const MatrixRun m = runMatrix(st, c, true);
+        CHECK(m.tally.blown == 2);  // Blow 0: no burst either way
+        CHECK(m.tally.dropPops >= 1);
+        CHECK_FALSE(m.handHeartLived);
+    }
 }
 
-TEST_CASE("bubbles: without dropPops a drop pops nothing (the guests' hearts live out their Life)") {
-    bubbles::Settings st;
-    st.source = Source::Edge;
-    st.hearts = true;
-    st.dropPops = false;
-    st.maxBubbles = 80;
-    Sim s(st, kAspect, 0.0);
-    bubbles::Controls c;
-    c.blow = 0;
-    c.pop = 0;
-    c.life = 24;
-    s.step(0.0, c, clock120(0.0));
-    REQUIRE(s.placeHeart(0.9, 0.5, 0.04) != 0);
-    for (int i = 1; i <= 60 * 6; ++i) {  // a drop at 3 s, well inside the heart's 24 beats (12 s)
-        const double t = i / 60.0;
-        Clock k = clock120(t);
-        k.drop = t > 3.1 && t < 5.0 ? 1.0 : 0.0;
-        s.step(t, c, k);
-    }
-    CHECK(s.tally().bursts == 1);
-    CHECK(s.tally().dropPops == 0);
-    CHECK(s.tally().popped == 0);
-    CHECK(s.bubbles().size() == 2);
-}
-
-TEST_CASE("bubbles: Blow 0 stops a bar's puff at once (the bubble machine switched off)") {
-    bubbles::Settings st;
-    st.source = Source::Sides;
-    st.maxBubbles = 70;
-    Sim s(st, kAspect, 0.0);
-    bubbles::Controls c;
-    c.blow = 14;
-    c.pop = 0;
+TEST_CASE("bubbles: Blow 0 stops a bar's puff at once (the bubble machine switched off mid-puff)") {
+    const bubbles::Preset on = bubbles::bubbleMachine(true), off = bubbles::bubbleMachine(false);
+    Sim s(on.settings, kAspect, 0.0);
     // On through the bar line at beat 8 (t = 4.0) and one 16th after it, then off.
     for (int i = 0; i <= 60 * 4 + 10; ++i) {
         const double t = i / 60.0;
-        s.step(t, c, clock120(t));
+        s.step(t, on.controls, clock120(t));
     }
     const auto blown = s.tally().blown;
     REQUIRE(blown > 0);
-    c.blow = 0;
     for (int i = 60 * 4 + 11; i <= 60 * 6; ++i) {
         const double t = i / 60.0;
-        s.step(t, c, clock120(t));
+        s.step(t, off.controls, clock120(t));
     }
     CHECK(s.tally().blown == blown);
+}
+
+TEST_CASE("bubbles: each reaction switched off on its own") {
+    bubbles::Settings st;
+    st.seed = 9;
+    bubbles::Controls c;
+    c.pop = 0;
+    c.life = 4096;
+    SUBCASE("build") {
+        st.reacts.build = false;
+        CHECK(runMatrix(st, c, false).maxTremble == 0.0);
+    }
+    SUBCASE("dropPops") {
+        st.reacts.dropPops = false;
+        const MatrixRun m = runMatrix(st, c, false);
+        CHECK(m.tally.bursts == 1);
+        CHECK(m.tally.dropPops == 0);
+    }
+    SUBCASE("dropBurst") {
+        const MatrixRun with = runMatrix(st, c, false);
+        st.reacts.dropBurst = false;
+        const MatrixRun m = runMatrix(st, c, false);
+        CHECK(m.tally.dropPops > 0);
+        CHECK(m.blownAtDrop == with.blownAtDrop);
+        // The same run but the burst (2 Blow + 4 = 16, on the drop's beat line; Max may cut it a little).
+        CHECK(with.blownJustAfter - m.blownJustAfter >= 10);
+    }
+    SUBCASE("breakdown") {
+        st.reacts.breakdown = false;
+        Sim s(st, kAspect, 0.0);
+        Clock k = clock120(1.0);
+        k.build = 0.2;  // early in a breakdown: calm would be .8
+        s.step(1.0, c, k);
+        CHECK(s.calm() == 0.0);
+    }
 }
 
 TEST_CASE("bubbles: popNow pops at once (the bubble machine's touched bubbles), counted apart from off-beat pops") {

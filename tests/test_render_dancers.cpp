@@ -739,10 +739,7 @@ TEST_CASE("dancers: the drone glancing at a heart sees it, and the sender") {
     const int VW = int(view->width()), VH = int(view->height());
     const double VA = double(VW) / double(VH);
     render::BubblePipeline soap(device(), uint32_t(VW), uint32_t(VH));
-    engine::bubbles::Settings hsSet;
-    hsSet.hearts = true;
-    hsSet.cluster = 0;
-    engine::bubbles::Sim hearts(hsSet, double(W) / H, 0.0);
+    engine::bubbles::Sim hearts(engine::bubbles::guestHearts().settings, double(W) / H, 0.0);
     const std::uint32_t heartId = hearts.placeHeart(0.5 * W / H, 0.4, 0.04);
     REQUIRE(heartId != 0);
     render::BubbleLook look;

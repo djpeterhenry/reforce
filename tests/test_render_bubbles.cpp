@@ -80,9 +80,9 @@ struct Rig {
     void fillGray(std::uint8_t v) {
         fill([&](int, int, std::uint8_t* p) { p[0] = p[1] = p[2] = v; });
     }
-    void draw(const bub::Sim& sim, const render::BubbleLook& look) {
+    void draw(const bub::Sim& sim, const render::BubbleLook& look, const std::vector<std::uint8_t>* only = nullptr) {
         MTL::CommandBuffer* cmd = q->commandBuffer();
-        bubbles.encodeComposite(cmd, out, sim, look, false);
+        bubbles.encodeComposite(cmd, out, sim, look, false, only);
         cmd->commit();
         cmd->waitUntilCompleted();
         REQUIRE(cmd->status() != MTL::CommandBufferStatusError);
@@ -453,6 +453,32 @@ TEST_CASE("bubbles render: junk looks draw sanely; nothing without bubbles") {
     r.fillGray(77);
     r.draw(none, render::BubbleLook{});
     CHECK(r.diff(160, 90) == 0);
+}
+
+TEST_CASE("bubbles render: `only` picks the bubbles; out of date (another size) it draws none, never all") {
+    if (!device()) return;
+    Rig r(320, 180);
+    const double A = 320.0 / 180.0;
+    const bub::Sim sim = still(A, 0.5 * A, 0.5, 0.3);
+    REQUIRE(sim.bubbles().size() == 1);
+    auto changedIn = [&]() {
+        int n = 0;
+        for (int y = 40; y < 140; y += 5)
+            for (int x = 110; x < 210; x += 5) n += r.diff(x, y) > 3;
+        return n;
+    };
+    const std::vector<std::uint8_t> yes{1}, no{0}, stale{1, 1};
+    r.fillGray(90);
+    r.draw(sim, render::BubbleLook{}, &yes);
+    CHECK(changedIn() > 10);
+    r.fillGray(90);
+    r.draw(sim, render::BubbleLook{}, &no);
+    CHECK(changedIn() == 0);
+    // (Before 2026-12-01 a stale list drew every bubble: the drone's picture would show hearts it does not see, and
+    // the hearts' two passes (behind / in front of the dancers) would both draw them all.)
+    r.fillGray(90);
+    r.draw(sim, render::BubbleLook{}, &stale);
+    CHECK(changedIn() == 0);
 }
 
 TEST_CASE("bubbles render: cost at 1920x1080; no render-thread allocations") {

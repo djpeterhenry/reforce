@@ -467,8 +467,8 @@ private:
     // Guest hearts (Peter 2026-11-28: viewers' hearts as bubble hearts): a guest's "heart" request (docs/guests.md) or
     // beatset danceheart floats a soap-bubble heart up from over their dancer's name tag (from the lower right corner
     // when they aren't on stage). Their own bubble sim, on whatever the Objects show, stepped after the solids and
-    // laid over the frame with them; they pop on beat lines after kHeartBeats. Created on the first heart.
-    static constexpr double kHeartBeats = 24;
+    // laid over the frame with them; they pop on beat lines after engine::bubbles::kHeartBeats (their settings, controls
+    // and reactions: engine::bubbles::guestHearts()). Created on the first heart.
     static constexpr double kHeartToward = 0.2;  // stage units a second a heart comes towards the camera
     static constexpr float kHeartFront = 2.2f;    // ... up to this stage depth (the floor's front is kFloorZMax, .3)
     std::shared_ptr<engine::bubbles::Sim> guestHearts_;
@@ -477,8 +477,8 @@ private:
     bool heartsShow_ = false;
     std::vector<std::uint8_t> heartsBehind_, heartsFront_;  // per bubble of guestHearts_: which pass draws it
     render::BubbleLook heartsLook_;
-    struct HeartBox { double x0, x1, y0, y1, z; };  // a dancer's screen box (frame heights) and stage depth
-    std::vector<HeartBox> heartBoxes_;
+    struct DancerBox { double x0, x1, y0, y1, z; };  // a dancer's screen box (frame heights) and stage depth
+    std::vector<DancerBox> dancerBoxes_;  // (orderAgainstDancers: the guests' hearts and the machine's bubbles)
     void stepGuestHearts(double t);
     // Which of a stage bubble sim's bubbles go behind the dancers (a dancer nearer the camera covers it on screen;
     // Bubble::tag is its stage depth) and which in front; a heart's halves go together.
@@ -489,6 +489,9 @@ private:
     // dancer's hand, head or foot touches them or they reach the floor. Drawn like the guests' hearts (two passes).
     bool bubbleMachine_ = false;
     std::shared_ptr<engine::bubbles::Sim> machineBubbles_;
+    // The newest machine bubble given its stage depth (Bubble::tag; ids only grow, so any above it is new: was a tag
+    // of 0, with a real depth of 0 moved to .001 to keep clear of it).
+    std::uint32_t machinePlacedUpTo_ = 0;
     bool machineShow_ = false;
     std::vector<std::uint8_t> machineBehind_, machineFront_;
     render::BubbleLook machineLook_;

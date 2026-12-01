@@ -77,7 +77,8 @@ public:
     // Over `output` (BGRA8, readable; the colorized frame): copies it (with mips) and draws the bubbles and the spray.
     // Nothing is encoded while there are none. `trackAlpha`: the Syphon alpha is tracked (opaque bubbles raise it).
     // `only` (optional, one entry per sim bubble): draw just the bubbles marked non-zero, and the spray only with
-    // `spray` (the guests' hearts: some behind the dancers, the others in front, in two passes).
+    // `spray` (the guests' hearts: some behind the dancers, the others in front, in two passes). An `only` that is
+    // out of date (another size than the sim's bubbles) draws nothing.
     void encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const engine::bubbles::Sim& sim,
                          const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only = nullptr,
                          bool spray = true);

@@ -681,7 +681,9 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
                                      const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only,
                                      bool spray) {
     if (!output || !(look.opacity > 0)) return;
-    if (only && only->size() != sim.bubbles().size()) only = nullptr;  // stale: draw them all
+    // Out of date (not one entry per bubble): draw none. Drawing them all would put the drone's hearts where its
+    // camera does not see them, and draw the hearts in both the behind and the in-front pass.
+    if (only && only->size() != sim.bubbles().size()) return;
     auto drawn = [&](std::size_t i) { return !only || (*only)[i] != 0; };
     bool any = spray && !sim.droplets().empty();
     for (std::size_t i = 0; i < sim.bubbles().size() && !any; ++i) any = drawn(i);

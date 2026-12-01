@@ -582,6 +582,11 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepSprites(t, audio);
     stepFields(cmd);
     stepSolids(cmd, t, audio);
+    // The stage's lists that several of the steps below add to start empty here, so their order does not matter (they
+    // were each cleared inside one of them: a step moved before it lost its shadows or props).
+    stage_.extraShadows.clear();  // floor shadows: the guests' hearts, the party, the drone
+    stage_.props.clear();         // the party's balloons and confetti, the mirror ball
+    stage_.droneOverlay = nullptr;  // (set by stepDroneSoap, while the drone's picture has soap in it)
     stepGuestHearts(t);
     stepParty(t);
     stepStageFx(t);

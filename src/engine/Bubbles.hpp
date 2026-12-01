@@ -59,6 +59,17 @@ inline constexpr int kMaxBonds = 3;         // cluster walls per bubble
 inline constexpr double kPopSeconds = 0.045;  // the hole's rim runs round the shell in this long (~3 frames)
 inline constexpr double kInflateSeconds = 0.3;
 
+// What the music does to them on its own (Peter 2026-11-30: the guests' hearts reused the object's sim and got its
+// drop for free: hearts nobody sent on every drop). Each user of the sim decides every one of these: the objects take
+// them all (the defaults), the guests' hearts and the bubble machine say in their presets below. Adding a reaction:
+// decide it in each preset and in the tests' "reactions" matrix (tests/test_engine_bubbles.cpp).
+struct Reactions {
+    bool dropPops = true;   // a drop pops 60 % of them at once on the next beat line, without warning
+    bool dropBurst = true;  // ... and blows a burst of 2 Blow + 4 in (none while Blow is 0); the ruby: flares
+    bool build = true;      // a build blows up to 3x more, makes them tremble and plans fewer pops
+    bool breakdown = true;  // early in a breakdown they come up to 60 % bigger and the air slows
+};
+
 // Load-time settings.
 struct Settings {
     Source source = Source::Wand;
@@ -66,7 +77,7 @@ struct Settings {
     double cluster = 0.5;  // Clst: the chance that two bubbles meeting gently stick together (0..1)
     bool hearts = false;   // Hart: blown in bonded pairs, each pair drawn as a heart (soap)
     Kind kind = Kind::Soap;  // Kind: soap bubbles or a ruby glass heart
-    bool dropPops = true;  // a drop pops 60 % at once (off: the guests' hearts live out their Life, Peter 2026-11-30)
+    Reactions reacts;
     std::uint64_t seed = 0;
 };
 
@@ -96,6 +107,20 @@ struct Look {
     float opacity = 1.0f; // fade envelope
     bool opaque = false;  // ColorKey = 0: the bubbles raise the tracked alpha
 };
+
+// The sim's users besides the objects (whose Settings and Controls come from their keys, Solids.cpp): every setting,
+// control and reaction they use, in one place.
+struct Preset {
+    Settings settings;
+    Controls controls;
+};
+// The guests' hearts (Visualizer, docs/guests.md): none blown by the sim (blowHeart puts each in), from the bottom
+// edge when no dancer, each living its whole kHeartBeats (no Pop, no drop's pops).
+inline constexpr double kHeartBeats = 24;
+Preset guestHearts();
+// The bubble machine (Visualizer, Dancers card Bubbles): off each side, low, blowing 14 a bar while on (none off),
+// sinking slowly; popped by touch, the floor or age (no Pop). The music's reactions all on.
+Preset bubbleMachine(bool on);
 
 // The beat clock (scene::SyncInput's SYNC_* values).
 struct Clock {

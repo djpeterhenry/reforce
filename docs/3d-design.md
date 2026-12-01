@@ -706,9 +706,14 @@ is a whole heart drawn from one instance with Inigo Quilez's exact 2D heart dist
   they tear, in the substep the line is crossed. A plan far ahead of the clock (it jumped back) is re-planned.
 - A drop (`SYNC_DROP` rising past .5): on the next beat line 60 % of the bubbles pop at once (no warning) and a burst of
   2 Blow + 4 is blown in, faster and wider (it may overfill `Max` by half; the extras pop on the next lines). At
-  Blow 0 no burst, and a bar's puff still being let out stops at once (the guests' hearts, the bubble machine
-  switched off: only what is put in by hand). The guests' hearts also skip the drop's pops (`Settings::dropPops`
-  off): a viewer's heart lives its full 24 beats.
+  Blow 0 no burst, and a bar's puff still being let out stops at once (the bubble machine switched off).
+- **Reactions** (`bubbles::Reactions`, Peter 2026-11-30): the music's reactions above are each a named switch:
+  `dropPops`, `dropBurst`, `build` (more blown, trembling, fewer pops planned), `breakdown` (bigger, slower). The
+  objects take them all. The sim's other users get every setting, control and reaction from a preset next to the
+  sim (`bubbles::guestHearts()`: no drop pops, no burst, so a viewer's heart lives its full 24 beats and none comes
+  that nobody sent; `bubbles::bubbleMachine(on)`: all on). The tests' reactions matrix runs each user through a
+  build and a drop; a new reaction does not compile until it is decided there (the guests' hearts once got the
+  objects' drop for free: hearts nobody sent on every drop).
 - A build (`SYNC_BUILD`): blowing up to 3x (build^2) and trembling (the shape modes driven harder and faster); early in a
   breakdown (calm = min(1, 4 build)(1 - build^2)) the air slows (to 40 %), they rise slower and come up to 60 % bigger.
 - Deterministic: lines and pops are a pure function of (seed, line index), physics runs on fixed substeps, and

@@ -96,6 +96,46 @@ std::optional<Source> parseSource(std::string_view s) {
     return std::nullopt;
 }
 
+Preset guestHearts() {
+    Preset p;
+    Settings& s = p.settings;
+    s.source = Source::Edge;  // no dancer: the corner's hearts come up from below the frame
+    s.hearts = true;
+    s.cluster = 0;
+    s.maxBubbles = 80;  // 40 hearts on screen at most (Peter 2026-11-28)
+    s.seed = 0x6865617274ull;
+    s.reacts = {.dropPops = false,  // a viewer's heart lives its kHeartBeats, drop or not (Peter 2026-11-30)
+                .dropBurst = false,  // only hearts someone sent
+                .build = true,       // they tremble on a build (their pops: none planned but by age)
+                .breakdown = true};  // and drift slower early in a breakdown
+    Controls& c = p.controls;
+    c.blow = 0;
+    c.size = 45;
+    c.pop = 0;
+    c.life = kHeartBeats;
+    c.air = 0.7;
+    c.rise = 1.0;
+    return p;
+}
+
+Preset bubbleMachine(bool on) {
+    Preset p;
+    Settings& s = p.settings;
+    s.source = Source::Sides;  // a machine just off each side, low, blowing in
+    s.cluster = 0.2;
+    s.maxBubbles = 70;
+    s.seed = 0x6d616368696e65ull;
+    s.reacts = {.dropPops = true, .dropBurst = true, .build = true, .breakdown = true};  // (no burst while off)
+    Controls& c = p.controls;
+    c.blow = on ? 14.0 : 0.0;
+    c.size = 30.0;
+    c.pop = 0.0;  // they pop when touched, on the floor, or old
+    c.life = 48.0;
+    c.air = 0.8;
+    c.rise = -0.35;  // sinking slowly
+    return p;
+}
+
 const char* sourceName(Source s) {
     switch (s) {
         case Source::Edge: return "edge";
@@ -535,7 +575,7 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
     if (lines_.size() >= 256) lines_.erase(lines_.begin(), lines_.begin() + 128);
     lines_.push_back(k);
     std::uint64_t h = mix64(settings_.seed * 0x9e3779b97f4a7c15ull ^ std::uint64_t(k) * 0xd6e8feb86659fd93ull);
-    const double build = clampFinite(clock.build, 0.0, 1.0, 0.0);
+    const double build = settings_.reacts.build ? clampFinite(clock.build, 0.0, 1.0, 0.0) : 0.0;
     const double drop = clampFinite(clock.drop, 0.0, 1.0, 0.0);
     const bool beatLine = ((k % 4) + 4) % 4 == 0;
     bool barLine = false;
@@ -564,6 +604,7 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
         // The ruby never pops: a drop flares it and kicks its turn (no burst: there is one stone).
         if (dropArmed_) {
             dropArmed_ = false;
+            if (!settings_.reacts.dropBurst) return;
             ++tally_.bursts;
             flare_ = 1.0;
             for (Bubble& b : bubbles_) b.spinV += (b.spinV < 0 ? -1.0 : 1.0) * 2.5;
@@ -585,7 +626,7 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
         dropArmed_ = false;
         ++tally_.bursts;
         pick_.clear();
-        for (std::size_t i = 0; settings_.dropPops && i < bubbles_.size(); ++i)
+        for (std::size_t i = 0; settings_.reacts.dropPops && i < bubbles_.size(); ++i)
             if (bubbles_[i].pop < 0 && bubbles_[i].grow >= 1) pick_.push_back(std::uint32_t(i));
         const int n = int(std::ceil(0.6 * double(pick_.size())));
         for (int i = 0; i < n && !pick_.empty(); ++i) {
@@ -596,9 +637,9 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
             pick_[j] = pick_.back();
             pick_.pop_back();
         }
-        // The burst only where bubbles are blown: a sim at Blow 0 (the guests' hearts, the bubble machine switched
-        // off) only gets what is put in by hand (Peter 2026-11-30: hearts nobody sent came up on every drop).
-        if (const double blowRate = clampFinite(c.blow, 0.0, 64.0, 6.0); blowRate > 0)
+        // The burst (Reactions::dropBurst), more of what is being blown: none while Blow is 0 (the bubble machine
+        // switched off).
+        if (const double blowRate = clampFinite(c.blow, 0.0, 64.0, 6.0); settings_.reacts.dropBurst && blowRate > 0)
             blow(k, count(2.0 * blowRate + 4.0, double(kMaxPerLine)), true, c, h);
     }
     // 3. Plan the next beat's pops: Pop of them (fewer while a build holds its breath), every bubble past its Life,
@@ -911,8 +952,8 @@ void Sim::step(double t, const Controls& c, const Clock& clock) {
     clk.build = clampFinite(clock.build, 0.0, 1.0, 0.0);
     clk.drop = clampFinite(clock.drop, 0.0, 1.0, 0.0);
     // A build: more bubbles, trembling (rising with it); a breakdown's start: slow and big.
-    tremble_ = clk.build * clk.build;
-    calm_ = std::min(1.0, 4.0 * clk.build) * (1.0 - clk.build * clk.build);
+    tremble_ = settings_.reacts.build ? clk.build * clk.build : 0.0;
+    calm_ = settings_.reacts.breakdown ? std::min(1.0, 4.0 * clk.build) * (1.0 - clk.build * clk.build) : 0.0;
     const double beatNow = clk.beat;
     const auto target = std::int64_t(std::floor(age / kSubstep));
     const auto lineNow = std::int64_t(std::floor(beatNow * 4.0));

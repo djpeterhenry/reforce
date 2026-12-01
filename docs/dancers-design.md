@@ -86,7 +86,8 @@ all get it. Nothing is encoded while no dancer is live (goldens unchanged).
   tail (render/TextOverlay `bubble`: drawn by Core Text into a color image). It pops in and fades over the last
   second. `beatset dancesay NAME=TEXT` gives any dancer a bubble (tests, or by hand).
 - **Hide dancers** (2026-11-20): the panel's Hide dancers (`beatset dancehide on|off`, session only) fades the whole
-  stage and the name tags out over half a second; everything keeps running behind it (hold times count down, guests
+  stage and the name tags out over half a second (the guests' hearts and the bubble machine's bubbles with it, Peter
+  2026-12-01); everything keeps running behind it (hold times count down, guests
   still arrive), so showing it again brings back whoever is still due.
 - **More looks for stream guests** (2026-11-20, Peter: "match people's appearance"): hairstyles pixie, bangs, wavy,
   braid, side pony, space buns, top knot and locs; outfits skirt, crop top, jumpsuit and long dress (random
