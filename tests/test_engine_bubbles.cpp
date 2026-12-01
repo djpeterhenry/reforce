@@ -856,6 +856,29 @@ TEST_CASE("bubbles: blowHeart (guest hearts) blows one heart in that rises and p
     CHECK(ok == 24);  // Max 48: 24 hearts
 }
 
+TEST_CASE("bubbles: at Blow 0 a drop blows nothing in (no hearts nobody sent)") {
+    bubbles::Settings st;
+    st.source = Source::Edge;
+    st.hearts = true;
+    st.cluster = 0;
+    st.maxBubbles = 80;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 0;
+    c.pop = 0;
+    c.life = 24;
+    s.step(0.0, c, clock120(0.0));
+    REQUIRE(s.blowHeart(1.6, 1.06, 45.0 / 1080.0, 0.0, -0.25) != 0);
+    for (int i = 1; i <= 60 * 20; ++i) {
+        const double t = i / 60.0;
+        Clock k = clock120(t);
+        k.drop = (t > 4.1 && t < 6.0) || (t > 12.1 && t < 14.0) ? 1.0 : 0.0;
+        s.step(t, c, k);
+    }
+    CHECK(s.tally().bursts == 2);  // the drops still pop
+    CHECK(s.tally().blown == 2);   // only the heart put in by hand
+}
+
 TEST_CASE("bubbles: popNow pops at once (the bubble machine's touched bubbles), counted apart from off-beat pops") {
     reforce::engine::bubbles::Settings s;
     s.seed = 3;

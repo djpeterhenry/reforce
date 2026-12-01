@@ -594,7 +594,10 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
             pick_[j] = pick_.back();
             pick_.pop_back();
         }
-        blow(k, count(2.0 * clampFinite(c.blow, 0.0, 64.0, 6.0) + 4.0, double(kMaxPerLine)), true, c, h);
+        // The burst only where bubbles are blown: a sim at Blow 0 (the guests' hearts, the bubble machine switched
+        // off) only gets what is put in by hand (Peter 2026-11-30: hearts nobody sent came up on every drop).
+        if (const double blowRate = clampFinite(c.blow, 0.0, 64.0, 6.0); blowRate > 0)
+            blow(k, count(2.0 * blowRate + 4.0, double(kMaxPerLine)), true, c, h);
     }
     // 3. Plan the next beat's pops: Pop of them (fewer while a build holds its breath), every bubble past its Life,
     //    and the extras over Max (a burst may overfill it), the oldest first with a seeded jitter.

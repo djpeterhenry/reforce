@@ -810,7 +810,7 @@ Hovr="SYNC_BUILD * (1 - SYNC_DROP)"  Fros="22"  Tint=".4"  Bend="1.4"  Dpth=".65
 visuals), with thin-film interference, the visuals shifting a little through their rims and mirrored in them. `X Y Z
 Scal Rot* Text Fill Shad Edge Pen EPen Flag Over` don't apply; `PDur`, `PBar`, `ColorKey` (0: the bubbles raise the
 Syphon alpha) and `Seed` (load: the bubbles' seed; default the object's own) do. Pops always land on beat lines
-(planned a beat ahead); a drop (`SYNC_DROP`) pops many at once on the next beat line and blows a burst in, a build
+(planned a beat ahead); a drop (`SYNC_DROP`) pops many at once on the next beat line and blows a burst in (none at Blow 0), a build
 (`SYNC_BUILD`) blows more in and makes them tremble, early in a breakdown they come slow and big; without the beat
 clock, 120 BPM from the start.
 

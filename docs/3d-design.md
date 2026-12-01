@@ -705,7 +705,8 @@ is a whole heart drawn from one instance with Inigo Quilez's exact 2D heart dist
   seeded jitter. Their film drains black from the top over that beat (and they tremble a little), and on line k + 4
   they tear, in the substep the line is crossed. A plan far ahead of the clock (it jumped back) is re-planned.
 - A drop (`SYNC_DROP` rising past .5): on the next beat line 60 % of the bubbles pop at once (no warning) and a burst of
-  2 Blow + 4 is blown in, faster and wider (it may overfill `Max` by half; the extras pop on the next lines).
+  2 Blow + 4 is blown in, faster and wider (it may overfill `Max` by half; the extras pop on the next lines). At
+  Blow 0 no burst (the guests' hearts, the bubble machine switched off: only what is put in by hand).
 - A build (`SYNC_BUILD`): blowing up to 3x (build^2) and trembling (the shape modes driven harder and faster); early in a
   breakdown (calm = min(1, 4 build)(1 - build^2)) the air slows (to 40 %), they rise slower and come up to 60 % bigger.
 - Deterministic: lines and pops are a pure function of (seed, line index), physics runs on fixed substeps, and
