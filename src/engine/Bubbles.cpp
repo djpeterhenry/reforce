@@ -550,7 +550,9 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
     };
     if (drop > 0.5 && lastDrop_ <= 0.5) dropArmed_ = true;
     lastDrop_ = drop;
-    // A bar's puff: Blow bubbles (more as a build rises), released over the bar's first 16ths.
+    // A bar's puff: Blow bubbles (more as a build rises), released over the bar's first 16ths. Blow 0 stops it at
+    // once (the bubble machine switched off mid-puff blew on for a couple of beats).
+    if (!(clampFinite(c.blow, 0.0, 64.0, 6.0) > 0)) queue_ = 0;
     if (barLine) queue_ = std::min(64, queue_ + count(clampFinite(c.blow, 0.0, 64.0, 6.0) * (1.0 + 2.0 * tremble_), 64.0));
     if (queue_ > 0) {
         const int n = std::min(queue_, 1 + queue_ / 6);
@@ -583,7 +585,7 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
         dropArmed_ = false;
         ++tally_.bursts;
         pick_.clear();
-        for (std::size_t i = 0; i < bubbles_.size(); ++i)
+        for (std::size_t i = 0; settings_.dropPops && i < bubbles_.size(); ++i)
             if (bubbles_[i].pop < 0 && bubbles_[i].grow >= 1) pick_.push_back(std::uint32_t(i));
         const int n = int(std::ceil(0.6 * double(pick_.size())));
         for (int i = 0; i < n && !pick_.empty(); ++i) {

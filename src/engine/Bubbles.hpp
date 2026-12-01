@@ -66,6 +66,7 @@ struct Settings {
     double cluster = 0.5;  // Clst: the chance that two bubbles meeting gently stick together (0..1)
     bool hearts = false;   // Hart: blown in bonded pairs, each pair drawn as a heart (soap)
     Kind kind = Kind::Soap;  // Kind: soap bubbles or a ruby glass heart
+    bool dropPops = true;  // a drop pops 60 % at once (off: the guests' hearts live out their Life, Peter 2026-11-30)
     std::uint64_t seed = 0;
 };
 

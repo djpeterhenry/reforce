@@ -879,6 +879,54 @@ TEST_CASE("bubbles: at Blow 0 a drop blows nothing in (no hearts nobody sent)") 
     CHECK(s.tally().blown == 2);   // only the heart put in by hand
 }
 
+TEST_CASE("bubbles: without dropPops a drop pops nothing (the guests' hearts live out their Life)") {
+    bubbles::Settings st;
+    st.source = Source::Edge;
+    st.hearts = true;
+    st.dropPops = false;
+    st.maxBubbles = 80;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 0;
+    c.pop = 0;
+    c.life = 24;
+    s.step(0.0, c, clock120(0.0));
+    REQUIRE(s.placeHeart(0.9, 0.5, 0.04) != 0);
+    for (int i = 1; i <= 60 * 6; ++i) {  // a drop at 3 s, well inside the heart's 24 beats (12 s)
+        const double t = i / 60.0;
+        Clock k = clock120(t);
+        k.drop = t > 3.1 && t < 5.0 ? 1.0 : 0.0;
+        s.step(t, c, k);
+    }
+    CHECK(s.tally().bursts == 1);
+    CHECK(s.tally().dropPops == 0);
+    CHECK(s.tally().popped == 0);
+    CHECK(s.bubbles().size() == 2);
+}
+
+TEST_CASE("bubbles: Blow 0 stops a bar's puff at once (the bubble machine switched off)") {
+    bubbles::Settings st;
+    st.source = Source::Sides;
+    st.maxBubbles = 70;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 14;
+    c.pop = 0;
+    // On through the bar line at beat 8 (t = 4.0) and one 16th after it, then off.
+    for (int i = 0; i <= 60 * 4 + 10; ++i) {
+        const double t = i / 60.0;
+        s.step(t, c, clock120(t));
+    }
+    const auto blown = s.tally().blown;
+    REQUIRE(blown > 0);
+    c.blow = 0;
+    for (int i = 60 * 4 + 11; i <= 60 * 6; ++i) {
+        const double t = i / 60.0;
+        s.step(t, c, clock120(t));
+    }
+    CHECK(s.tally().blown == blown);
+}
+
 TEST_CASE("bubbles: popNow pops at once (the bubble machine's touched bubbles), counted apart from off-beat pops") {
     reforce::engine::bubbles::Settings s;
     s.seed = 3;

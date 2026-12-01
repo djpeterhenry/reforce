@@ -107,7 +107,7 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   polls' `bust` shows what came of it); a service without requests just doesn't send them. `kind` `heart` (Peter,
   2026-11-28: viewers' hearts as bubble hearts): a soap-bubble heart floats up on stream, from just above the guest's
   dancer's head when they are on stage, else from the lower right corner, over whatever the Objects show; it pops on a beat line
-  after 24 beats or floats out of the top (at most 40 at once; more are dropped until some pop). The hearts are in the stage's 3D
+  after 24 beats or floats out of the top, a drop leaves it be (Peter 2026-11-30; at most 40 at once; more are dropped until some pop). The hearts are in the stage's 3D
   space (Peter 2026-11-28): one starts at its dancer's depth and size on screen and drifts slowly towards the camera as
   it rises, growing as it comes (in perspective); it is drawn behind the dancers nearer the camera that it overlaps and
   in front of the others (two passes, before and after the stage), and casts a faint soft shadow on the floor. Any guest may send one (on the floor

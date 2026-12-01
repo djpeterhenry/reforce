@@ -811,6 +811,7 @@ void Visualizer::stepGuestHearts(double t) {
         engine::bubbles::Settings st;
         st.source = engine::bubbles::Source::Edge;  // no floor: the corner's hearts come up from below the frame
         st.hearts = true;
+        st.dropPops = false;  // a viewer's heart lives its kHeartBeats, drop or not (Peter 2026-11-30)
         st.cluster = 0;
         st.maxBubbles = 80;  // 40 hearts on screen at most (Peter 2026-11-28)
         st.seed = 0x6865617274ull;
