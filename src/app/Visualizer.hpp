@@ -504,7 +504,7 @@ private:
     engine::stagefx::MirrorBall ball_;
     engine::stagefx::Fog fog_;
     double fxT_ = -1, fxDrop_ = 0;
-    bool co2Drops_ = false;
+    bool co2Drops_ = true;  // on to start (Peter 2026-11-30), as sparkDrops_ and laserDrops_
     // The floor's things (confetti, balloons, the mirror ball, fog, CO2) belong to the dance floor (Peter 2026-11-28):
     // without anyone on stage they are refused, and half a second after the last dancer leaves they go too (the ball goes up,
     // the fog thins away, the party is swept up, a waiting CO2 blast is called off).
@@ -517,11 +517,11 @@ private:
     engine::stagefx::Lasers lasers_;
     engine::stagefx::Sparks sparks_{0x53504152ull};
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
-    bool sparkDrops_ = false;
+    bool sparkDrops_ = true;
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
     // color (a new one each drop, not the last); lasers already on by hand stay as they are.
     static constexpr int kLaserDropBars = 16;  // Peter 2026-11-29 (8 felt short)
-    bool laserDrops_ = false;
+    bool laserDrops_ = true;
     bool laserByDrop_ = false;     // the lasers are on because of a drop (off again at laserDropUntil_)
     bool laserDropFade_ = false;   // ... and then fading out, still in the drop's color
     double laserDropUntil_ = 0;    // beat
@@ -534,7 +534,42 @@ private:
     // blows the party about. After stepStageFx. Goes with the dance floor like the rest.
     engine::drone::Drone drone_{0x64726f6eull};
     double droneT_ = -1;
-    void stepDrone(double t);
+    // Its options (Peter 2026-11-30; session only): follow a dancer busting a move (beatset dronebust), glance at
+    // whoever sent a heart (beatset droneheart). The dancers they are on (compared, never dereferenced).
+    bool droneBust_ = true, droneHearts_ = true;  // on to start (Peter 2026-11-30)
+    // Swap the views (beatset droneswap; session only, off to start): the drone's view is the frame while its picture
+    // is fully in, the stage camera's frame in the picture.
+    bool droneSwap_ = false;
+    const engine::DancerRun* droneBustRun_ = nullptr;
+    const engine::DancerRun* droneGlanceRun_ = nullptr;
+    std::uint32_t droneGlanceHeart_ = 0;  // the heart it looks at (its first half's id; 0: none)
+    // Where each guest heart is on stage (stepGuestHearts; the id of its first half, its middle, a half's radius), for
+    // the drone: it looks at them, and its view draws them as solid hearts (in the stage camera's they are soap).
+    struct HeartWorld {
+        std::uint32_t id = 0;
+        engine::dance::V3 c;
+        float r = 0;
+        int halves = 0;
+    };
+    std::vector<HeartWorld> heartWorld_;
+    // The hearts in the drone's picture: a copy of guestHearts_ each step, every heart moved to where its camera sees
+    // it (same shape, scaled), composited over its view by droneSoap_ (sized to it) before the picture.
+    std::unique_ptr<render::BubblePipeline> droneSoap_;
+    std::unique_ptr<render::BubblePipeline> droneSoapFull_;  // (swapped: its view at the frame's size)
+    std::optional<engine::bubbles::Sim> droneHeartSim_;
+    std::vector<std::uint8_t> droneHeartsOnly_;
+    // The bubble machine's bubbles likewise (each bubble on its own: where it is on stage, its world radius).
+    struct BubbleWorld {
+        std::uint32_t id = 0;
+        engine::dance::V3 p;
+        float r = 0;
+    };
+    std::vector<BubbleWorld> machineWorld_;
+    std::optional<engine::bubbles::Sim> droneMachineSim_;
+    std::vector<std::uint8_t> droneMachineOnly_;
+    // Builds the soap layers over the drone's view (DancerStage::droneOverlay) after stepDrone and stepBubbleMachine.
+    void stepDroneSoap();
+    void stepDrone(double t);  // (then stepBubbleMachine, then stepDroneSoap)
     // Shatter (Mesh="shatter", docs/3d-design.md "Shatter"): the glass pane over the colorized frame, after the rain.
     std::unique_ptr<render::ShatterPipeline> shatter_;
     struct ShatterDraw {

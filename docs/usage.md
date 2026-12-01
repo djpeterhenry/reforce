@@ -585,8 +585,8 @@ and if there's no room yet it starts on the next 4- or 8-bar point; docs/dancers
 moves held still, room to go down"), **Bust a move** on each dancer in the list (from their next 8-bar point two
 whole break routines with floor work, 32 bars, whatever their style, then their own moves again; the ones they were
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
-page), **Confetti** and **Balloons** drop them on the dancers (confetti lands on the floor and stays, feet kick it up; balloons
-float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
+page), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
+confetti lands on the floor and stays, feet kick it up; balloons float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
 sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
 **Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a
 dancer's hand, head or foot touches them or they reach the floor; `beatset bubbles on|off`, not saved), **Lasers** (three
@@ -595,9 +595,9 @@ wave, burst and spin patterns, 4 bars each, a new one on a drop; on from the nex
 blue, cyan, magenta, RGB: one projector each, Cycle: a new color every 4 bars; `reforce.Dancer.LaserColor`, `beatset
 lasercolor NAME`), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
 from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
-drops** (`beatset sparkdrops on|off`, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
+drops** (`beatset sparkdrops on|off`, on to start, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
 random color, a different one each drop, fading out in it; lasers turned on by hand stay as they are;
-`beatset laserdrops on|off`, not saved),
+`beatset laserdrops on|off`, on to start, not saved),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
@@ -608,10 +608,13 @@ little cartoon camera drone flies in over the dancers and what its camera sees s
 bottom right corner, a new shot every 4 bars: overhead, fly-through, orbit, reveal, follow, shown on the button while it
 flies; its downwash pushes the fog away and blows the balloons and confetti about; off: it flies up and away;
 `beatset drone on|off`, not saved; `beatset droneshot overhead|fly-through|orbit|reveal|follow` changes the shot now;
-docs/dancers-design.md "Camera drone"), **CO₂ Blast** and
+docs/dancers-design.md "Camera drone") with **Drone follows busts** (when a dancer busts a move it follows them from a
+bar before until the bust ends; `beatset dronebust on|off`, on to start, not saved) and **Drone looks at hearts** (a heart from
+someone on stage turns its camera to the heart and them for a few seconds, the guests' soap hearts showing in its picture too; `beatset droneheart on|off`, on to start, not saved) and **Swap drone view** (while it flies, its camera fills the frame and
+the usual view goes in the corner picture; `beatset droneswap on|off`, not saved), **CO₂ Blast** and
 **Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
 one after another a sixteenth apart; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
-hears fires them; `beatset co2drops on|off`, not saved; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
+hears fires them; `beatset co2drops on|off`, on to start, not saved; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
 **♥** on each dancer in the list (a soap-bubble heart floats up from over them, as when a guest taps "Send a
 heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):

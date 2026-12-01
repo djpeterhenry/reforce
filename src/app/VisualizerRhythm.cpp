@@ -397,6 +397,15 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         // The camera drone (engine/Drone): flies in / flies off.
         drone_.set(value == "on" || value == "1");
         rlog("[reforce] drone %s\n", drone_.wanted() ? "taking off" : "flying off");
+    } else if (key == "droneswap") {
+        // Swap the views: the drone's view is the frame, the stage camera's in the picture (session only).
+        droneSwap_ = value == "on" || value == "1";
+        rlog("[reforce] drone views %s\n", droneSwap_ ? "swapped (its view is the frame)" : "as usual");
+    } else if (key == "dronebust" || key == "droneheart") {
+        // The drone's options (session only): follow a dancer busting a move; glance at whoever sends a heart.
+        const bool on = value == "on" || value == "1";
+        (key == "dronebust" ? droneBust_ : droneHearts_) = on;
+        rlog("[reforce] drone %s %s\n", key == "dronebust" ? "follows busts:" : "looks at hearts:", on ? "on" : "off");
     } else if (key == "droneshot") {
         for (int k = 0; k < engine::drone::kShots; ++k)
             if (value == engine::drone::shotName(engine::drone::Shot(k))) drone_.setShot(engine::drone::Shot(k));
@@ -532,6 +541,9 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceFog = fog_.wanted();
     r.danceDrone = drone_.wanted();
     r.danceDroneShot = drone_.active() ? engine::drone::shotName(drone_.shot()) : "";
+    r.danceDroneBust = droneBust_;
+    r.danceDroneHearts = droneHearts_;
+    r.danceDroneSwap = droneSwap_;
     r.danceCo2Drops = co2Drops_;
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;

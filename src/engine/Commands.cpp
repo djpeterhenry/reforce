@@ -247,13 +247,14 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "dancehide")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "confetti" || key == "balloons")
-        return value == "drop" || number(1, 2000, v) ? std::string() : key + ": drop | a count";
+        return value == "drop" || number(1, 4000, v) ? std::string() : key + ": drop | a count";
     if (key == "partyclear") return std::string();
     if (key == "droneshot")
         return value == "overhead" || value == "fly-through" || value == "orbit" || value == "reveal" || value == "follow"
                    ? std::string()
                    : "droneshot: overhead | fly-through | orbit | reveal | follow";
-    if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone")
+    if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone" || key == "dronebust" ||
+        key == "droneheart" || key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "lasers" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";

@@ -23,6 +23,8 @@
 #include "engine/Dancers.hpp"
 #include "engine/Drone.hpp"
 #include "engine/Perf.hpp"
+#include "engine/Bubbles.hpp"
+#include "render/BubblePipeline.hpp"
 #include "render/DancerPipeline.hpp"
 #include "render/ImageFiles.hpp"
 
@@ -717,6 +719,230 @@ TEST_CASE("dancers: the camera drone: drawn on the stage, its view in a picture 
     const auto noPip = read(out);
     const std::size_t mid = std::size_t(int((r[1] + r[3]) / 2) * W + int((r[0] + r[2]) / 2)) * 4;
     CHECK(noPip[mid] == plain[mid]);
+    out->release();
+    q->release();
+}
+
+// Hearts (Peter 2026-11-30: "the view it chooses doesn't let you see the hearts"; then "the hearts in the drone view
+// look weird and different and pink"): a heart sent by a dancer, moving as the app's do (rising over them, coming
+// towards the audience), the drone glancing at it and them. The soap heart (the frame's own: a copy of its sim, moved
+// to where the drone sees it on stage, Sim::moveHeart) is composited over the drone's view (DancerStage::droneOverlay)
+// where projectDroneView puts it, and nowhere in the stage camera's view. REFORCE_DRONE_VIEWS=dir: a sheet of its view
+// over the glance (dir/heart_view.png).
+TEST_CASE("dancers: the drone glancing at a heart sees it, and the sender") {
+    if (!device()) return;
+    const int W = 1280, H = 720;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    MTL::Texture* view = makeOutput(int(p.droneView()->width()), int(p.droneView()->height()));
+    const int VW = int(view->width()), VH = int(view->height());
+    const double VA = double(VW) / double(VH);
+    render::BubblePipeline soap(device(), uint32_t(VW), uint32_t(VH));
+    engine::bubbles::Settings hsSet;
+    hsSet.hearts = true;
+    hsSet.cluster = 0;
+    engine::bubbles::Sim hearts(hsSet, double(W) / H, 0.0);
+    const std::uint32_t heartId = hearts.placeHeart(0.5 * W / H, 0.4, 0.04);
+    REQUIRE(heartId != 0);
+    render::BubbleLook look;
+    look.tint = 0.15f;
+    const char* dir = std::getenv("REFORCE_DRONE_VIEWS");
+    std::vector<std::uint8_t> sheet(std::size_t(VW) * 2 * VH * 2 * 4, 0);
+    for (int shot = 0; shot < engine::drone::kShots; ++shot) {
+        render::DancerStage base = stageWith(3, W, H, 1.0f);
+        engine::drone::Drone d(3);
+        d.set(true);
+        const engine::drone::Stage st = droneStage(base);
+        double beat = 0.2;
+        const int who = 0;
+        const engine::dance::BodyOut& sender = base.bodies[std::size_t(who)];
+        engine::dance::V3 heart{sender.rootFloor.x, sender.headTop + 0.15f, sender.rootFloor.z};
+        const float r = 0.085f;  // a half's radius on stage
+        int shown = 0, seenBoth = 0, frames = 0;
+        auto draw = [&](render::DancerStage& s, std::vector<std::uint8_t>& px) {
+            fillVisuals(out);
+            MTL::CommandBuffer* cmd = q->commandBuffer();
+            p.encode(cmd, out, s, false);
+            MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+            blit->copyFromTexture(p.droneView(), view);
+            blit->endEncoding();
+            cmd->commit();
+            cmd->waitUntilCompleted();
+            px = read(view);
+        };
+        for (int i = 0; i < int(9.0 * 60); ++i) {
+            beat += 2.0 / 60.0;
+            if (i == 1) d.setShot(engine::drone::Shot(shot));
+            const bool glancing = i >= 5 * 60;
+            if (i == 5 * 60) d.glance();
+            if (glancing) {
+                heart.y += 0.25f / 60.0f;
+                heart.z += 0.2f / 60.0f;
+            }
+            d.aim(-1, glancing ? who : -1, glancing ? &heart : nullptr);
+            d.step(1.0 / 60.0, beat, 2.0, st, base.bodies.data(), base.bodyCount);
+            const int g = i - 5 * 60;
+            if (!glancing || g % 30 != 15 || g > int(engine::drone::kGlanceSeconds * 60) - 40) continue;
+            render::DancerStage s = base;
+            s.drone.clear();
+            d.parts(s.drone);
+            const engine::drone::View v = d.view();
+            s.droneCam.feed = 1.0f;
+            s.droneCam.eye = v.eye;
+            s.droneCam.forward = v.forward;
+            s.droneCam.up = v.up;
+            s.droneCam.fovY = v.fovY;
+            s.droneCam.roomHalfWidth = float(s.cam.halfWidth) * 1.6f;
+            s.droneCam.roomTop = 4.0f;
+            s.droneCam.roomFront = s.cam.eye.z + 0.8f;
+            // The heart and the sender's head in its picture?
+            double hu = 0, hv = 0, hpu = 0, su = 0, sv = 0, spu = 0;
+            const bool hIn = render::projectDroneView(s.droneCam, VA, heart, hu, hv, hpu) && hu > 0.04 && hu < 0.96 &&
+                             hv > 0.04 && hv < 0.96;
+            const bool sIn = render::projectDroneView(s.droneCam, VA, sender.headCenter, su, sv, spu) && su > 0.04 &&
+                             su < 0.96 && sv > 0.04 && sv < 0.96;
+            ++frames;
+            seenBoth += hIn && sIn;
+            // The soap heart over its view, where the projection says.
+            std::vector<std::uint8_t> without, with;
+            draw(s, without);
+            const auto frameWithout = read(out);
+            engine::bubbles::Sim moved = hearts;
+            REQUIRE(moved.moveHeart(heartId, hu * VA, hv, r * hpu));
+            s.droneOverlay = [&](MTL::CommandBuffer* cmd, MTL::Texture* t) { soap.encodeComposite(cmd, t, moved, look, false, nullptr, false); };
+            draw(s, with);
+            const auto frameWith = read(out);
+            int changed = 0;
+            double cx = 0, cy = 0;
+            for (int y = 0; y < VH; ++y)
+                for (int x = 0; x < VW; ++x) {
+                    const std::size_t k = std::size_t(y * VW + x) * 4;
+                    if (std::abs(int(with[k]) - int(without[k])) + std::abs(int(with[k + 1]) - int(without[k + 1])) +
+                            std::abs(int(with[k + 2]) - int(without[k + 2])) > 24) {
+                        ++changed;
+                        cx += x;
+                        cy += y;
+                    }
+                }
+            if (changed > 30 && hIn) {
+                cx /= changed;
+                cy /= changed;
+                // (a heart's middle is a little above its halves' centers' box: allow a heart's size)
+                const double tol = 3.0 * r * hpu * VH + 4.0;
+                shown += std::fabs(cx - hu * VW) < tol && std::fabs(cy - hv * VH) < tol;
+            }
+            // The stage camera's view outside the picture: untouched.
+            const auto pr = p.pipRect();
+            int outside = 0;
+            for (int y = 0; y < H; y += 2)
+                for (int x = 0; x < W; x += 2) {
+                    if (float(x) > pr[0] - 24 && float(y) > pr[1] - 24) continue;
+                    const std::size_t k = std::size_t(y * W + x) * 4;
+                    outside += frameWith[k] != frameWithout[k] || frameWith[k + 2] != frameWithout[k + 2];
+                }
+            CHECK(outside == 0);
+            if (dir && shot == 0 && frames <= 4) {
+                const int vx = ((frames - 1) % 2) * VW, vy = ((frames - 1) / 2) * VH;
+                for (int y = 0; y < VH; ++y)
+                    std::copy_n(with.begin() + std::ptrdiff_t(y) * VW * 4, VW * 4,
+                                sheet.begin() + (std::ptrdiff_t(vy + y) * VW * 2 + vx) * 4);
+            }
+        }
+        INFO("shot ", engine::drone::shotName(engine::drone::Shot(shot)), ": both in view ", seenBoth, " / ", frames,
+             ", heart drawn there ", shown);
+        REQUIRE(frames >= 4);
+        CHECK(seenBoth >= frames - 1);  // (the first, still turning, may miss)
+        CHECK(shown >= frames - 1);
+    }
+    if (dir) CHECK(render::writePngBgra8(std::string(dir) + "/heart_view.png", sheet.data(), VW * 2, VH * 2, std::size_t(VW) * 2 * 4));
+    view->release();
+    out->release();
+    q->release();
+}
+
+// Swapped views (Peter 2026-11-30): the drone's view, drawn at the frame's size, is the frame (outside the picture
+// exactly, but for its viewfinder marks: corners and REC, there now), and the picture shows the stage camera's frame
+// (no marks).
+TEST_CASE("dancers: swapped, the drone's view is the frame and the stage camera's is in the picture") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    REQUIRE(p.droneFullView());
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    MTL::Texture* full = makeOutput(W, H);
+    render::DancerStage s = stageWith(3, W, H, 1.0f);
+    flyDrone(s, engine::drone::Shot::Orbit, 6.0);
+    s.dronePictureLater = true;
+    // The stage camera's frame, as usual (the picture left for later and not drawn).
+    fillVisuals(out);
+    encodeOnce(p, q, out, s);
+    CHECK(!p.lastDroneSwap());
+    const auto stage = read(out);
+    // Swapped.
+    s.droneSwap = true;
+    fillVisuals(out);
+    {
+        MTL::CommandBuffer* cmd = q->commandBuffer();
+        p.encode(cmd, out, s, false);
+        p.encodeDronePicture(cmd, out, s, false);
+        MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+        blit->copyFromTexture(p.droneFullView(), full);
+        blit->endEncoding();
+        cmd->commit();
+        cmd->waitUntilCompleted();
+        REQUIRE(cmd->status() != MTL::CommandBufferStatusError);
+    }
+    CHECK(p.lastDroneSwap());
+    const auto swapped = read(out);
+    const auto view = read(full);
+    const auto r = p.pipRect();
+    int outside = 0, same = 0, inside = 0, fromView = 0, diffStage = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const std::size_t i = std::size_t(y * W + x) * 4;
+            auto diff = [&](const std::vector<std::uint8_t>& a) {
+                return std::abs(int(swapped[i]) - int(a[i])) + std::abs(int(swapped[i + 1]) - int(a[i + 1])) +
+                       std::abs(int(swapped[i + 2]) - int(a[i + 2]));
+            };
+            const bool pip = float(x) > r[0] - 24 && float(y) > r[1] - 24;  // (with its shadow)
+            if (!pip) {
+                ++outside;
+                same += diff(view) == 0;
+                diffStage += diff(stage) > 12;
+            } else if (float(x) > r[0] + 4 && float(x) < r[2] - 4 && float(y) > r[1] + 4 && float(y) < r[3] - 4) {
+                ++inside;
+                fromView += diff(view) <= 4;
+            }
+        }
+    CHECK(same > outside * 98 / 100);        // the frame is the drone's view (but for its marks)
+    // Its viewfinder corner, top left, on the frame (white), at twice the picture's size.
+    {
+        const float sc = 2.0f * float(H) / 1080.0f;
+        const int bx = int(12.0f * sc + 1.0f * sc), by = int(12.0f * sc + 10.0f * sc);
+        const std::size_t i = std::size_t(by * W + bx) * 4;
+        CHECK(int(swapped[i]) + swapped[i + 1] + swapped[i + 2] > 600);
+    }
+    // No corners in the picture: where the picture's top left corner mark would be it is the frame's own.
+    {
+        const float sc = float(H) / 1080.0f;
+        int white = 0;
+        for (int dy = 0; dy < int(20.0f * sc) + 2; ++dy)
+            for (int dx = 0; dx < int(3.0f * sc) + 2; ++dx) {
+                const int x = int(r[0] + 12.0f * sc) + dx, y = int(r[1] + 12.0f * sc) + dy;
+                const std::size_t i = std::size_t(y * W + x) * 4;
+                white += int(swapped[i]) + swapped[i + 1] + swapped[i + 2] > 690;
+            }
+        CHECK(white == 0);
+    }
+    CHECK(diffStage > outside / 3);          // (which is not the stage camera's)
+    CHECK(fromView < inside / 4);            // the picture is something else: the stage camera's frame
+    // Its view really is the drone's: the room it sees is opaque all over.
+    int opaque = 0;
+    for (std::size_t i = 3; i < view.size(); i += 4) opaque += view[i] > 250;
+    CHECK(opaque > int(view.size() / 4) * 95 / 100);
+    full->release();
     out->release();
     q->release();
 }

@@ -1536,8 +1536,11 @@ static float glyph(int bits, float2 q) {  // q: 0..3 across, 0..5 down
     return float((bits >> (14 - i)) & 1);
 }
 
+// P.q.w: 0 the drone's picture; 1 the stage camera's picture (swapped: no viewfinder marks); 2 the viewfinder marks
+// alone over the whole frame (swapped: the drone's view is the frame).
 fragment float4 pip_fs(PipOut in [[stage_in]], constant PipU& P [[buffer(0)]], texture2d<float> cam [[texture(0)]]) {
-    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    // (mipmapped when it is the whole frame, swapped: drawn at a quarter of its size)
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const float s = P.q.x;
     const float2 px = in.px;
     const float2 c0 = P.rect.xy, c1 = P.rect.zw;
@@ -1561,25 +1564,23 @@ fragment float4 pip_fs(PipOut in [[stage_in]], constant PipU& P [[buffer(0)]], t
     col *= 1.0f - 0.38f * smoothstep(0.12f, 0.5f, dot(cc, cc));
     const float stat = hash21(floor(px / (2.0f * s)) + float2(floor(t * 30.0f) * 7.13f, 3.1f));
     col = mix(col, float3(0.15f + 0.5f * stat), glitch * 0.85f);
-    // Viewfinder corners, a small cross in the middle.
+    // Viewfinder corners (no cross in the middle: Peter 2026-11-30).
     const float2 e = min(px - c0, c1 - px);
     const float in1 = 12.0f * s, len = 22.0f * s, w = 2.0f * s;
-    const bool bracket = (e.x > in1 && e.x < in1 + w && e.y > in1 && e.y < in1 + len) ||
-                         (e.y > in1 && e.y < in1 + w && e.x > in1 && e.x < in1 + len);
-    const float2 dm = abs(px - mid);
-    const bool cross = (dm.x < 0.75f * s && dm.y < 7.0f * s && dm.y > 2.0f * s) ||
-                       (dm.y < 0.75f * s && dm.x < 7.0f * s && dm.x > 2.0f * s);
+    const bool bracket = P.q.w != 1.0f && ((e.x > in1 && e.x < in1 + w && e.y > in1 && e.y < in1 + len) ||
+                                           (e.y > in1 && e.y < in1 + w && e.x > in1 && e.x < in1 + len));
     float3 ui = float3(0.0f);
     float ua = 0.0f;
     if (bracket) { ui = float3(1.0f); ua = 0.85f; }
-    if (cross) { ui = float3(1.0f); ua = max(ua, 0.45f); }
-    // REC: a blinking red dot and the letters, top left inside the corner.
+    // REC: a blinking red dot and the letters, top left inside the corner (not on the stage camera's picture, swapped:
+    // P.q.w).
     const float2 dotC = c0 + float2(in1 + 13.0f * s, in1 + 12.0f * s);
-    if (P.p.z > 0.5f && length(px - dotC) < 4.5f * s) { ui = float3(1.0f, 0.15f, 0.12f); ua = 1.0f; }
+    if (P.p.z > 0.5f && P.q.w != 1.0f && length(px - dotC) < 4.5f * s) { ui = float3(1.0f, 0.15f, 0.12f); ua = 1.0f; }
     const float cell = 1.6f * s;
     const float2 tq = (px - (dotC + float2(8.0f * s, -4.0f * cell * 0.5f - 0.5f * cell))) / cell;
     const float txt = glyph(27565, tq) + glyph(31143, tq - float2(4.0f, 0.0f)) + glyph(14627, tq - float2(8.0f, 0.0f));
-    if (txt > 0.5f) { ui = float3(1.0f); ua = max(ua, 0.9f); }
+    if (txt > 0.5f && P.q.w != 1.0f) { ui = float3(1.0f); ua = max(ua, 0.9f); }
+    if (P.q.w > 1.5f) return float4(ui * ua, ua) * P.p.w;  // the marks alone
     col = mix(col, ui, ua * (1.0f - glitch * 0.6f));
     // A thin light edge.
     col = mix(col, float3(0.92f), 0.55f * (1.0f - smoothstep(0.6f * s, 1.6f * s, abs(sd + 0.8f * s))));
@@ -1997,6 +1998,18 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         droneMsaaOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, true, false, "dancer drone MSAA opaque");
         droneMsaaDist_ = tex(MTL::PixelFormatR16Float, droneW_, droneH_, true, false, "dancer drone MSAA distance");
     }
+    // Swapped views: the drone's at the frame's size (its MSAA and depth memoryless where the GPU can), and the
+    // finished frame's copy for the picture.
+    droneFull_[0] = tex(MTL::PixelFormatBGRA8Unorm, width_, height_, false, false, "dancer drone full view");
+    droneFull_[2] = tex(MTL::PixelFormatR8Unorm, width_, height_, false, false, "dancer drone full opaque");
+    droneFull_[4] = tex(MTL::PixelFormatDepth32Float, width_, height_, true, false, "dancer drone full depth");
+    droneFull_[5] = tex(MTL::PixelFormatR16Float, width_, height_, false, false, "dancer drone full distance");
+    if (msaa_ > 1) {
+        droneFull_[1] = tex(MTL::PixelFormatBGRA8Unorm, width_, height_, true, false, "dancer drone full MSAA color");
+        droneFull_[3] = tex(MTL::PixelFormatR8Unorm, width_, height_, true, false, "dancer drone full MSAA opaque");
+        droneFull_[6] = tex(MTL::PixelFormatR16Float, width_, height_, true, false, "dancer drone full MSAA distance");
+    }
+    frameCopy_ = tex(MTL::PixelFormatBGRA8Unorm, width_, height_, false, true, "dancer frame copy (swapped)");
     {
         constexpr int n = 32;
         MTL::TextureDescriptor* td = MTL::TextureDescriptor::alloc()->init();
@@ -2033,7 +2046,9 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : streakRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
                     floorLight_, noise_, droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
-                    droneMsaaDist_})
+                    droneMsaaDist_, frameCopy_})
+        if (t) t->release();
+    for (auto* t : droneFull_)
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
                     beamPso_, glintPso_, floorLightPso_, fogPso_, streakPso_, streakPostPso_, roomPso_, pipPso_,
@@ -2052,6 +2067,7 @@ DancerPipeline::~DancerPipeline() {
 bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st, bool trackAlpha) {
     lastParts_ = 0;
     lastDroneView_ = false;
+    lastDroneSwap_ = false;
     if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && st.drone.empty() && !st.fx.any()) return false;
 
     // ---- instances
@@ -2506,21 +2522,30 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     const DancerStage::DroneCam& dc = st.droneCam;
     const bool pending = dc.feed > 0.001f && droneTarget_ != nullptr;
     if (pending) {
+        // Swapped (DancerStage::droneSwap): at the frame's size, into its own full-size targets (it becomes the frame
+        // in encodeDronePicture).
+        const bool swap = st.droneSwap && droneFull_[0] && frameCopy_;
+        const uint32_t vw = swap ? width_ : droneW_, vh = swap ? height_ : droneH_;
+        const ViewTargets T = swap ? ViewTargets{droneFull_[0], droneFull_[1], droneFull_[2], droneFull_[3], droneFull_[4],
+                                                 droneFull_[5], droneFull_[6]}
+                                   : ViewTargets{droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_,
+                                                 droneDist_, droneMsaaDist_};
         StageU D = U;
-        const engine::Mat4 vp = droneViewProj(dc, double(droneW_) / double(droneH_), D.eye);
+        const engine::Mat4 vp = droneViewProj(dc, double(vw) / double(vh), D.eye);
         std::memcpy(D.viewProj, vp.m, sizeof(D.viewProj));
         if (!invert4(D.viewProj, D.invViewProj)) std::memset(D.invViewProj, 0, sizeof(D.invViewProj));
-        D.viewport[0] = float(droneW_);
-        D.viewport[1] = float(droneH_);
-        D.viewport[2] = st.outline * float(droneH_) / 1080.0f * 1.6f;  // a bit bolder: it is a small picture
+        D.viewport[0] = float(vw);
+        D.viewport[1] = float(vh);
+        // (a bit bolder in the small picture)
+        D.viewport[2] = st.outline * float(vh) / 1080.0f * (swap ? 1.0f : 1.6f);
         D.floor2[2] = 0;  // no reflections of the dancers
         D.view[0] = 1;
-        stagePass({droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_, droneMsaaDist_},
-                  D, true);
-        if (fog)
-            fogPass({droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_, droneMsaaDist_},
-                    D);
+        stagePass(T, D, true);
+        if (fog) fogPass(T, D);
+        // What goes over its view (the guests' soap hearts), before it goes into the picture.
+        if (st.droneOverlay) st.droneOverlay(cmd, T.color);
         lastDroneView_ = true;
+        lastDroneSwap_ = swap;
     }
 
     // ---- 3. composite over the frame
@@ -2545,7 +2570,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         enc->endEncoding();
     }
-    if (pending) encodeDroneComposite(cmd, output, st, trackAlpha);
+    if (pending && !st.dronePictureLater) encodeDroneComposite(cmd, output, st, trackAlpha);
     return true;
 }
 
@@ -2557,19 +2582,40 @@ std::array<float, 4> DancerPipeline::pipRect() const {
     return {x1 - w, y1 - h, x1, y1};
 }
 
+void DancerPipeline::encodeDronePicture(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st,
+                                        bool trackAlpha) {
+    if (!lastDroneView_) return;
+    if (!lastDroneSwap_) {
+        encodeDroneComposite(cmd, output, st, trackAlpha);
+        return;
+    }
+    // Swapped: the finished frame copied (mipmapped: it is drawn at a quarter of its size), the drone's view copied in
+    // as the frame, the copy into the picture.
+    MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+    blit->copyFromTexture(output, 0, 0, frameCopy_, 0, 0, 1, 1);
+    blit->generateMipmaps(frameCopy_);
+    blit->copyFromTexture(droneFull_[0], 0, 0, output, 0, 0, 1, 1);
+    blit->endEncoding();
+    // The drone's viewfinder marks (corners, REC) over the frame, which is its view now; then the picture over them
+    // (its corner covers the frame's bottom right mark).
+    encodeDroneComposite(cmd, output, st, false, nullptr, true);
+    encodeDroneComposite(cmd, output, st, trackAlpha, frameCopy_);
+}
+
 void DancerPipeline::encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st,
-                                          bool trackAlpha) {
+                                          bool trackAlpha, MTL::Texture* picture, bool marks) {
     struct PipU {
         float rect[4], p[4], q[4];
     } P{};
-    const auto r = pipRect();
+    const auto r = marks ? std::array<float, 4>{0.0f, 0.0f, float(width_), float(height_)} : pipRect();
     std::copy(r.begin(), r.end(), P.rect);
     const DancerStage::DroneCam& dc = st.droneCam;
     P.p[0] = std::clamp(dc.feed, 0.0f, 1.0f);
     P.p[1] = float(std::fmod(dc.time, 3600.0));
     P.p[2] = dc.rec ? 1.0f : 0.0f;
+    P.q[3] = marks ? 2.0f : picture ? 1.0f : 0.0f;
     P.p[3] = std::clamp(st.opacity, 0.0f, 1.0f);
-    P.q[0] = float(height_) / 1080.0f;
+    P.q[0] = float(height_) / 1080.0f * (marks ? 2.0f : 1.0f);  // (the frame's marks twice the picture's size)
     P.q[1] = float(width_);
     P.q[2] = float(height_);
     MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -2581,7 +2627,7 @@ void DancerPipeline::encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture*
     enc->setLabel(NS::String::string("dancer drone picture", NS::UTF8StringEncoding));
     enc->setVertexBytes(&P, sizeof P, 0);
     enc->setFragmentBytes(&P, sizeof P, 0);
-    enc->setFragmentTexture(droneTarget_, 0);
+    enc->setFragmentTexture(picture ? picture : droneTarget_, 0);
     enc->setRenderPipelineState(pipPso_);
     enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4));
     if (trackAlpha) {
@@ -2589,6 +2635,23 @@ void DancerPipeline::encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture*
         enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4));
     }
     enc->endEncoding();
+}
+
+bool projectDroneView(const DancerStage::DroneCam& c, double aspect, engine::dance::V3 p, double& u, double& v,
+                      double& heightsPerUnit) {
+    // As droneViewProj (below): right = forward x up, up' = right x forward.
+    using engine::dance::V3;
+    const V3 f = engine::dance::normalize(c.forward, {0, 0, -1});
+    const V3 s = engine::dance::normalize(engine::dance::cross(f, c.up), {1, 0, 0});
+    const V3 up = engine::dance::cross(s, f);
+    const V3 rel = p - c.eye;
+    const double z = engine::dance::dot(rel, f);
+    if (!(z > 0.03)) return false;
+    const double half = std::tan(std::clamp(double(c.fovY), 20.0, 100.0) * 3.14159265358979 / 360.0);
+    u = 0.5 + 0.5 * engine::dance::dot(rel, s) / (z * half * aspect);
+    v = 0.5 - 0.5 * engine::dance::dot(rel, up) / (z * half);
+    heightsPerUnit = 1.0 / (2.0 * z * half);
+    return std::isfinite(u) && std::isfinite(v);
 }
 
 }  // namespace reforce::render

@@ -1688,3 +1688,59 @@ TEST_CASE("dancers: a mingling crowd: no jitter, arms mostly clear of each other
     }
 }
 
+
+TEST_CASE("dancers: clearOfCorner moves a spot just clear of the drone's picture, and only then") {
+    const reforce::engine::StageCamera cam = reforce::engine::stageCamera(16.0 / 9.0);
+    const float u0 = 0.72f, v0 = 0.54f;  // about the picture's top left, with a little room
+    const float hw = float(cam.halfWidth);
+    for (float z : {0.3f, 0.0f, -0.4f, -0.75f}) {
+        // Under it: moved left until the box's right edge meets u0 (feet and head: the larger).
+        const float x = reforce::engine::clearOfCorner(cam, 0.8f * hw, z, u0, v0);
+        CHECK(x < 0.8f * hw);
+        const float right = std::max(reforce::engine::projectStage(cam, {x + 0.38f, 0.0f, z}).x, reforce::engine::projectStage(cam, {x + 0.38f, 1.15f, z}).x);
+        CHECK(right == doctest::Approx(u0).epsilon(0.002));
+        // Already clear: unchanged (on the left, or just left of it).
+        CHECK(reforce::engine::clearOfCorner(cam, -0.5f * hw, z, u0, v0) == -0.5f * hw);
+        CHECK(reforce::engine::clearOfCorner(cam, x - 0.05f, z, u0, v0) == x - 0.05f);
+    }
+    // A picture lower than the dancer's feet: nobody is behind it.
+    CHECK(reforce::engine::clearOfCorner(cam, 0.8f * hw, -0.75f, u0, 0.99f) == 0.8f * hw);
+}
+
+TEST_CASE("dancers: mingle with a keep-out corner keeps everyone out of it, spread over the rest") {
+    const reforce::engine::StageCamera cam = reforce::engine::stageCamera(16.0 / 9.0);
+    const float u0 = 0.705f, v0 = 0.54f;
+    for (int n : {3, 5, 8}) {
+        reforce::engine::Mingle mingle;
+        std::vector<reforce::engine::MinglePerson> people;
+        for (int k = 0; k < n; ++k) {
+            reforce::engine::MinglePerson p{std::uint64_t(100 + k), (float(k) / float(n - 1) - 0.5f) * 3.0f, 0.0f, 0.0f, true};
+            people.push_back(p);
+        }
+        double beat = 0;
+        float minSpread = 1e9f;
+        int inside = 0;
+        for (int i = 0; i < 60 * 90; ++i) {
+            beat += 2.0 / 60.0;
+            if (i == 60 * 5) mingle.setKeepOut(u0, v0);
+            const auto spots = mingle.plan(people, cam, beat, 1.0 / 60.0, 7);
+            // They walk to their spots (quickly, for the test).
+            for (int k = 0; k < n; ++k) {
+                people[std::size_t(k)].x += (spots[std::size_t(k)].x - people[std::size_t(k)].x) * 0.1f;
+                people[std::size_t(k)].z += (spots[std::size_t(k)].z - people[std::size_t(k)].z) * 0.1f;
+            }
+            if (i < 60 * 15) continue;  // (walking over)
+            float lo = 1e9f, hi = -1e9f;
+            for (int k = 0; k < n; ++k) {
+                const auto& sp = spots[std::size_t(k)];
+                inside += reforce::engine::clearOfCorner(cam, sp.x, sp.z, u0, v0) < sp.x - 1e-3f;
+                lo = std::min(lo, sp.x);
+                hi = std::max(hi, sp.x);
+            }
+            if (i % 60 == 0) minSpread = std::min(minSpread, hi - lo);
+        }
+        INFO(n, " dancers: spots behind the picture ", inside, ", narrowest spread ", minSpread);
+        CHECK(inside == 0);
+        if (n >= 5) CHECK(minSpread > 0.5f * float(cam.halfWidth));  // still spread out, not one clump
+    }
+}

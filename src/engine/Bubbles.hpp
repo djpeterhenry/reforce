@@ -170,6 +170,10 @@ public:
     // Moves the bubble `id` to (x, y) with rest radius r and tag (the guests' hearts: kept in the stage's perspective as
     // they come towards the camera). Junk is ignored.
     void reposition(std::uint32_t id, double x, double y, double r, double tag);
+    // Moves the whole heart that bubble `id` is half of (alone: just it) so its middle is at (x, y) and a half's drawn
+    // radius `r`, its shape kept (the halves' places scaled about the middle). For the camera drone's view of the
+    // guests' hearts. False: no such bubble, or junk.
+    bool moveHeart(std::uint32_t id, double x, double y, double r);
     // Puts a heart (two halves of radius r, bonded, at rest) centered at (x, y) now (tests). Returns the left half's
     // id (0: refused).
     std::uint32_t placeHeart(double x, double y, double r);
@@ -178,6 +182,9 @@ public:
     // Pops the bubble `id` now, off the beat (touched: the bubble machine's bubbles popped by a dancer or the floor;
     // Tally::touchPops, not an off-beat pop).
     void popNow(std::uint32_t id);
+    // Adds (dvx, dvy) (frame heights a second, y down) to the bubble `id`'s velocity (the camera drone's downwash on the
+    // bubble machine's bubbles). Junk and popping bubbles are ignored.
+    void nudge(std::uint32_t id, double dvx, double dvy);
 
     const Settings& settings() const { return settings_; }
     double aspect() const { return aspect_; }

@@ -56,9 +56,22 @@ float Stage::halfWidthAt(float z) const {
     return halfWidth * std::max(0.5f, (e - z) / e);
 }
 
+float Stage::ceilingAt(float z) const {
+    const float k = std::fabs(wallZ) > 1e-3f ? z / wallZ : 0.0f;  // 0 at z = 0, 1 at the wall
+    return ceiling + (ceilingWall - ceiling) * k;
+}
+
 Party::Party(std::uint64_t seed) : rng_(mix64(seed ^ 0x7061727479ull)) {
     confetti_.reserve(kMaxConfetti + 64);
     balloons_.reserve(kMaxBalloons + 8);
+    for (auto& w : breezeWave_) {
+        const float a = 2.0f * kPi * rand01();
+        w[0] = std::cos(a);
+        w[1] = std::sin(a);
+        w[2] = 1.4f + 2.0f * rand01();   // wavelength about 2-4.5 stage units: eddies a dancer or two across
+        w[3] = (rand01() < 0.5f ? -1.0f : 1.0f) * (0.12f + 0.3f * rand01());  // drifting, changing in seconds
+        w[4] = 2.0f * kPi * rand01();
+    }
 }
 
 float Party::rand01() {
@@ -92,11 +105,31 @@ void Party::clear() {
         }
 }
 
+void Party::floorPoint(const Stage& st, float in, float& x, float& z, float depth) {
+    const float z0 = st.wallZ + in, z1 = std::max(z0 + 0.1f, st.floorFront - in);
+    if (depth >= 0.0f) {
+        z = z0 + (z1 - z0) * std::min(depth, 1.0f);
+        const float w = std::max(0.0f, st.floorHalfWidthAt(z) - in);
+        x = (2.0f * rand01() - 1.0f) * w;
+        return;
+    }
+    const float wMax = std::max(st.floorHalfWidthAt(z0), st.floorHalfWidthAt(z1)) - in;
+    // Rejection: a point in the box, kept when it is inside the floor's width at its depth (a few tries; the box is
+    // at most a little wider than the floor anywhere).
+    for (int tries = 0; tries < 8; ++tries) {
+        z = z0 + (z1 - z0) * rand01();
+        x = (2.0f * rand01() - 1.0f) * wMax;
+        if (std::fabs(x) <= st.floorHalfWidthAt(z) - in) return;
+    }
+    x = std::clamp(x, -(st.floorHalfWidthAt(z) - in), st.floorHalfWidthAt(z) - in);
+}
+
 void Party::spawnConfetto(const Stage& st) {
     Confetto c;
-    const float z = st.zBack - 0.15f + (st.zFront + 0.35f - st.zBack) * rand01();
-    const float hw = st.halfWidthAt(z) * 0.98f;
-    c.p = {(2.0f * rand01() - 1.0f) * hw, st.ceiling + 0.05f + 0.6f * rand01(), z};
+    float x = 0, z = 0;
+    floorPoint(st, 0.01f, x, z);
+    // From just above the frame's top edge there (so a bit under it lands where it started, give or take a flutter).
+    c.p = {x, st.ceilingAt(z) + 0.05f + 0.6f * rand01(), z};
     c.v = {0.0f, -0.25f, 0.0f};
     c.f = turned(turned(Frame{}, {0, 1, 0}, 2 * kPi * rand01()), dance::normalize({rand01() - 0.5f, 0.2f, rand01() - 0.5f}),
                  kPi * rand01());
@@ -108,40 +141,50 @@ void Party::spawnConfetto(const Stage& st) {
     c.metal = rand01() < 0.2f;
     c.color = c.metal ? kMetal[std::size_t(rand01() * 3) % 3] : kPaper[std::size_t(rand01() * 8) % 8];
     // Over the cap: the oldest still here shrink away.
-    int here = 0;
-    for (const Confetto& o : confetti_) here += o.gone < 0;
-    if (here >= kMaxConfetti)
+    if (confettiHere_ >= kMaxConfetti)
         for (Confetto& o : confetti_)
             if (o.gone < 0) {
                 o.gone = 0;
+                --confettiHere_;
                 break;
             }
-    if (int(confetti_.size()) < kMaxConfetti + 64) confetti_.push_back(c);
+    if (int(confetti_.size()) < kMaxConfetti + 64) {
+        confetti_.push_back(c);
+        ++confettiHere_;
+    }
 }
 
 void Party::spawnBalloon(const Stage& st) {
     Balloon b;
-    const float z = st.zBack + (st.zFront + 0.2f - st.zBack) * rand01();
-    const float hw = st.halfWidthAt(z) * 0.8f;
-    b.p = {(2.0f * rand01() - 1.0f) * hw, st.ceiling + 0.15f + 0.8f * rand01(), z};
+    float x = 0, z = 0;
+    balloonDepth_ = std::fmod(balloonDepth_ + 0.6180339887, 1.0);
+    floorPoint(st, 0.12f, x, z, float(std::fmod(balloonDepth_ + 0.08 * (rand01() - 0.5) + 1.0, 1.0)));
+    b.p = {x, st.ceilingAt(z) + 0.15f + 0.8f * rand01(), z};
     b.v = {0.05f * (rand01() - 0.5f), -0.15f, 0.05f * (rand01() - 0.5f)};
     b.f = turned(Frame{}, dance::normalize({rand01() - 0.5f, 0.0f, rand01() - 0.5f}, {1, 0, 0}), 0.5f * (rand01() - 0.5f));
     b.w = {0.6f * (rand01() - 0.5f), 0.6f * (rand01() - 0.5f), 0.6f * (rand01() - 0.5f)};
     b.r = 0.105f + 0.03f * rand01();
     b.metal = rand01() < 0.15f;
     b.color = b.metal ? kMetal[std::size_t(rand01() * 2) % 2] : kLatex[std::size_t(rand01() * 8) % 8];
-    int here = 0;
-    for (const Balloon& o : balloons_) here += o.pop < 0;
-    if (here >= kMaxBalloons)
+    if (balloonsHere_ >= kMaxBalloons)
         for (Balloon& o : balloons_)
             if (o.pop < 0) {
                 o.pop = 0;
+                --balloonsHere_;
                 break;
             }
-    if (int(balloons_.size()) < kMaxBalloons + 8) balloons_.push_back(b);
+    if (int(balloons_.size()) < kMaxBalloons + 8) {
+        balloons_.push_back(b);
+        ++balloonsHere_;
+    }
 }
 
 void Party::release(const Stage& st, double dt) {
+    if (confettiQueue_ > 0 || balloonQueue_ > 0) {
+        confettiHere_ = balloonsHere_ = 0;
+        for (const Confetto& o : confetti_) confettiHere_ += o.gone < 0;
+        for (const Balloon& o : balloons_) balloonsHere_ += o.pop < 0;
+    }
     if (confettiQueue_ > 0) {
         confettiCarry_ += confettiRate_ * dt;
         while (confettiCarry_ >= 1.0 && confettiQueue_ > 0) {
@@ -202,15 +245,86 @@ void Party::flyConfetti(const Stage& st, double hd) {
                     confetti_.end());
 }
 
+float Party::offFloor(const Stage& st, const Balloon& b) {
+    const float x = std::fabs(b.p.x) - (st.floorHalfWidthAt(b.p.z) * 0.98f - b.r);
+    const float z = b.p.z - (st.floorFront + 0.05f);
+    return std::max(x, z);
+}
+
+V3 Party::breeze(float x, float z) const {
+    // A light, swirly breeze (Peter 2026-11-30: "more swirly and random... still doesn't need to be strong"): curl
+    // noise. A stream function psi(x, z, t), a sum of seeded plane waves in different directions drifting at their own
+    // speeds; the wind is its curl (d psi / dz, -d psi / dx), so it has no sources or sinks: eddies a dancer or two
+    // across that drift and change over seconds, neighboring balloons going different ways and circling round rather
+    // than all one way into a pile. About .075 stage units a second squared on a resting balloon (rarely over .18):
+    // with the floor's friction and the air's drag, a drift of two or three centimeters a second.
+    const float t = float(breezeTime_);
+    float wx = 0.0f, wz = 0.0f;
+    for (const auto& w : breezeWave_) {
+        // d psi along the wave's direction: A k cos(k (d . p) + omega t + phase), A k = .045 (Peter 2026-11-30: "just
+        // a bit stronger"; was .03).
+        const float c = 0.045f * std::cos(w[2] * (w[0] * x + w[1] * z) + w[3] * t + w[4]);
+        wx += c * w[1];   // d psi / dz
+        wz -= c * w[0];   // -d psi / dx
+    }
+    return {wx, 0.0f, wz};
+}
+
 void Party::flyBalloons(const Stage& st, double hd) {
     const float h = float(hd);
-    const float zMin = st.zBack - 0.15f, zMax = st.zFront + 0.45f;
+    breezeTime_ += hd;
+    // The dancers' part of the floor: where a gust takes a balloon back to.
+    const float homeZ = 0.5f * (st.zBack + st.zFront);
+    // The floor that shows and kBalloonOffFloor round it (the wall at the back): kicked out there, a balloon is off the
+    // picture until a gust brings it back.
+    const float zMin = st.wallZ + 0.02f, zMax = std::max(zMin + 0.2f, st.floorFront + 0.05f) + kBalloonOffFloor;
     for (Balloon& b : balloons_) {
         b.age += h;
         if (b.pop >= 0) {
             if (b.wait > 0) b.wait -= h;
             else b.pop += h;
             continue;
+        }
+        // The breeze (half as much in the air: it falls through it), and a gust back in from an edge.
+        {
+            const bool down = b.p.y < b.r + 0.03f;
+            const V3 w = breeze(b.p.x, b.p.z) * (down ? 1.0f : 0.5f);
+            b.v.x += w.x * h;
+            b.v.z += w.z * h;
+            // ... and a gentle pull in from the sides and from the front and back (Peter 2026-11-30: "somewhat towards
+            // the center left/right and towards the center front/back", not to one point): each way on its own, none in
+            // the middle 45 % of the floor that shows that way, growing to .025 a second squared at its edge, so they
+            // spread over the middle of the floor, still swirled about.
+            if (down) {
+                auto pull = [](float off, float half) {  // towards 0 from `off`, the floor `half` wide that way
+                    const float free = 0.45f * half, d = std::fabs(off) - free;
+                    if (d <= 0.0f || !(half > 0.0f)) return 0.0f;
+                    return (off > 0.0f ? -1.0f : 1.0f) * 0.025f * std::min(1.0f, d / (half - free));
+                };
+                const float midZ = 0.5f * (st.wallZ + st.floorFront), halfZ = 0.5f * (st.floorFront - st.wallZ);
+                b.v.x += pull(b.p.x, st.floorHalfWidthAt(b.p.z)) * h;
+                b.v.z += pull(b.p.z - midZ, halfZ) * h;
+            }
+            // Kicked off the floor: now and then (once in 8 s or so) a gust, back on towards the dancers (somewhere
+            // across their part of the floor), for 3-5 s.
+            if (b.gust <= 0.0f && down && offFloor(st, b) > 0.0f && rand01() < 0.12f * h) {
+                const float tx = (rand01() - 0.5f) * st.halfWidth, tz = homeZ + (rand01() - 0.5f) * 0.4f;
+                const float dx = tx - b.p.x, dz = tz - b.p.z, dl = std::sqrt(dx * dx + dz * dz);
+                if (dl > 0.2f) {
+                    b.gust = 3.0f + 2.0f * rand01();
+                    b.gustAge = 0;
+                    b.gustX = dx / dl;
+                    b.gustZ = dz / dl;
+                    ++gusts_;
+                }
+            }
+            if (b.gust > 0.0f) {
+                const float env = std::min(1.0f, b.gustAge / 0.7f) * std::min(1.0f, b.gust / 0.7f);
+                b.v.x += b.gustX * 0.45f * env * h;
+                b.v.z += b.gustZ * 0.45f * env * h;
+                b.gust -= h;
+                b.gustAge += h;
+            }
         }
         // Air-filled: a little gravity against a lot of drag (terminal speed about .45 stage units a second).
         b.v.y -= 0.9f * h;
@@ -226,7 +340,7 @@ void Party::flyBalloons(const Stage& st, double hd) {
             b.w = b.w + (roll - b.w) * (1.0f - std::exp(-8.0f * h));
         }
         // The floor's area: soft walls.
-        const float hw = st.halfWidthAt(b.p.z) * 0.95f - b.r;
+        const float hw = st.floorHalfWidthAt(b.p.z) * 0.98f - b.r + kBalloonOffFloor;
         if (b.p.x < -hw) {
             b.p.x = -hw;
             if (b.v.x < 0) b.v.x = -b.v.x * 0.5f;
@@ -235,8 +349,8 @@ void Party::flyBalloons(const Stage& st, double hd) {
             b.p.x = hw;
             if (b.v.x > 0) b.v.x = -b.v.x * 0.5f;
         }
-        if (b.p.z < zMin) {
-            b.p.z = zMin;
+        if (b.p.z < zMin + b.r) {  // (against the wall)
+            b.p.z = zMin + b.r;
             if (b.v.z < 0) b.v.z = -b.v.z * 0.5f;
         }
         if (b.p.z > zMax) {

@@ -81,6 +81,29 @@ V3 projectStage(const StageCamera& cam, V3 p) {
     return {(c[0] / c[3] + 1.0f) * 0.5f, (1.0f - c[1] / c[3]) * 0.5f, c[2] / c[3]};
 }
 
+float clearOfCorner(const StageCamera& cam, float x, float z, float u0, float v0, float halfWidth, float height) {
+    // The box's right edge on screen (its feet or its head, whichever is further right: the camera looks down a
+    // little), and how fast it moves with x.
+    auto right = [&](float at, float& perUnit) {
+        const V3 f = projectStage(cam, {at + halfWidth, 0.0f, z}), h = projectStage(cam, {at + halfWidth, height, z});
+        const V3 f1 = projectStage(cam, {at + halfWidth + 1.0f, 0.0f, z}), h1 = projectStage(cam, {at + halfWidth + 1.0f, height, z});
+        const bool feet = f.x >= h.x;
+        perUnit = feet ? f1.x - f.x : h1.x - h.x;
+        return feet ? f.x : h.x;
+    };
+    const V3 feet = projectStage(cam, {x, 0.0f, z}), head = projectStage(cam, {x, height, z});
+    if (!std::isfinite(feet.y) || !std::isfinite(head.y) || std::max(feet.y, head.y) <= v0) return x;
+    float perUnit = 0.0f;
+    float r = right(x, perUnit);
+    if (!std::isfinite(r) || r <= u0) return x;
+    for (int it = 0; it < 4 && std::fabs(r - u0) > 1e-5f; ++it) {
+        if (!(perUnit > 1e-5f) || !std::isfinite(perUnit)) break;
+        x -= (r - u0) / perUnit;
+        r = right(x, perUnit);
+    }
+    return x;
+}
+
 std::vector<std::pair<float, float>> stageSlots(int n, const StageCamera& cam) {
     std::vector<std::pair<float, float>> out;
     if (n <= 0) return out;
@@ -208,13 +231,26 @@ float Mingle::roomHalfWidth(const StageCamera& cam) const {
 
 // A free spot: a few random candidates, the one furthest from everyone (where they are and where they are going),
 // not too far a walk. `edge`: somewhere near the sides or the back (taking a break).
+float Mingle::leftAt(const StageCamera& cam, float z) const {
+    return -float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+}
+
+float Mingle::rightAt(const StageCamera& cam, float z) const {
+    const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+    if (keepU_ >= 1.0f) return wx;
+    // (at least a dancer's room right of the left end)
+    return std::clamp(clearOfCorner(cam, wx, z, keepU_, keepV_), -wx + 0.6f, wx);
+}
+
 std::pair<float, float> Mingle::pickSpot(Agent& a, const StageCamera& cam, bool edge) {
     const float W = roomHalfWidth(cam);
     const float z0 = cam.floorBack + 0.1f, z1 = kFloorZMax - 0.05f;
     float bx = a.x, bz = a.z, best = -1e9f;
     for (int k = 0; k < 10; ++k) {
         const float u = rnd(a.rng) * 2 - 1, z = z0 + rnd(a.rng) * (z1 - z0);
-        const float x = u * W * floorWiden(cam, z);  // the floor is wider further back
+        // The floor is wider further back; short of the keep-out corner on the right.
+        const float wz = W * floorWiden(cam, z), hi = std::min(wz, rightAt(cam, z));
+        const float x = hi >= wz ? u * W * floorWiden(cam, z) : -wz + (u + 1.0f) * 0.5f * (hi + wz);
         float clear = 1.2f;
         for (const auto& o : agents_) {
             if (o.id == a.id) continue;
@@ -858,8 +894,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 if (len > most) px *= most / len, pz *= most / len;
                 a.ax += px;
                 a.az = std::clamp(a.az + pz, cam.floorBack, kFloorZMax);
-                const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, a.az);
-                a.ax = std::clamp(a.ax, -wx, wx);
+                a.ax = std::clamp(a.ax, leftAt(cam, a.az), rightAt(cam, a.az));
                 a.sx = a.ax;
                 a.sz = a.az;
             }
@@ -1123,8 +1158,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
         } else {
             a.held = false;
         }
-        const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, s.z);
-        s.x = std::clamp(s.x, -wx, wx);
+        s.x = std::clamp(s.x, leftAt(cam, s.z), rightAt(cam, s.z));
         s.z = std::clamp(s.z, cam.floorBack, kFloorZMax);
         a.outX = s.x;
         a.outZ = s.z;
@@ -1139,9 +1173,10 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
     // where a side stops them, forward or back.
     auto pushOut = [&](StageSpot& sp, float ux, float uz, float push) {
         const float nx = sp.x + ux * push, nz = sp.z + uz * push;
-        const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, std::clamp(nz, cam.floorBack, kFloorZMax));
+        const float zc = std::clamp(nz, cam.floorBack, kFloorZMax);
+        const float xl = leftAt(cam, zc), xr = rightAt(cam, zc);
         const float overZ = nz > kFloorZMax ? nz - kFloorZMax : nz < cam.floorBack ? cam.floorBack - nz : 0.0f;
-        const float overX = std::fabs(nx) > wx ? std::fabs(nx) - wx : 0.0f;
+        const float overX = nx > xr ? nx - xr : nx < xl ? xl - nx : 0.0f;
         sp.x = nx;
         sp.z = nz;
         if (overZ > 0) sp.x += (std::fabs(ux) > 0.05f ? (ux > 0 ? 1.0f : -1.0f) : (sp.x >= 0 ? -1.0f : 1.0f)) * overZ * 1.5f;
@@ -1185,8 +1220,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 moved = true;
             }
         for (auto& sp : out) {
-            const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, sp.z);
-            sp.x = std::clamp(sp.x, -wx, wx);
+            sp.x = std::clamp(sp.x, leftAt(cam, sp.z), rightAt(cam, sp.z));
             sp.z = std::clamp(sp.z, cam.floorBack, kFloorZMax);
         }
         if (!moved) break;
@@ -1208,8 +1242,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 if (d < 1e-4f) dx = 1, dz = 0;
                 else dx /= d, dz /= d;
                 pushOut(out[j], dx, dz, need - d);
-                const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, out[j].z);
-                out[j].x = std::clamp(out[j].x, -wx, wx);
+                out[j].x = std::clamp(out[j].x, leftAt(cam, out[j].z), rightAt(cam, out[j].z));
                 out[j].z = std::clamp(out[j].z, cam.floorBack, kFloorZMax);
             }
         }

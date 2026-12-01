@@ -4,6 +4,8 @@
 //   - wherever it flies it stays over the heads, inside the room, clear of the mirror ball, and its camera never
 //     looks back at the audience; the horizon stays level
 //   - a follow shot stays with its dancer; the parts are sane; determinism
+//   - aim: following a dancer holds the follow shot on them past bar lines, let go a new shot starts; a glance turns
+//     the camera to a dancer and back
 #include <doctest/doctest.h>
 
 #include <cmath>
@@ -159,6 +161,79 @@ TEST_CASE("drone: a follow shot stays with its dancer") {
     const View v = d.view();
     const V3 to = dance::normalize(head - v.eye);
     CHECK(dance::dot(to, v.forward) > 0.9f);
+}
+
+TEST_CASE("drone: following a dancer holds the shot on them; let go, a new one") {
+    Drone d(5);
+    Stage st = stage();
+    auto bodies = crowd();
+    Run r;
+    d.set(true);
+    fly(d, r, 4.0, st, bodies);
+    d.aim(2, -1);
+    // Held well past the 4-bar changes, on dancer 2.
+    bool held = true;
+    fly(d, r, 30.0, st, bodies, [&] { held = held && d.shot() == Shot::Follow && d.subject() == 2 && d.following() == 2; });
+    CHECK(held);
+    // On them: the camera on their middle, the drone in front and over their head.
+    const V3 mid = dance::lerp(bodies[2].rootFloor + V3{0, 0.3f, 0}, bodies[2].headCenter, 0.5f);
+    const View v = d.view();
+    CHECK(dance::dot(dance::normalize(mid - v.eye), v.forward) > 0.9f);
+    CHECK(d.position().z > bodies[2].rootFloor.z + 0.5f);
+    CHECK(d.position().y > bodies[2].headTop + 0.4f);
+    // Another dancer: on them.
+    d.aim(0, -1);
+    fly(d, r, 0.1, st, bodies);
+    CHECK(d.subject() == 0);
+    // Let go: a new shot at once, and shots change again.
+    d.aim(-1, -1);
+    fly(d, r, 1.0 / 60.0, st, bodies);
+    CHECK(d.following() == -1);
+    CHECK(d.shot() != Shot::Follow);
+    std::set<int> seen;
+    fly(d, r, 40.0, st, bodies, [&] { seen.insert(int(d.shot())); });
+    CHECK(seen.size() >= 3);
+    // A dancer gone (no parts): let go too.
+    d.aim(1, -1);
+    fly(d, r, 0.5, st, bodies);
+    CHECK(d.following() == 1);
+    bodies[1].parts.clear();
+    fly(d, r, 1.0 / 60.0, st, bodies);
+    CHECK(d.following() == -1);
+}
+
+TEST_CASE("drone: a glance turns the camera to a dancer, then back") {
+    Drone d(9);
+    Stage st = stage();
+    auto bodies = crowd();
+    Run r;
+    d.set(true);
+    fly(d, r, 4.0, st, bodies);
+    d.setShot(Shot::Overhead);  // looking down, so the dancer's face is not already in the middle of the picture
+    fly(d, r, 1.0, st, bodies);
+    const int who = 0;
+    auto onThem = [&] {
+        const View v = d.view();
+        return dance::dot(dance::normalize(bodies[who].headCenter + V3{0, 0.3f, 0} - v.eye), v.forward);
+    };
+    d.aim(-1, who);
+    CHECK(d.glancing() == 0.0f);
+    d.glance();
+    float best = -1.0f, most = 0.0f;
+    fly(d, r, 1.6, st, bodies, [&] {
+        best = std::max(best, onThem());
+        most = std::max(most, d.glancing());
+    });
+    CHECK(most == doctest::Approx(1.0f).epsilon(0.02));
+    CHECK(best > 0.93f);
+    fly(d, r, kGlanceSeconds, st, bodies);
+    CHECK(d.glancing() == 0.0f);
+    // Never looking back at the audience, glance or not.
+    d.aim(-1, who);
+    d.glance();
+    bool forwardOk = true;
+    fly(d, r, kGlanceSeconds, st, bodies, [&] { forwardOk = forwardOk && d.view().forward.z <= 0.2f + 1e-3f; });
+    CHECK(forwardOk);
 }
 
 TEST_CASE("drone: parts, lights and determinism") {

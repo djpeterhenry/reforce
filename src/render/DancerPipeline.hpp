@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <vector>
 
 #include "engine/DancerRig.hpp"
@@ -63,7 +64,7 @@ namespace reforce::render {
 struct DancerPipelineOptions {
     int msaa = 4;          // 4 | 1
     int maxParts = 8192;   // instances per frame (about 40-110 per dancer: 32 on stage with big hair, plus leavers;
-                           // and the party's props: up to 1600 confetti, 40 balloons with knots)
+                           // and the party's props: up to 4000 confetti, 64 balloons with knots)
 };
 
 // One frame of the stage (filled on the sim step, drawn at colorize).
@@ -98,6 +99,15 @@ struct DancerStage {
     // The camera drone (engine/Drone; docs/dancers-design.md "Camera drone"): its parts (drawn in the stage camera's
     // view, not in its own), and its camera, shown as a picture in picture in the bottom right corner (feed 0: none).
     std::vector<engine::dance::BodyPart> drone;
+    // Drawn over its view once the stage is in it, before it goes into the picture (Peter 2026-11-30: the guests'
+    // soap hearts, which in the stage camera's view are laid over the frame after the stage; Visualizer::stepDrone).
+    std::function<void(MTL::CommandBuffer*, MTL::Texture*)> droneOverlay;
+    // The picture goes over the frame later, by encodeDronePicture (Visualizer: after what is laid over the stage in
+    // front of the dancers, the guests' hearts and the bubble machine's bubbles, so they never cover it).
+    bool dronePictureLater = false;
+    // The views swapped (Peter 2026-11-30): the drone's view, drawn at the frame's size, is the frame, and the stage
+    // camera's finished frame (with all that encodeDronePicture's caller laid over it) goes in the picture.
+    bool droneSwap = false;
     struct DroneCam {
         float feed = 0;  // 0..1: the picture coming in (static, torn lines) .. clear
         engine::dance::V3 eye{0, 1.5f, 2.0f}, forward{0, 0, -1}, up{0, 1, 0};
@@ -108,6 +118,11 @@ struct DancerStage {
         double time = 0;  // seconds (the static)
     } droneCam;
 };
+
+// Where stage point `p` is in the drone's view (`aspect` its width over height, as its targets): u, v 0..1 from the
+// top left, and how many view heights one stage unit spans there. False behind its lens.
+bool projectDroneView(const DancerStage::DroneCam& c, double aspect, engine::dance::V3 p, double& u, double& v,
+                      double& heightsPerUnit);
 
 class DancerPipeline {
 public:
@@ -126,11 +141,19 @@ public:
     // The camera drone's view (its own size, BGRA8): drawn by the last encode (tests: its picture alone).
     bool lastDroneView() const { return lastDroneView_; }
     MTL::Texture* droneView() const { return droneTarget_; }
+    // The picture in picture over `output` (DancerStage::dronePictureLater): only when the last encode drew its view.
+    // Swapped (DancerStage::droneSwap): `output` (the stage camera's finished frame) goes in the picture and the
+    // drone's full-size view becomes the frame.
+    void encodeDronePicture(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha);
+    // Whether the last encode drew the drone's view at the frame's size (swapped), and that view.
+    bool lastDroneSwap() const { return lastDroneSwap_; }
+    MTL::Texture* droneFullView() const { return droneFull_[0]; }
     // Where the picture in picture goes in the frame (pixels: x0, y0, x1, y1).
     std::array<float, 4> pipRect() const;
 
 private:
-    void encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha);
+    void encodeDroneComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha,
+                              MTL::Texture* picture = nullptr, bool marks = false);
 
     MTL::Device* device_;
     uint32_t width_, height_;
@@ -190,6 +213,11 @@ private:
     MTL::Texture* droneDepth_ = nullptr;
     MTL::Texture* droneDist_ = nullptr;
     MTL::Texture* droneMsaaDist_ = nullptr;
+    // Swapped views: the drone's view at the frame's size (color, MSAA color, opaque, MSAA opaque, depth, distance,
+    // MSAA distance), and a copy of the finished frame (mipmapped) for the picture.
+    MTL::Texture* droneFull_[7] = {};
+    MTL::Texture* frameCopy_ = nullptr;
+    bool lastDroneSwap_ = false;
     MTL::RenderPipelineState* roomPso_ = nullptr;
     MTL::RenderPipelineState* pipPso_ = nullptr;
     MTL::RenderPipelineState* pipAlphaPso_ = nullptr;

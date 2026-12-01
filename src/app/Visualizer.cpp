@@ -179,6 +179,20 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         } catch (const std::exception& e) {
             rlog("[reforce] dancers unavailable: %s\n", e.what());
         }
+        // The guests' hearts in the camera drone's picture (sized to its view).
+        if (dancers_ && soap_ && dancers_->droneView()) {
+            try {
+                droneSoap_ = std::make_unique<render::BubblePipeline>(pipeline_->device(),
+                                                                      uint32_t(dancers_->droneView()->width()),
+                                                                      uint32_t(dancers_->droneView()->height()));
+                if (dancers_->droneFullView())
+                    droneSoapFull_ = std::make_unique<render::BubblePipeline>(
+                        pipeline_->device(), uint32_t(dancers_->droneFullView()->width()),
+                        uint32_t(dancers_->droneFullView()->height()));
+            } catch (const std::exception& e) {
+                rlog("[reforce] hearts in the drone's view unavailable: %s\n", e.what());
+            }
+        }
         danceFloor_ = opts.prefs.dancerFloor;
         guestsOn_ = opts.prefs.guestsEnabled;
         guestsUrl_ = opts.prefs.guestsUrl;
@@ -573,6 +587,7 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepStageFx(t);
     stepDrone(t);
     stepBubbleMachine(t);
+    stepDroneSoap();
     stepBody(t);  // hand trails join the line segments
     timings_.segments = segments_.size();
 
@@ -703,16 +718,20 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // stays behind the dancers); the frame is opaque from here on.
     if (backdrop) encodeBackdrop(cmd, output);
     // Dancers (PLAN 5P): in full color over the finished frame, lit by it.
-    if (dancers_ &&
+    const bool dancersDrawn =
+        dancers_ &&
         (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any()) &&
-        stage_.opacity > 0.001f)
-        dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
+        stage_.opacity > 0.001f;
+    if (dancersDrawn) dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
     // ... and the ones in front of them (they bend and mirror the dancers too).
     if (soap_ && heartsShow_ && guestHearts_)
         soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, &heartsFront_, true);
     if (soap_ && machineShow_ && machineBubbles_)
         soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha && !backdrop, &machineFront_, true);
     encodeNameTags(cmd, output);
+    // The camera drone's picture in picture over all of the stage's (Peter 2026-11-30: the bubbles in front of the
+    // dancers were laid over it); the lyrics and now playing still go on top.
+    if (dancersDrawn) dancers_->encodeDronePicture(cmd, output, stage_, trackAlpha && !backdrop);
     encodeLyrics(cmd, output);
     encodeNowPlaying(cmd, output);
 }

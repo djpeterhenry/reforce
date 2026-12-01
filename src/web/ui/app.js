@@ -2122,6 +2122,11 @@
           <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
           <button class="toggle" id="dnDrone" aria-pressed="false" title="A little camera drone flies in over the dancers; what its camera sees shows as a picture in picture in the bottom right corner. A new shot every 4 bars: overhead, fly-through, orbit, reveal, follow (shown here while it flies). Its downwash pushes the fog away and blows the balloons and confetti about. Off: it flies up and away (beatset drone; not saved)">Drone</button>
         </div>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnDroneBust" aria-pressed="false" title="While the drone flies: when a dancer busts a move, it follows them (the follow shot, a little higher and further back so their floor work stays in the picture) from a bar before the bust until it ends, then goes back to its usual shots (beatset dronebust; not saved)">Drone follows busts</button>
+          <button class="toggle" id="dnDroneHearts" aria-pressed="false" title="While the drone flies: when someone on stage sends a heart, its camera turns to the heart and them for a few seconds (drifting over in front of it), then back to its shot. Hearts from guests not on stage are not looked at (beatset droneheart; not saved)">Drone looks at hearts</button>
+          <button class="toggle" id="dnDroneSwap" aria-pressed="false" title="Swap the views: while the drone flies (once its picture is fully in), what its camera sees fills the frame and the usual view of the dance floor goes in the picture in the corner. Back as usual when it leaves or this is off (beatset droneswap; not saved)">Swap drone view</button>
+        </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
           <span>Spots</span><select id="dnBallColor">
             <option value="white">White</option><option value="visuals">Visuals' colors</option>
@@ -2205,6 +2210,9 @@
     beatToggle($('#dnBall', box), 'mirrorball');
     beatToggle($('#dnFog', box), 'fog');
     beatToggle($('#dnDrone', box), 'drone');
+    beatToggle($('#dnDroneBust', box), 'dronebust');
+    beatToggle($('#dnDroneHearts', box), 'droneheart');
+    beatToggle($('#dnDroneSwap', box), 'droneswap');
     beatToggle($('#dnCo2Drops', box), 'co2drops');
     $('#dnCo2', box).addEventListener('click', () => bset('co2', 'fire'));
     $('#dnCo2Chase', box).addEventListener('click', () => bset('co2', 'chase'));
@@ -2419,6 +2427,9 @@
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
     $('#dnDrone').setAttribute('aria-pressed', String(!!r.danceDrone));
     setText($('#dnDrone'), r.danceDrone && r.danceDroneShot ? `Drone · ${r.danceDroneShot}` : 'Drone');
+    $('#dnDroneBust').setAttribute('aria-pressed', String(!!r.danceDroneBust));
+    $('#dnDroneHearts').setAttribute('aria-pressed', String(!!r.danceDroneHearts));
+    $('#dnDroneSwap').setAttribute('aria-pressed', String(!!r.danceDroneSwap));
     $('#dnCo2Drops').setAttribute('aria-pressed', String(!!r.danceCo2Drops));
     // Max dancers 0: no new characters (stream guests only).
     for (const b of document.querySelectorAll('#dnNew button')) {

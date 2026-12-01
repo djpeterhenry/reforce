@@ -645,6 +645,18 @@ BubblePipeline::BubblePipeline(SolidPipeline& solids) {
         width_ = uint32_t(solids.target(0)->width());
         height_ = uint32_t(solids.target(0)->height());
     }
+    init();
+}
+
+BubblePipeline::BubblePipeline(MTL::Device* device, uint32_t width, uint32_t height) {
+    if (!device) throw std::runtime_error("no device");
+    device_ = device->retain();
+    width_ = std::max<uint32_t>(1, width);
+    height_ = std::max<uint32_t>(1, height);
+    init();
+}
+
+void BubblePipeline::init() {
     MTL::Library* lib = compileLibrary(device_, kBubbleShaders, "reforce.bubbles");
     copyPso_ = makePso(device_, lib, "bubble_full_vs", "bubble_copy_fs", "bubbles copy");
     bubblePso_ = makePso(device_, lib, "bubble_vs", "bubble_fs", "bubbles");

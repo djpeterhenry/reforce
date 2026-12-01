@@ -5,16 +5,21 @@
 // as extra body parts (render/DancerPipeline), so they share the dancers' depth, light, outlines, floor reflection and
 // shadows.
 //
+//   - Both cover all of the floor that shows (the wall of visuals to the frame's bottom edge, side to side).
 //   - Confetti: small paper strips (some metallic) fall from above the frame over the floor, tumbling and fluttering
 //     (slower while they lie flat to the air), land and lie flat on the floor, and stay. A dancer's foot shuffling
 //     through kicks them up again. Cleared: they shrink away.
 //   - Balloons: glossy party balloons float down slowly (air-filled: heavy drag), bounce on the floor, roll, bump each
 //     other, and are knocked around by every moving body part (each part's capsule, with its velocity from the last
 //     step). Kept on the floor's area. Cleared: they pop.
+//   - A light breeze (Peter 2026-11-30): slow swirling eddies drifting across the floor (curl noise: neighbors drift
+//     different ways and circle round; never piling them up) nudge the balloons around on the floor a little; a balloon kicked off the floor (past the frame's sides or bottom edge) now and then catches a
+//     gust that carries it back on, towards the dancers.
 //
 // Time: fixed substeps (kSubstep) for the flight; contacts with the dancers once per step (the bodies move per step).
 // Seeded: the same drops and the same bodies give the same props.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -24,10 +29,15 @@
 namespace reforce::engine::party {
 
 inline constexpr double kSubstep = 1.0 / 120.0;
-inline constexpr int kMaxConfetti = 1600;  // more: the oldest shrink away
-inline constexpr int kMaxBalloons = 40;    // more: the oldest pop
-inline constexpr int kConfettiDrop = 900;  // pieces in one drop (beatset confetti with no number)
-inline constexpr int kBalloonDrop = 24;    // balloons in one drop
+// Peter 2026-11-30: "cover the entire dance floor": drops spread over all of the floor that shows (the wall of
+// visuals to the frame's bottom edge, side to side), more of them (were 900 / 24, at most 1600 / 40).
+inline constexpr int kMaxConfetti = 4000;   // more: the oldest shrink away
+inline constexpr int kMaxBalloons = 64;     // more: the oldest pop
+inline constexpr int kConfettiDrop = 2400;  // pieces in one drop (beatset confetti with no number)
+inline constexpr int kBalloonDrop = 44;     // balloons in one drop
+// How far past the floor that shows (out past the frame's sides and bottom edge) a kicked balloon may roll; the
+// breeze's gusts bring it back on now and then (Peter 2026-11-30).
+inline constexpr float kBalloonOffFloor = 0.7f;
 
 // Where things may be (from the stage camera; Visualizer::stepParty).
 struct Stage {
@@ -35,7 +45,15 @@ struct Stage {
     float eyeZ = 4.0f;       // the camera's z (the visible width grows towards the back as (eyeZ - z) / eyeZ)
     float zBack = -0.75f, zFront = 0.3f;  // where dancers may stand
     float ceiling = 2.0f;    // the world height of the frame's top edge over z = 0
+    // The floor that shows, where drops land: from the wall of visuals to where the frame's bottom edge meets the
+    // floor, and side to side as wide as the frame is there (but at most floorHalfWidth: the disco floor's edge).
+    float wallZ = -2.0f;
+    float floorFront = 0.6f;
+    float floorHalfWidth = 2.1f;
+    float ceilingWall = 2.4f;  // the world height of the frame's top edge over the wall (it is a straight line in z)
     float halfWidthAt(float z) const;
+    float floorHalfWidthAt(float z) const { return std::min(halfWidthAt(z), floorHalfWidth); }
+    float ceilingAt(float z) const;
 };
 
 struct Confetto {
@@ -63,6 +81,9 @@ struct Balloon {
     float age = 0;
     float pop = -1;          // < 0: whole; >= 0 seconds since it popped (after `wait`)
     float wait = 0;
+    // A gust carrying it back on the floor after it was kicked off (the breeze): seconds left (<= 0: none), seconds
+    // into it, its direction on the floor (x, z).
+    float gust = 0, gustAge = 0, gustX = 0, gustZ = 0;
 };
 
 class Party {
@@ -92,11 +113,19 @@ public:
     std::int64_t kicks() const { return kicks_; }
     std::int64_t hits() const { return hits_; }
     std::int64_t blown() const { return blown_; }  // confetti lifted off the floor by blow (tests)
+    std::int64_t gusts() const { return gusts_; }  // gusts that took a balloon back on the floor (tests)
+    // How far balloon `b` is off the floor that shows (<= 0: on it).
+    static float offFloor(const Stage& st, const Balloon& b);
+    // The breeze at floor point (x, z) now (stage units a second squared on a balloon resting there; tests).
+    dance::V3 breeze(float x, float z) const;
 
 private:
     void release(const Stage& st, double dt);
     void spawnConfetto(const Stage& st);
     void spawnBalloon(const Stage& st);
+    // A point on the floor that shows, even over its area (z weighted by the width there), `in` from its edges.
+    // `depth` 0..1 (from the wall to the front): at that depth instead of a random one.
+    void floorPoint(const Stage& st, float in, float& x, float& z, float depth = -1.0f);
     void flyConfetti(const Stage& st, double h);
     void flyBalloons(const Stage& st, double h);
     void touchDancers(const Stage& st, const dance::BodyOut* bodies, int bodyCount, double dt);
@@ -106,12 +135,19 @@ private:
     std::vector<Confetto> confetti_;
     std::vector<Balloon> balloons_;
     int confettiQueue_ = 0, balloonQueue_ = 0;
+    int confettiHere_ = 0, balloonsHere_ = 0;
+    double balloonDepth_ = 0;  // balloons' depths: a golden-ratio sequence (a few dozen still spread wall to front)  // not going (gone / pop < 0), counted at each release
     double confettiRate_ = 0, balloonRate_ = 0, confettiCarry_ = 0, balloonCarry_ = 0;
     double carry_ = 0;  // substep remainder
     // The bodies' parts (segment ends) and feet at the last step, for their velocities.
     std::vector<std::vector<std::array<dance::V3, 2>>> prevParts_;
     std::vector<std::array<dance::V3, 2>> prevFeet_;
-    std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0;
+    std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0, gusts_ = 0;
+    double breezeTime_ = 0;
+    // The breeze's swirls (seeded): plane waves of a stream function, each a direction (cos, sin), a wavenumber, a
+    // speed (rad / s) and a phase.
+    static constexpr int kBreezeWaves = 7;
+    float breezeWave_[kBreezeWaves][5] = {};
 };
 
 }  // namespace reforce::engine::party

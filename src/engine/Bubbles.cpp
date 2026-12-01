@@ -279,6 +279,19 @@ std::uint32_t Sim::blowHeart(double x, double y, double r, double vx, double vy,
     return b.id;
 }
 
+bool Sim::moveHeart(std::uint32_t id, double x, double y, double r) {
+    Bubble* a = find(id);
+    if (!a || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(r) || !(r > 0)) return false;
+    Bubble* b = a->mate ? find(a->mate) : nullptr;
+    const double mx = b ? 0.5 * (a->x + b->x) : a->x, my = b ? 0.5 * (a->y + b->y) : a->y;
+    const double dr = b ? 0.5 * (drawnRadius(*a) + drawnRadius(*b)) : drawnRadius(*a);
+    if (!(dr > 0)) return false;
+    const double k = r / dr;
+    for (Bubble* h : {a, b})
+        if (h) reposition(h->id, x + (h->x - mx) * k, y + (h->y - my) * k, h->r * k, h->tag);
+    return true;
+}
+
 void Sim::reposition(std::uint32_t id, double x, double y, double r, double tag) {
     Bubble* b = find(id);
     if (!b || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(r) || !(r > 0) || !std::isfinite(tag)) return;
@@ -315,6 +328,13 @@ void Sim::popNow(std::uint32_t id) {
     line -= ((line % 4) + 4) % 4;
     ++tally_.touchPops;
     startPop(*b, line, curBeat_, false, mix64(settings_.seed ^ (std::uint64_t(id) * 0x9e3779b97f4a7c15ull) ^ std::uint64_t(done_)));
+}
+
+void Sim::nudge(std::uint32_t id, double dvx, double dvy) {
+    Bubble* b = find(id);
+    if (!b || b->pop >= 0 || !std::isfinite(dvx) || !std::isfinite(dvy)) return;
+    b->vx = std::clamp(b->vx + dvx, -2.0, 2.0);
+    b->vy = std::clamp(b->vy + dvy, -2.0, 2.0);
 }
 
 void Sim::planPop(std::uint32_t id) {

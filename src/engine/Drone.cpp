@@ -83,6 +83,8 @@ void Drone::set(bool on) {
             time_ = 0;
             started_ = false;  // placed off the frame on the first step
             feed_ = 0;
+            following_ = false;
+            glanceLeft_ = 0;
         } else {
             phase_ = Phase::Flying;  // turned back on while leaving: back to work
             phaseTime_ = 0;
@@ -96,6 +98,19 @@ void Drone::set(bool on) {
 void Drone::setShot(Shot s) {
     shot_ = s;
     shotForced_ = true;
+}
+
+void Drone::aim(int follow, int glanceAt, const V3* glancePoint) {
+    follow_ = follow;
+    glanceAt_ = glanceAt;
+    hasGlancePoint_ = glancePoint != nullptr;
+    if (glancePoint) glancePoint_ = *glancePoint;
+}
+
+void Drone::glance(double seconds) {
+    // Again while one runs: the camera is already there, so it stays turned (no dip back towards the shot).
+    glanceTime_ = glanceLeft_ > 0 ? std::max(glanceTime_, 0.4) : 0.0;
+    glanceLeft_ = std::max(0.0, seconds);
 }
 
 void Drone::pickShot(double beat, const Crowd& crowd, int bodyCount) {
@@ -186,6 +201,14 @@ V3 Drone::goal(const Stage& st, const Crowd& crowd, const BodyOut* bodies, int b
         // Hovering in front of one dancer and a little above, staying with them.
         const V3 head = who ? who->headCenter : V3{crowd.cx, 0.85f, crowd.cz};
         const float top = who ? who->headTop : 1.0f;
+        if (following_) {
+            // Held on them (aim: busting a move): a little higher and further back, on their middle, so floor work
+            // (the head low, legs swinging wide) stays in the picture.
+            const V3 root = who ? who->rootFloor : V3{crowd.cx, 0.0f, crowd.cz};
+            g = {root.x + 0.4f * side_, std::max(lo + 0.15f, top + 0.75f), root.z + 1.25f};
+            look = dance::lerp(root + V3{0, 0.3f, 0}, head, 0.5f);
+            break;
+        }
         g = {head.x + 0.3f * side_, std::max(lo, top + 0.5f), head.z + 0.95f};
         look = head - V3{0, 0.22f, 0};
         break;
@@ -237,6 +260,22 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
         started_ = true;
         pickShot(beat, crowd, bodyCount);
     }
+    // Following one dancer (aim): the follow shot on them, held while they are set; let go, a new shot at once.
+    const bool canFollow = follow_ >= 0 && follow_ < bodyCount && !bodies[follow_].parts.empty();
+    if (phase_ != Phase::Leaving && canFollow) {
+        if (!following_ || subject_ != follow_) {
+            following_ = true;
+            side_ = rand01() < 0.5f ? -1.0f : 1.0f;
+        }
+        shot_ = Shot::Follow;
+        subject_ = follow_;
+        shotStart_ = beat;
+        shotEnd_ = beat + kShotBeats;
+        shotForced_ = false;  // (the follow comes first)
+    } else if (following_) {
+        following_ = false;
+        if (phase_ != Phase::Leaving) pickShot(beat, crowd, bodyCount);
+    }
     if (phase_ != Phase::Leaving && (beat >= shotEnd_ || shotForced_)) pickShot(beat, crowd, bodyCount);
     if (subject_ >= bodyCount || (subject_ >= 0 && bodies[subject_].parts.empty())) {
         subject_ = -1;
@@ -249,6 +288,38 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
 
     V3 look{0, 0.5f, st.wallZ};
     V3 g = goal(st, crowd, bodies, bodyCount, look);
+    // A glance: the camera turns to that dancer and looks up with what rises over them, then back (eased in and out).
+    if (glanceLeft_ > 0) {
+        glanceTime_ += dt;
+        glanceLeft_ = std::max(0.0, glanceLeft_ - dt);
+    }
+    glanceW_ = 0;
+    const bool glanceBody = glanceAt_ >= 0 && glanceAt_ < bodyCount && !bodies[glanceAt_].parts.empty();
+    if (glanceLeft_ > 0 && phase_ != Phase::Leaving && (glanceBody || hasGlancePoint_)) {
+        glanceW_ = smooth(float(glanceTime_ / 0.4)) * smooth(float(glanceLeft_ / 0.7));
+        // Both in the picture: aimed a little under the point (the heart), towards the sender's head under it, as
+        // long as that still keeps the point in the top part of the picture (54 degrees high: about 20 above the
+        // middle is safe); with no point, a little over their head.
+        V3 at;
+        if (hasGlancePoint_ && glanceBody) {
+            const V3 head = bodies[glanceAt_].headCenter;
+            const float dist = std::max(0.3f, dance::length(glancePoint_ - p_));
+            const float room = std::tan(20.0f * kPi / 180.0f) * dist;  // how far under the point it may aim
+            const V3 down = head - glancePoint_;
+            const float dl = dance::length(down);
+            at = dl > 1e-4f ? glancePoint_ + down * (std::min(dl * 0.5f, room) / dl) : glancePoint_;
+        } else if (hasGlancePoint_) {
+            at = glancePoint_;
+        } else {
+            at = bodies[glanceAt_].headCenter + V3{0, 0.12f + 0.2f * float(std::min(glanceTime_, 2.5)), 0};
+        }
+        look = dance::lerp(look, at, glanceW_);
+        // ... and drifts over to a spot in front of it, a little above and to the shot's side (hearts drift
+        // towards the audience: a turn alone would lose them behind it, where its camera never looks).
+        const V3 subject = hasGlancePoint_ ? glancePoint_ : at;
+        const V3 spot{subject.x + 0.45f * side_, subject.y + 0.25f, subject.z + 1.45f};
+        g = dance::lerp(g, spot, 0.75f * glanceW_);
+    }
     if (phase_ == Phase::Leaving) {
         // Up and out over the other side of the frame.
         g = {-entrySide_ * st.halfWidthAt(-0.6f) * 1.4f, st.ceiling + 1.0f, -0.6f};
@@ -304,7 +375,7 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
 
     // The gimbal: the camera turns smoothly towards where the shot looks.
     const V3 want = limitForward(look - p_);
-    camFwd_ = limitForward(turnTowards(camFwd_, want, 1.0f - std::exp(-df * 3.2f)));
+    camFwd_ = limitForward(turnTowards(camFwd_, want, 1.0f - std::exp(-df * (3.2f + 3.0f * glanceW_))));
 
     // The body: tilted into its acceleration (thrust = acceleration + gravity, exaggerated), facing where it films.
     const V3 thrust = dance::normalize(accel_ + V3{0, 6.0f, 0});

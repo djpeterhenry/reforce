@@ -18,6 +18,9 @@
 //   - The camera is on a gimbal: it turns smoothly on its own and keeps the horizon level (looking straight down, the
 //     top of the picture is towards the wall).
 //   - Downwash: under it the low fog is pushed away and balloons and confetti are blown about (Visualizer).
+//   - Options (Peter 2026-11-30; the Visualizer decides who, the drone how): follow one dancer (a dancer busting a
+//     move): the follow shot on them, framed for floor work, held until let go (then a new shot); and a glance: the
+//     camera turns briefly to one dancer and up a little (where a heart someone sent rises), then back to the shot.
 //
 // Stage units: the dancers' world (x right, y up, z towards the camera, the floor at y = 0, a dancer about 1 tall).
 
@@ -46,6 +49,7 @@ inline constexpr int kShots = 5;
 const char* shotName(Shot s);
 inline constexpr double kShotBeats = 16;  // 4 bars
 inline constexpr float kSize = 1.3f;      // the drone's size (1: about 0.36 across the props; a dancer is about 1 tall)
+inline constexpr double kGlanceSeconds = 3.5;  // how long a glance holds (turning there and back included)
 
 // The drone's camera (gimbal stabilized): where it is, where it looks, which way is up in its picture.
 struct View {
@@ -70,6 +74,18 @@ public:
     Shot shot() const { return shot_; }
     // This shot now, until the next change (tests; beatset droneshot).
     void setShot(Shot s);
+
+    // Who to film, set before each step (body indices into step's bodies; -1: nobody). `follow`: the follow shot on
+    // that dancer, held while set (framed for floor work: their whole body, from a little higher and further back);
+    // let go, a new shot starts at once. `glanceAt`: the dancer a glance (below) looks at; `glancePoint`: what it
+    // looks at with them (a heart they sent rising over them; null: a little over their head).
+    void aim(int follow, int glanceAt, const dance::V3* glancePoint = nullptr);
+    // Turns the camera for kGlanceSeconds to the glance dancer and point (aim), framed on both (the point in the
+    // upper part of the picture, the dancer under it), then back to the shot. Again while one runs: starts over.
+    void glance(double seconds = kGlanceSeconds);
+    int following() const { return following_ ? subject_ : -1; }
+    // 0..1: how far the camera is turned to the glance now (0: none running).
+    float glancing() const { return glanceW_; }
 
     // beat: the running beat count; beatsPerSecond: the tempo (<= 0: 2). bodies[0 .. bodyCount): the dancers.
     void step(double dt, double beat, double beatsPerSecond, const Stage& st, const dance::BodyOut* bodies,
@@ -120,6 +136,12 @@ private:
     float strobe_ = 0, rec_ = 0;
     dance::Frame frame_;
     bool started_ = false;
+    int follow_ = -1, glanceAt_ = -1;
+    bool hasGlancePoint_ = false;
+    dance::V3 glancePoint_{0, 0, 0};
+    bool following_ = false;
+    double glanceTime_ = 0, glanceLeft_ = 0;  // seconds into / left of the glance
+    float glanceW_ = 0;
 };
 
 }  // namespace reforce::engine::drone

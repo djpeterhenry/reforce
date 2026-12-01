@@ -1321,14 +1321,20 @@ body parts (`DancerStage::props`, packed after the dancers), so they get the dan
 them per pixel), light from the visuals, outlines, the floor's reflection and its blob shadows (`extraShadows`, shared
 with the guests' hearts; kMaxShadows 160).
 
-- **Confetti** (900 a drop, released over 1.5 s; at most 1600, more: the oldest shrink away): paper strips 3-4.5 x
-  1.4-2 cm-ish (stage units .03-.045 x .014-.02), flat capsules (scaleZ .12), party colors, one in five metallic (the
-  lame fabric). They start just above the frame's top edge over the whole floor (from the camera: `Stage::ceiling`
-  from the frame's top at z = 0, the width widening towards the back), tumble about a seeded axis (5-12 rad/s), fall at
+- **The whole floor** (Peter 2026-11-30: "cover the entire dance floor"; it was only the strip the dancers stand on):
+  drops land on all of the floor that shows, from the wall of visuals (z -2) to where the frame's bottom edge meets the
+  floor (bisected from the stage camera, about z .6), side to side as wide as the frame is at each depth but no wider
+  than the disco floor's opaque edge (1.3 x the half width at z = 0). Confetti is even over that area (rejection
+  sampling: the back is wider); balloons are spread in depth by a golden-ratio sequence (so 44 always reach the front
+  and the back), even across. Each starts just above the frame's top edge at its own depth (`Stage::ceilingAt`: the
+  edge's height at z = 0 and at the wall, a straight line between).
+- **Confetti** (2400 a drop, released over 1.5 s; at most 4000, more: the oldest shrink away; were 900 / 1600):
+  paper strips 3-4.5 x 1.4-2 cm-ish (stage units .03-.045 x .014-.02), flat capsules (scaleZ .12), party colors, one
+  in five metallic (the lame fabric). They start just above the frame's top edge (above), tumble about a seeded axis (5-12 rad/s), fall at
   .2-.48 a second (slower while their face meets the air) and flutter sideways; on the floor they lie flat at a random
   turn and stay. A foot within 7 cm, low (under .1) and moving at .35-8 a second kicks them up (60 % of the foot's
   speed, .5-1.1 up, a fast tumble), and they land again. Clear: they shrink away over 1.2 s, staggered.
-- **Balloons** (24 a drop over 1.6 s; at most 40, more: the oldest pop): radius .105-.135 (a bit bigger than a
+- **Balloons** (44 a drop over 1.6 s; at most 64, more: the oldest pop; were 24 / 40): radius .105-.135 (a bit bigger than a
   head): one part, a sphere stretched 8 % along its axis (narrowed to .92 across: an egg, no seams; Peter 2026-11-28:
   the first try, a capsule with a bigger top end, read as two spheres), and a tied neck under it (pinched, a little
   ring at the end). Glossy latex (fabric 5 in the stage shader): smooth light with no toon step (the dancers' two-band
@@ -1336,17 +1342,38 @@ with the guests' hearts; kMaxShadows 160).
   edge in the visuals split a balloon down the middle), the color glowing through at the edges, a small sharp
   highlight with a soft halo and a dimmer second one; party colors, 15 % gold or silver foil. Air-filled: gravity .9 against drag 2 (terminal
   ~.45 a second); on the floor they bounce (.55) and roll (friction, the spin following the roll); soft walls keep them
-  on the floor's area; they push each other apart. Every dancer's body part is a capsule: a balloon inside one is
+  on the floor that shows (the wall of visuals at the back, a little past the frame's bottom edge in front); they push each other apart. Every dancer's body part is a capsule: a balloon inside one is
   pushed out and bounces off the part's own velocity there (from its ends at the last step; restitution .6, a glancing
   touch drags it a little and sets it spinning), so arms, heads and kicking feet knock them around. They keep turning
-  back to knot-down slowly. Clear: they pop (a quick swell, gone), staggered over a second.
+  back to knot-down slowly.
+- **A light breeze** (Peter 2026-11-30: "a light breeze that nudges the balloons around on the ground... a chance of
+  getting back on the dance floor after they're kicked off"; then "more swirly and random... still doesn't need to be
+  strong"; Party::breeze): curl noise. A stream function made of seven seeded plane waves (wavelengths 1.4-3.4, each
+  drifting at its own .12-.42 rad / s), the wind its curl: eddies a dancer or two across that drift and change over
+  seconds, with no sources or sinks, so neighboring balloons go different ways and circle round instead of piling up.
+  About .075 stage units a second squared on a resting balloon (Peter: "just a bit stronger"; was .05; half that in
+  the air), two or three centimeters a second. And a gentle pull in from the edges (Peter: "nudges balloons towards
+  the center of the dance floor", then "doesn't need to be all towards the very center, but could just be somewhat
+  towards the center left/right and towards the center front/back"; a first try pulling to one point gathered them
+  into a cluster in a minute and a half): left/right and front/back each on its own, none in the middle 45 % of the
+  floor that shows that way, growing to .025 a second squared at its edge, on balloons on the floor. Over a few
+  minutes balloons drift off the edges into the middle of the floor (of 44, those outside its middle from about 29 to
+  20), spread over it and still swirling; the dancers kick them out again. (The first breeze turned one direction slowly: they all
+  drifted together.) Kicked balloons may now roll off the floor that shows, up to .7
+  (kBalloonOffFloor) past the frame's sides or bottom edge (the wall still stops them at the back). Off it and resting,
+  a balloon has a .12 a second chance (once in 8 s or so) of catching a gust back on: 3-5 s, eased in and out, .45 a
+  second squared towards a seeded spot across the dancers' part of the floor (often enough to bring it back; else
+  another later). Clear: they pop (a quick swell, gone), staggered over a second.
 - Substeps 1/120 s for the flight, contacts with the bodies once per step; seeded and deterministic; tested
-  (test_engine_party.cpp).
+  (test_engine_party.cpp, a drop covering every part of the floor too). A full floor (4000 confetti, 64 balloons, the
+  drone blowing) costs about .13 ms CPU a frame; the props are 4128 of the stage pass's 8192 parts (32 dancers with
+  long hair are about 3500). Balloon shadows come after the dancers' in the 160 shadow slots, so with a big crowd the
+  last balloons go without.
 
 ## Mirror ball, low fog and CO2 (Peter 2026-11-28)
 
 Special moments for the dance floor, set off by hand from the Dancers card (**Mirror ball**, **Fog**, **CO₂**, **CO₂
-chase**, **CO₂ on drops**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`, `co2drops`; session only). Picked
+chase**, **CO₂ on drops**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`, `co2drops`; session only; CO₂, sparks and lasers on drops are on to start, Peter 2026-11-30). Picked
 by Peter from a list of ideas ("make them cool"). `engine/StageFx` decides where things are and when (pure, unit-tested:
 tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pass and one pass after it
 (tests/test_render_dancers.cpp checks the spots, the fog and a jet on the GPU).
@@ -1483,6 +1510,12 @@ rule above (refused with nobody dancing, gone with the last dancer).
 - **Downwash** (Fog::blow, Party::blow): under it the low fog is pushed away (a patch .3 + .12 x its height across,
   stronger the lower it flies), balloons in the cone of air under it are pushed down and out, confetti in the air is
   blown out and confetti lying under it is lifted now and then.
+- **The bubble machine's bubbles** (Peter 2026-11-30: "add interactivity between the drone and the bubbles";
+  Visualizer::stepBubbleMachine, from each bubble's stage point): in the same cone of air under it they are pushed down
+  and out (up to 5 stage units a second squared down and 4 out, times the downwash's strength there; turned into
+  frame heights at the bubble's depth and added to its velocity, Sim::nudge, which fades into its own drift in under
+  a second: soap bubbles are much lighter than balloons), and one it flies into (its middle within the bubble's radius
+  + .25, about its props' reach) pops.
 - **Its view** (render/DancerPipeline): the same stage drawn a second time from its camera (54 degrees high) into its
   own targets, a quarter of the frame's width, 16:9, 4x MSAA, before the stage is composited (so the visuals are still
   alone in the frame). Its own parts are left out; the dancers' reflections are left out (the floor still mirrors the
@@ -1500,9 +1533,68 @@ rule above (refused with nobody dancing, gone with the last dancer).
   sparks' light; faint truss lines cross the ceiling.
 - **The picture in picture** (pip_fs): bottom right, a quarter of the frame's width, 16:9, 3 % of the height in from the
   edges: rounded corners, a thin light edge and a soft shadow, the middle a little magnified like a wide lens, a
-  vignette, viewfinder corners and a small cross, a blinking red dot and REC. While the signal comes in (the first half
+  vignette, viewfinder corners (the small cross in the middle was taken out, Peter 2026-11-30), a blinking red dot and REC. While the signal comes in (the first half
   second) static and lines torn sideways. It fades with Hide dancers; with the Syphon alpha it is opaque.
+- **Nobody dances behind the picture** (Peter 2026-11-30: "nudge dancers so they don't dance behind it"): while it
+  shows, Mingle::setKeepOut gets its top left corner (a little room added); Mingle's floor then stops short of it on
+  the right at each depth (Mingle::rightAt: clearOfCorner, a dancer a box .38 either side of their spot, arms out, from
+  the floor to 1.15, moved left until its right edge meets the corner; never narrower than .6 from the left end), and
+  every place Mingle bounds x (new spots, walks, spacing, room for floor work) uses it, so the crowd plans, spreads and
+  spaces itself in the room left and walks over. (Adjusting the spots after Mingle did not work: clamping piled the
+  right-hand dancers into a clump, and squeezing the row compounded every frame, since Mingle plans from where they
+  stand.) Picture gone: the whole floor again.
+- **Swap the views** (Peter 2026-11-30: "an option to swap the main camera view and the drone pip view"; the Dancers
+  card's **Swap drone view**, `beatset droneswap on|off`, session only, off to start): once its picture is fully in
+  (a cut) and until it leaves, DancerStage::droneSwap draws its view at the frame's size into its own full-size
+  targets (droneFull_, MSAA and depth memoryless where the GPU can; the soap over it by droneSoapFull_, a
+  BubblePipeline at that size). encodeDronePicture then copies the finished stage camera frame (with the hearts,
+  bubbles and name tags laid over it) to frameCopy_ (mipmapped), copies the drone's view in as the frame and draws the
+  copy in the picture; the lyrics and now playing still go on top. The viewfinder marks go with the drone's view
+  (Peter 2026-11-30: "the white corners shouldn't be in the pip view when it's the main view... both the white
+  corners and the rec dot should be in the main view"): swapped, pip_fs draws them alone over the whole frame at
+  twice the picture's size (P.q.w 2), before the picture, and the stage camera's picture has none (P.q.w 1). The dancers' keep-out is off while
+  swapped (the picture then covers the drone's view, not theirs). Memory at 1080p: about 25 MB more on the GPU (and 11
+  MB for the full-size soap copy); while swapped about one stage pass more.
 - Cost at 1920x1080 (offline, five dancers): about .05 ms GPU more than the stage alone (the view is 480 x 270).
 - Snapshot sheets of every shot (the frame and the drone's view): `REFORCE_DRONE_VIEWS=dir reforce_render_tests
   -tc="*drone views*" --no-skip` (REFORCE_DRONE_FOG=1: in the low fog; REFORCE_DRONE_FULL=1: full frames too).
+- **Options** (Peter 2026-11-30: "an option where the drone follows a dancer that is doing bust a move" and "briefly
+  turn to look at someone who sends a heart"; the Dancers card's **Drone follows busts** and **Drone looks at
+  hearts**, `beatset dronebust on|off`, `beatset droneheart on|off`, session only, on to start: Peter 2026-11-30). Visualizer::stepDrone
+  says who (stage_.bodies[k] is liveDancers_[k]) and Drone::aim(follow, glanceAt) how:
+  - **Follow busts**: a dancer whose bust is on, or due within a bar (Waiting / Room with at most 4 beats to go), is
+    followed: the follow shot on them, held past the 4-bar changes (the one it is on keeps it while two bust at
+    once), framed for floor work (.4 to the side, 1.25 in front, .75 over their head top and at least 1.75 high, the
+    camera on halfway between their hips and head). When the bust ends (or they leave) it picks a new shot at once
+    (never the follow again straight away). A follow wins over `droneshot`.
+  - **Looks at hearts**: a heart from someone on stage (a guest's ♥, or the panel's ♥ / `danceheart`) turns its
+    camera to the heart and them for 3.5 s (Drone::glance, kGlanceSeconds): eased in over .4 s, out over the last .7
+    s, the gimbal turning faster meanwhile. It aims under the heart towards the sender's head, as far as keeps the
+    heart in the top part of the picture (20 degrees over the middle), and drifts over to a spot in front of the heart
+    (.45 to the shot's side, .25 up, 1.45 nearer the audience; three quarters of the way, the shot's goal the rest):
+    the hearts come towards the audience, and a turn alone lost them behind it, where its camera never looks. The
+    flight and the shot carry on after. Another heart while one runs: it looks at the newest, without dipping back.
+    Hearts from the corner (a guest not on stage) are not looked at.
+  - **Hearts in its view** (Peter 2026-11-30: "the view it chooses doesn't let you see the hearts", then, about a
+    first try with solid 3D hearts, "look weird and different and pink"): in the stage camera's view the hearts are
+    soap bubbles laid over the frame (engine/Bubbles, the soap composite), which the drone's view (the stage drawn
+    again) never had. Visualizer::stepGuestHearts keeps each heart's place on stage (HeartWorld: both halves' stage
+    points averaged, a half's world radius); stepDrone copies the hearts' sim each step and moves every heart in
+    the copy to where the drone's camera sees it (render::projectDroneView, the same view and projection as its
+    targets; Sim::moveHeart: the halves' layout scaled about the heart's middle, so the shape, the film, the wobble
+    and the pop are the frame's own). DancerStage::droneOverlay composites them over its view once the stage is in
+    it, before the picture (a BubblePipeline sized to the view, droneSoap_; the heart look as in the frame). They are
+    always over the dancers in its view, and the pop's spray is left out (its droplets are in the frame's places).
+  - **The bubble machine's bubbles** (Peter 2026-11-30: "it didn't look like it interacted correctly with the drone
+    picture"): the same, each bubble on its own (Visualizer::stepBubbleMachine keeps every placed bubble's stage point
+    and world radius; stepDroneSoap, after it, moves each in a copy of its sim to where the drone sees it and
+    composites them under the hearts). And the picture now goes over everything laid on the stage: the hearts and
+    bubbles in front of the dancers and the name tags were composited after the dancer pass, so over the picture;
+    with DancerStage::dronePictureLater the Visualizer composites it after them
+    (DancerPipeline::encodeDronePicture), the lyrics and now playing still on top.
+  - Tested in test_engine_drone.cpp (held past bar lines, on their middle, switching dancers, let go, a dancer gone; a
+    glance reaching the dancer and ending, never looking back); test_render_dancers.cpp "the drone glancing at a
+    heart" (from each shot, a heart rising and drifting towards the audience: the heart and the sender in its picture,
+    the soap heart composited over its view where the projection puts it, the stage camera's view untouched;
+    REFORCE_DRONE_VIEWS=dir writes dir/heart_view.png).
 - Not yet: the dancers looking up at it or waving (the rig has no head pitch), the room behind the stage camera.

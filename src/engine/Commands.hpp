@@ -333,6 +333,9 @@ struct RhythmState {
     bool danceFog = false;            // beatset fog (session only)
     bool danceDrone = false;          // beatset drone (session only)
     std::string danceDroneShot;       // the drone's shot now ("" while it is not flying)
+    bool danceDroneBust = false;      // beatset dronebust: it follows a dancer busting a move (session only)
+    bool danceDroneHearts = false;    // beatset droneheart: it glances at whoever sends a heart (session only)
+    bool danceDroneSwap = false;      // beatset droneswap: its view is the frame, the stage camera's in the picture
     bool danceCo2Drops = false;       // beatset co2drops (session only)
     bool danceStage = false;          // someone is dancing (the floor's things work only then)
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)

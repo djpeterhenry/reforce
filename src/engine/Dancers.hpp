@@ -49,6 +49,12 @@ StageCamera stageCamera(double aspect, double height = 0.42, float floorBack = k
 inline float floorWiden(const StageCamera& cam, float z) { return std::max(0.5f, (cam.eye.z - z) / std::max(cam.eye.z, 0.1f)); }
 // Screen position (0..1, origin top-left) of a stage point; z = depth 0..1 (NaN behind the camera).
 dance::V3 projectStage(const StageCamera& cam, dance::V3 p);
+// A spot's x moved left as far as needed (and no further) to keep a dancer standing at (x, z) clear of the screen's
+// lower right corner from (u0, v0) (0..1, origin top left): the camera drone's picture (Peter 2026-11-30: "nudge
+// dancers so they don't dance behind it"). The dancer counts as a box `halfWidth` either side of x (arms out) from
+// the floor to `height`; a dancer whose box ends above v0 or left of u0 keeps x.
+float clearOfCorner(const StageCamera& cam, float x, float z, float u0, float v0, float halfWidth = 0.38f,
+                    float height = 1.15f);
 // Stage spots (x, z) for n dancers.
 std::vector<std::pair<float, float>> stageSlots(int n, const StageCamera& cam);
 
@@ -121,6 +127,13 @@ public:
     std::vector<StageSpot> plan(const std::vector<MinglePerson>& people, const StageCamera& cam, double beat,
                                 double dt, std::uint32_t seed = 1);
     void clear();
+    // A corner of the screen nobody dances behind (clearOfCorner: from (u0, v0) to the lower right; the camera
+    // drone's picture, Peter 2026-11-30): the floor's right side stops short of it at each depth, so spots, walks and
+    // spacing all stay out of it. u0 >= 1: none (the default).
+    void setKeepOut(float u0, float v0) {
+        keepU_ = u0;
+        keepV_ = v0;
+    }
     // For tests: the size of the group `id` is in (0: not in one).
     int groupSize(std::uint64_t id) const;
     // For tests: whether `a` and `b` are in the same group; who `id` is watching (0: nobody).
@@ -204,6 +217,11 @@ private:
     float roomHalfWidth(const StageCamera& cam) const;
 
     std::vector<Agent> agents_;
+    float keepU_ = 2.0f, keepV_ = 2.0f;
+    // The floor's x range at depth z (Mingle's: .92 of the visible half width there), its right end short of the
+    // keep-out corner.
+    float leftAt(const StageCamera& cam, float z) const;
+    float rightAt(const StageCamera& cam, float z) const;
     std::vector<Group> groups_;
     double clock_ = 0, lastBeat_ = 0, t_ = 0;
     bool started_ = false;

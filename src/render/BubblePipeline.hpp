@@ -68,6 +68,8 @@ void filmReflectance(double nm, double cosI, double rgb[3]);
 class BubblePipeline {
 public:
     explicit BubblePipeline(SolidPipeline& solids);
+    // For an output of this size (the camera drone's view: the guests' hearts in its picture).
+    BubblePipeline(MTL::Device* device, uint32_t width, uint32_t height);
     ~BubblePipeline();
     BubblePipeline(const BubblePipeline&) = delete;
     BubblePipeline& operator=(const BubblePipeline&) = delete;
@@ -81,6 +83,7 @@ public:
                          bool spray = true);
 
 private:
+    void init();
     MTL::Device* device_ = nullptr;
     uint32_t width_ = 0, height_ = 0;
     MTL::RenderPipelineState* copyPso_ = nullptr;
