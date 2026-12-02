@@ -105,7 +105,8 @@ struct DancerStage {
     std::vector<engine::dance::BodyPart> drone;
     // Drawn over its view once the stage is in it, before it goes into the picture (Peter 2026-11-30: the guests'
     // soap hearts, which in the stage camera's view are laid over the frame after the stage; Visualizer::stepDrone).
-    std::function<void(MTL::CommandBuffer*, MTL::Texture*)> droneOverlay;
+    // `dist`: its view's distance from its eye (as DancerPipeline::distance), or null when not kept.
+    std::function<void(MTL::CommandBuffer*, MTL::Texture* view, MTL::Texture* dist)> droneOverlay;
     // The picture goes over the frame later, by encodeDronePicture (Visualizer: after what is laid over the stage in
     // front of the dancers, the guests' hearts and the bubble machine's bubbles, so they never cover it).
     bool dronePictureLater = false;
@@ -136,6 +137,12 @@ public:
     DancerPipeline& operator=(const DancerPipeline&) = delete;
 
     int msaa() const { return msaa_; }
+    // Keep each pixel's distance from the eye (R16F, stage units; 60 where nothing near was drawn: the floor, the
+    // lights, the empty stage) after the next encodes, not just with the fog: the stage's bubbles are hidden behind
+    // what is nearer (render::BubbleOcclusion; Peter 2026-12-01).
+    void setKeepDistance(bool keep) { keepDistance_ = keep; }
+    // The stage camera's from the last encode (the render size), or null when it was not kept or nothing was drawn.
+    MTL::Texture* distance() const { return lastDistance_ ? dist_ : nullptr; }
     // Draws the stage over `output` (BGRA8, the render size). Returns false when there was nothing to draw.
     // Color only; with `trackAlpha` (reforce.Syphon.Alpha) the output's alpha also gains how much must stay
     // opaque: the bodies fully, the floor (and its shadows) by its coverage (ScenePipeline::encodeSyphonAlpha).
@@ -215,6 +222,7 @@ private:
     MTL::DepthStencilState* depthWrite_ = nullptr;
     MTL::DepthStencilState* depthFloor_ = nullptr;
     int lastParts_ = 0;
+    bool keepDistance_ = false, lastDistance_ = false;
     // The camera drone's view: its own targets (droneW_ x droneH_, 16:9), the room round the stage, the picture in
     // picture.
     uint32_t droneW_ = 0, droneH_ = 0;

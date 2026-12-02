@@ -2287,6 +2287,7 @@ DancerPipeline::~DancerPipeline() {
 
 bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st, bool trackAlpha) {
     lastParts_ = 0;
+    lastDistance_ = false;
     lastDroneView_ = false;
     lastDroneSwap_ = false;
     if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && st.drone.empty() && !st.fx.any()) return false;
@@ -2570,7 +2571,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         xa->setClearColor(MTL::ClearColor(60.0, 0, 0, 0));  // kFarDist
         if (msaa_ > 1) {
             xa->setTexture(T.msaaDist);
-            if (fog) {
+            if (fog || keepDistance_) {
                 xa->setResolveTexture(T.dist);
                 xa->setStoreAction(MTL::StoreActionMultisampleResolve);
             } else {
@@ -2578,7 +2579,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             }
         } else {
             xa->setTexture(T.dist);
-            xa->setStoreAction(fog ? MTL::StoreActionStore : MTL::StoreActionDontCare);
+            xa->setStoreAction(fog || keepDistance_ ? MTL::StoreActionStore : MTL::StoreActionDontCare);
         }
         auto* da = pass->depthAttachment();
         da->setTexture(T.depth);
@@ -2665,6 +2666,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->endEncoding();
     };
     stagePass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U, false);
+    lastDistance_ = fog || keepDistance_;
 
     // ---- 2b. low fog and CO2: the floor's light from above (once), then the fog marched per pixel and laid over
     // the stage
@@ -2884,7 +2886,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             fogPass(T, D, puffs);
         }
         // What goes over its view (the guests' soap hearts), before it goes into the picture.
-        if (st.droneOverlay) st.droneOverlay(cmd, T.color);
+        if (st.droneOverlay) st.droneOverlay(cmd, T.color, fog || keepDistance_ ? T.dist : nullptr);
         lastDroneView_ = true;
         lastDroneSwap_ = swap;
     }

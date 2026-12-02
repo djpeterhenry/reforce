@@ -686,7 +686,7 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
                 // Bubbles: simulated every step (from the first, even while invisible); colorize lays them over the
                 // frame, in a light tinted a little by the ColorMap.
                 if (soap_ && sp.bubbles && sp.opacity > 0) {
-                    BubbleDraw d{sp.bubbles, sp.bubbleLook};
+                    BubbleDraw d{sp.bubbles, sp.bubbleLook, s.run->bubbleSim()};
                     const auto c = engine::colorAt(palette_, lut_, 0.8f);
                     for (int k = 0; k < 3; ++k) d.look.tintColor[k] = c[std::size_t(k)];
                     soapDraws_.push_back(std::move(d));

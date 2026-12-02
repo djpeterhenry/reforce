@@ -1517,8 +1517,14 @@ tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pa
   wall, fog, beams, the ball's own mirrors and glints). A colored spot is lifted to about the brightness of a white one
   (pure red or blue carries much less light; at most 2.2x). Changes at once, also while lit.
 - **The card** (Peter 2026-11-28, "clean up and organize the buttons"): labeled sections, compact grids: Stage (Hide
-  dancers, Max dancers, the guests' status), New dancer, Party (Confetti, Balloons, Sweep up), Mirror ball & fog (the two
-  toggles, Spots), CO₂ (Blast, Chase, On drops); then the folded Look, Mocap moves and Past guests.
+  dancers, Max dancers, the guests' status), the folded New dancer (Peter 2026-12-01) with Start next and Clear right
+  under it; then the folded Look, Mocap moves and Past guests. Clear sends off the generated dancers only: stream
+  guests stay (Visualizer::killDancers; until 2026-12-01 it sent the guests off too). The stage's
+  effects moved out to their own **Stage** row above the extra layers (Peter 2026-12-01: "the various ways to trigger
+  things can be in appropriate sections above the particles/sprites/movie/objects row ... keep the stuff that's
+  actually about the dancers themselves as the 5th column"): a card per effect with its on-drops switch and color,
+  Party, Lights & fog, Lasers, CO₂ & sparks, Drone (app.js setupDancerControls, section#stage); the row dims while
+  nobody is dancing; the disco floor stays in the Dancers card's Look.
 - **Only with the dance floor** (Peter 2026-11-28: "all of this dance stuff should only work when there's a dance floor
   present"): with nobody dancing, Confetti, Balloons, CO₂ and turning the Mirror ball or Fog on are refused (beatset
   answers "nobody is dancing"; the card greys those buttons out, a toggle that is on can still be turned off). Half a
@@ -1564,8 +1570,11 @@ floor rule above (refused with nobody dancing, gone with the last dancer).
   side, low, blowing in), 14 a bar, 30 px, sinking slowly (Rise -.35), at most 70. Each new bubble gets its own stage
   depth over the floor where the dancers are (seeded by its id) and the size for it; it pops at once (Sim::popNow,
   Tally::touchPops) when a dancer's hand, foot (7 cm) or head (15 cm) touches it or it reaches the floor, and otherwise
-  after 48 beats. Drawn like the guests' hearts: behind the dancers nearer the camera that cover it, in front of the
-  others (Visualizer::orderAgainstDancers, shared with the hearts). Sweep up pops them all.
+  after 48 beats. Drawn like the guests' hearts: after the dancers, each pixel hidden where the stage is nearer the
+  camera (the dancers, their props, the drone: the stage pass's distance from the eye, DancerPipeline::distance and
+  render::BubbleOcclusion; Peter 2026-12-01: each bubble used to go wholly behind or in front of the dancers, so of two
+  stuck together near a dancer one came and went). Bubbles stuck together share their mean distance. The same in the
+  drone's view, against its own distance. Sweep up pops them all.
 - Cost at 1080p (offline, five dancers, the mirror ball, lasers, fog and bubbles on, two spark bursts): 2.4 ms GPU on
   average, 3.0 ms p99 (the stage alone .7).
 

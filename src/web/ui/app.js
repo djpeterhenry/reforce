@@ -904,7 +904,7 @@
       clear.title = key === 'movie' ? 'Fade out every movie and live video sprite'
         : key === 'sprite' ? 'Fade out every image sprite'
         : key === 'object' ? 'Fade out the objects (trees wither back to the root)'
-        : key === 'dancer' ? 'Every dancer waves goodbye and leaves the stage' : 'Fade out every particle';
+        : key === 'dancer' ? 'Every generated dancer waves goodbye and leaves the stage (stream guests stay)' : 'Fade out every particle';
       if (key === 'object') $('.next', root).title = 'Start the next object (the one showing fades out under it)';
       if (key === 'dancer') $('.next', root).title = 'Bring on the next dancer (with Max dancers on stage, the oldest generated dancer leaves; guests stay)';
       clear.addEventListener('click', () => post({ command: kill }));
@@ -2112,57 +2112,10 @@
         </div>
         <span class="dn-guest-status" id="dnGuestStatus"></span>
       </div>
-      <div class="dn-sec" title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">
-        <span>New dancer</span>
+      <details class="dn-more" id="dnNewFold">
+        <summary title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">New dancer</summary>
         <div class="dn-grid" id="dnNew"></div>
-      </div>
-      <div class="dn-sec">
-        <span>Party</span>
-        <div class="dn-grid two">
-          <button id="dnConfetti" title="Drop confetti on the dancers: it falls over the floor, lands and stays; their feet kick it up (beatset confetti)">Confetti</button>
-          <button id="dnBalloons" title="Drop balloons on the dancers: they float down, bounce, and the dancers knock them around (beatset balloons)">Balloons</button>
-          <button class="toggle" id="dnBubbles" aria-pressed="false" title="Bubble machines just off both sides blow soap bubbles across the floor; they drift and sink, and pop when a dancer's hand, head or foot touches them or they reach the floor (beatset bubbles; not saved)">Bubbles</button>
-          <button id="dnParty" title="Sweep the confetti away, pop the balloons and the bubbles (beatset partyclear)">Sweep up</button>
-        </div>
-      </div>
-      <div class="dn-sec">
-        <span>Lights &amp; fog</span>
-        <div class="dn-grid two">
-          <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
-          <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
-          <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
-          <button class="toggle" id="dnDrone" aria-pressed="false" title="A little camera drone flies in over the dancers; what its camera sees shows as a picture in picture in the bottom right corner. A new shot every 4 bars: overhead, fly-through, orbit, reveal, follow (shown here while it flies). Its downwash pushes the fog away and blows the balloons and confetti about. Off: it flies up and away (beatset drone; not saved)">Drone</button>
-        </div>
-        <div class="dn-grid two">
-          <button class="toggle" id="dnDroneBust" aria-pressed="false" title="While the drone flies: when a dancer busts a move, it follows them (the follow shot, a little higher and further back so their floor work stays in the picture) from a bar before the bust until it ends, then goes back to its usual shots (beatset dronebust; not saved)">Drone follows busts</button>
-          <button class="toggle" id="dnDroneHearts" aria-pressed="false" title="While the drone flies: when someone on stage sends a heart, its camera turns to the heart and them for a few seconds (drifting over in front of it), then back to its shot. Hearts from guests not on stage are not looked at (beatset droneheart; not saved)">Drone looks at hearts</button>
-          <button class="toggle" id="dnDroneSwap" aria-pressed="false" title="Swap the views: while the drone flies (once its picture is fully in), what its camera sees fills the frame and the usual view of the dance floor goes in the picture in the corner. Back as usual when it leaves or this is off (beatset droneswap; not saved)">Swap drone view</button>
-        </div>
-        <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
-          <span>Spots</span><select id="dnBallColor">
-            <option value="white">White</option><option value="visuals">Visuals' colors</option>
-            <option value="red">Red</option><option value="blue">Blue</option><option value="redblue">Red + blue</option>
-            <option value="green">Green</option><option value="purple">Purple</option><option value="pink">Pink</option>
-            <option value="amber">Amber</option></select></label>
-        <label class="field compact dn-pick" title="The lasers' color: one color, RGB (the left projector red, the middle green, the right blue) or Cycle (a new color every 4 bars). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
-          <span>Lasers</span><select id="dnLaserColor">
-            <option value="green">Green</option><option value="red">Red</option><option value="blue">Blue</option>
-            <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option>
-            <option value="cycle">Cycle</option></select></label>
-      </div>
-      <div class="dn-sec">
-        <span>CO₂, sparks &amp; drops</span>
-        <div class="dn-grid">
-          <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
-          <button id="dnCo2Chase" title="Four sweeps of the CO2 jets, one every two beats from the next (each jet pauses between its blasts): each sweep the jets one after another, left to right, a sixteenth apart (beatset co2 chase)">CO₂ chase</button>
-          <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
-        </div>
-        <div class="dn-grid">
-          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
-          <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
-          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop); while they run this shows the bars left. Their beam pattern still changes every 4 bars and on the drop. Lasers you turned on yourself (the Lasers button lit) stay as they are, in your color; pressing Lasers during a drop run takes them over (beatset laserdrops; not saved)">Lasers on drops</button>
-        </div>
-      </div>
+      </details>
       <details class="dn-more" id="dnMore">
         <summary title="Lighting, reflections, the disco floor, size, outline, how human the dancing looks and how the hair moves">Look: light, reflections, floor, size, outline, human, hair</summary>
         <div class="rh-grid">
@@ -2206,7 +2159,12 @@
       </details>
       <ul class="dancing" id="dnList" title="Who is on stage, their dance style and the routine they are doing now"></ul>
 `;
+    // Start next and Clear right under the New dancer fold (Peter 2026-12-01), not at the card's foot: the card's
+    // own row (the one with Start next; found before the box's rows join the card).
+    const card = after.closest('article');
+    const startRow = card && $('.next', card) && $('.next', card).closest('.row');
     after.after(box);
+    if (startRow) $('#dnNewFold', box).after(startRow);
     // Who is dancing what goes in the card's collapsed "On stage" section (below the buttons, see buildExtra), so
     // a new dancer never pushes "Start next" down.
     const alive = after.closest('article') && $('.alive', after.closest('article'));
@@ -2214,26 +2172,95 @@
       $('.alive-list', alive).hidden = true;
       alive.append($('#dnList', box));
     }
+    // The stage's effects (Peter 2026-12-01: "the various ways to trigger things can be in appropriate sections
+    // above the particles/sprites/movie/objects row"): their own row of cards above the extra layers, one per effect
+    // with its on-drops switch and color; the Dancers card keeps what is about the dancers themselves.
+    const stage = document.createElement('section');
+    stage.className = 'extras stagefx';
+    stage.id = 'stage';
+    stage.setAttribute('aria-label', 'Stage effects');
+    stage.innerHTML = `
+    <div class="extra-grid">
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">Party</h3></header>
+        <div class="dn-grid two">
+          <button id="dnConfetti" title="Drop confetti on the dancers: it falls over the floor, lands and stays; their feet kick it up (beatset confetti)">Confetti</button>
+          <button id="dnBalloons" title="Drop balloons on the dancers: they float down, bounce, and the dancers knock them around (beatset balloons)">Balloons</button>
+          <button class="toggle" id="dnBubbles" aria-pressed="false" title="Bubble machines just off both sides blow soap bubbles across the floor; they drift and sink, and pop when a dancer's hand, head or foot touches them or they reach the floor (beatset bubbles; not saved)">Bubbles</button>
+          <button id="dnParty" title="Sweep the confetti away, pop the balloons and the bubbles (beatset partyclear)">Sweep up</button>
+        </div>
+      </article>
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">Lights &amp; fog</h3></header>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
+          <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
+        </div>
+        <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
+          <span>Spots</span><select id="dnBallColor">
+            <option value="white">White</option><option value="visuals">Visuals' colors</option>
+            <option value="red">Red</option><option value="blue">Blue</option><option value="redblue">Red + blue</option>
+            <option value="green">Green</option><option value="purple">Purple</option><option value="pink">Pink</option>
+            <option value="amber">Amber</option></select></label>
+      </article>
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">Lasers</h3></header>
+        <div class="dn-grid one">
+          <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
+          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop); while they run this shows the bars left. Their beam pattern still changes every 4 bars and on the drop. Lasers you turned on yourself (the Lasers button lit) stay as they are, in your color; pressing Lasers during a drop run takes them over (beatset laserdrops; not saved)">On drops</button>
+        </div>
+        <label class="field compact dn-pick" title="The lasers' color: one color, RGB (the left projector red, the middle green, the right blue) or Cycle (a new color every 4 bars). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
+          <span>Color</span><select id="dnLaserColor">
+            <option value="green">Green</option><option value="red">Red</option><option value="blue">Blue</option>
+            <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option>
+            <option value="cycle">Cycle</option></select></label>
+      </article>
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">CO₂ &amp; sparks</h3></header>
+        <div class="dn-grid">
+          <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
+          <button id="dnCo2Chase" title="Four sweeps of the CO2 jets, one every two beats from the next (each jet pauses between its blasts): each sweep the jets one after another, left to right, a sixteenth apart (beatset co2 chase)">Chase</button>
+          <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
+        </div>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
+          <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
+        </div>
+      </article>
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">Drone</h3></header>
+        <div class="dn-grid one">
+          <button class="toggle" id="dnDrone" aria-pressed="false" title="A little camera drone flies in over the dancers; what its camera sees shows as a picture in picture in the bottom right corner. A new shot every 4 bars: overhead, fly-through, orbit, reveal, follow (shown here while it flies). Its downwash pushes the fog away and blows the balloons and confetti about. Off: it flies up and away (beatset drone; not saved)">Drone</button>
+          <button class="toggle" id="dnDroneSwap" aria-pressed="false" title="Swap the views: while the drone flies (once its picture is fully in), what its camera sees fills the frame and the usual view of the dance floor goes in the picture in the corner. Back as usual when it leaves or this is off (beatset droneswap; not saved)">Swap view</button>
+        </div>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnDroneBust" aria-pressed="false" title="While the drone flies: when a dancer busts a move, it follows them (the follow shot, a little higher and further back so their floor work stays in the picture) from a bar before the bust until it ends, then goes back to its usual shots (beatset dronebust; not saved)">Follows busts</button>
+          <button class="toggle" id="dnDroneHearts" aria-pressed="false" title="While the drone flies: when someone on stage sends a heart, its camera turns to the heart and them for a few seconds (drifting over in front of it), then back to its shot. Hearts from guests not on stage are not looked at (beatset droneheart; not saved)">Looks at hearts</button>
+        </div>
+      </article>
+    </div>
+`;
+    $('#extras').before(stage);
     beatToggle($('#dnHide', box), 'dancehide');
-    $('#dnConfetti', box).addEventListener('click', () => bset('confetti', 'drop'));
-    $('#dnBalloons', box).addEventListener('click', () => bset('balloons', 'drop'));
-    $('#dnParty', box).addEventListener('click', () => bset('partyclear', 'on'));
-    beatToggle($('#dnBall', box), 'mirrorball');
-    beatToggle($('#dnFog', box), 'fog');
-    beatToggle($('#dnDrone', box), 'drone');
-    beatToggle($('#dnDroneBust', box), 'dronebust');
-    beatToggle($('#dnDroneHearts', box), 'droneheart');
-    beatToggle($('#dnDroneSwap', box), 'droneswap');
-    beatToggle($('#dnCo2Drops', box), 'co2drops');
-    $('#dnCo2', box).addEventListener('click', () => bset('co2', 'fire'));
-    $('#dnCo2Chase', box).addEventListener('click', () => bset('co2', 'chase'));
-    $('#dnBallColor', box).addEventListener('change', (e) => bset('ballcolor', e.target.value));
-    $('#dnLaserColor', box).addEventListener('change', (e) => bset('lasercolor', e.target.value));
-    beatToggle($('#dnLasers', box), 'lasers');
-    beatToggle($('#dnBubbles', box), 'bubbles');
-    beatToggle($('#dnSparkDrops', box), 'sparkdrops');
-    beatToggle($('#dnLaserDrops', box), 'laserdrops');
-    $('#dnSparks', box).addEventListener('click', () => bset('sparks', 'fire'));
+    $('#dnConfetti', stage).addEventListener('click', () => bset('confetti', 'drop'));
+    $('#dnBalloons', stage).addEventListener('click', () => bset('balloons', 'drop'));
+    $('#dnParty', stage).addEventListener('click', () => bset('partyclear', 'on'));
+    beatToggle($('#dnBall', stage), 'mirrorball');
+    beatToggle($('#dnFog', stage), 'fog');
+    beatToggle($('#dnDrone', stage), 'drone');
+    beatToggle($('#dnDroneBust', stage), 'dronebust');
+    beatToggle($('#dnDroneHearts', stage), 'droneheart');
+    beatToggle($('#dnDroneSwap', stage), 'droneswap');
+    beatToggle($('#dnCo2Drops', stage), 'co2drops');
+    $('#dnCo2', stage).addEventListener('click', () => bset('co2', 'fire'));
+    $('#dnCo2Chase', stage).addEventListener('click', () => bset('co2', 'chase'));
+    $('#dnBallColor', stage).addEventListener('change', (e) => bset('ballcolor', e.target.value));
+    $('#dnLaserColor', stage).addEventListener('change', (e) => bset('lasercolor', e.target.value));
+    beatToggle($('#dnLasers', stage), 'lasers');
+    beatToggle($('#dnBubbles', stage), 'bubbles');
+    beatToggle($('#dnSparkDrops', stage), 'sparkdrops');
+    beatToggle($('#dnLaserDrops', stage), 'laserdrops');
+    $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {
@@ -2243,6 +2270,7 @@
       newRow.append(b);
     }
     // The look sliders stay folded away (Max dancers is the one used live).
+    rememberOpen($('#dnNewFold', box), 'reforce.dancerNewOpen');
     rememberOpen($('#dnMore', box), 'reforce.dancerMoreOpen');
     rememberOpen($('#dnMocap', box), 'reforce.dancerMocapOpen');
     rememberOpen($('#dnPast', box), 'reforce.dancerPastOpen');
@@ -2447,7 +2475,12 @@
       b.disabled = r.danceMax === 0;
       b.title = r.danceMax === 0 ? 'Max dancers is 0: stream guests only' : `A new ${b.textContent} dancer`;
     }
-    // The floor's things need someone dancing (a toggle that is on can still be turned off).
+    // The floor's things need someone dancing: the Stage row dims (a toggle that is on can still be turned off).
+    const stageRow = $('#stage');
+    if (stageRow) {
+      stageRow.classList.toggle('empty', r.danceStage === false);
+      stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
+    }
     for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
@@ -2458,7 +2491,7 @@
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
-    setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `Lasers on drops · ${r.danceLaserDropBars} bars` : 'Lasers on drops');
+    setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);

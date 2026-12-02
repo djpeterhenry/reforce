@@ -413,6 +413,7 @@ lock; also in WaveShapes, Particles and Sprites). Ours are committed in `content
 | Rain Downpour | rain on glass over the visuals: the frame is a window pane, the visuals a little behind it. Drops land on the beat (a cluster on every bar line, a drizzle on the 16ths), sit as beads that show the visuals upside down and small (each is a little lens), merge and, once big, run down with stick-slip motion, leaving droplets and a clear streak through the condensation fog; on phrase lines the big drops let go together. Downpour: twice the rain, thicker fog |
 | Rain Floor | rain on a glass floor seen from above, the visuals below: drops strike puddles on the beat, rings spread, cross and interfere (a damped wave equation with capillary dispersion) and bend the visuals; beads on the dry glass between the puddles; the puddles show (a bright edge, a dark contact line, deeper inside) and their ripples bounce off the edges |
 | Rain Pool | the same floor all under water (Wet 1): every drop strikes the water and throws a crown; the rings spread, cross and interfere over the whole frame, no beads |
+| (all bubbles) | while the dance floor is up, new bubbles float on the stage among the dancers (in perspective, behind them where they are nearer, popped by their hands, head and feet, the floor and the drone) instead of over the screen; those already on screen finish flat |
 | Bubbles Drift | soap bubbles over the visuals: every bar a wand at a new random spot blows a puff of bubbles in a random direction; they drift every way on slow air currents and a wandering breeze, wobble, bounce off each other or stick in clusters with a flat shared wall. Rainbow interference bands swirl and drain down each film; the middle stays clear, the rims mirror the visuals. Pops land on the beat (planned a beat ahead: the film drains black from the top, then tears and the rim runs round in a few frames, throwing a faint spray). A build blows more in and they tremble, a breakdown makes them slow and big, a drop pops many at once and sends a burst |
 | Bubbles Burst | a busy stream of small bubbles rising from the bottom edge; every kick pops a few, so the screen fizzes in time; a drop pops most of them and sends a burst racing up |
 | Bubbles Breeze | bubbles blown in low from just off both sides of the frame; every bar puffs stream in from left and right across the lower part of the screen, then they slow and rise gently |
@@ -558,7 +559,7 @@ default: the music's breakdowns and drops leave the floor alone; 1: a breakdown 
 and the drop cuts to a new vibe). Beatset keys: `dancefloorlights`, `dancefloorhold`, `dancefloorvibes`,
 `dancefloormusic`.
 
-**Starting them:** the control panel's **Dancers** card (Start next, Clear = everyone waves goodbye, the library),
+**Starting them:** the control panel's **Dancers** card (Start next, Clear = every generated dancer waves goodbye, stream guests stay, the library),
 commands (`switch:dancer:NAME`, `next:dancer`, `kill:dancer`), or the **Dance Party** theme (a dancer every ~15 s).
 Up to **Max dancers** (`reforce.Dancer.MaxLive`, 5; 0-32, on the Dancers card; 0: no generated dancers, the floor is the stream guests' alone) generated dancers on stage; another
 sends the oldest off, and lowering it sends the oldest off waving. Stream guests don't count against it (the stage
@@ -574,6 +575,15 @@ They **mingle** on the floor rather than standing in a line: everyone is on thei
 wandering, taking a break at the edge, walking over to someone), pairs (partners dancing as mirror images when they dance
 the same style, call and response, face to face) and groups of 3-4 in a horseshoe form when someone goes over and break up one person at a
 time, and they glance at each other.
+
+**Where the controls are** (Peter 2026-12-01): the stage's effects have their own **Stage** row of cards above
+Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up), **Lights & fog**
+(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, On drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
+on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
+dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
+dancers themselves: Hide dancers, Max dancers, the guests' status, the folded New dancer (a button per style), Start
+next and Clear right under it, the folded Look
+(the disco floor's lights and vibe too), Mocap moves and Past guests, and who is on stage. Each is described below.
 
 **Card settings** (saved to settings.json): Disco floor (`reforce.Dancer.Floor`), New dancer: one button per style brings on someone new in that style (there is no library list: Past guests brings back guests). `reforce.Dancer.RandomStyles` (settings.json only: `all`, `none` or e.g. `disco,stomp`) still limits which styles Start next and the slideshow pick; the old names robot / rave / retro / chill read as pop / house / lock / jazz, Floor = reflects the visuals (an
 opaque glossy floor mirroring the visuals as if they were a wall behind it) / see-through (`reforce.Dancer.FloorLook`,

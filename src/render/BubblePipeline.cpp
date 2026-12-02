@@ -78,14 +78,25 @@ static float3 filmRGB(float nm, float cosI) {
     return max(rgb, 0.0f);
 }
 
-struct BubI { float4 a; float4 m; float4 f; float4 p; float4 w[3]; float4 h; };
+struct BubI { float4 a; float4 m; float4 f; float4 p; float4 w[3]; float4 h; float4 o; };
 struct BubP {
     float2 size;      // output px
     float iris, swirl, drain, bend, spec, rim, depthPx, opacity, popSec;
     int opaque;
     int kind;         // 0 soap bubbles, 1 the ruby glass heart
+    int occlude;      // the stage's distance (texture 1) hides them where it is nearer (BubI.o)
     float4 light;     // linear RGB of the light the bubbles reflect (the ColorMap's tint)
 };
+
+// On stage: how much of the shell at this pixel is in front of the stage (0 hidden .. 1), the shell's point `nz` towards
+// the viewer (1 its middle, 0 its rim) at the bubble's distance o.x, radius o.y (stage units).
+static float unhidden(BubI b, float nz, float2 uv, constant BubP& P, texture2d<float> dist) {
+    if (P.occlude == 0 || !(b.o.x > 0.0f)) return 1.0f;
+    constexpr sampler near(filter::nearest, address::clamp_to_edge);
+    const float stage = dist.sample(near, uv).r;
+    const float d = b.o.x - b.o.y * nz;
+    return saturate((stage - d) / max(0.03f * b.o.y, 0.004f) + 0.5f);
+}
 
 struct BubOut { float4 position [[position]]; float2 local; uint iid [[flat]]; };
 vertex BubOut bubble_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant BubI* B [[buffer(0)]],
@@ -220,10 +231,11 @@ static float3 toScreen(float3 v, float4 c) {
     return float3(c.z * a.x - c.w * a.y, c.w * a.x + c.z * a.y, a.z);
 }
 
-static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& P, texture2d<float> frame) {
+static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& P, texture2d<float> frame,
+                        texture2d<float> dist) {
     const float R = b.a.z * (1.0f + 0.07f * b.m.z);  // the heartbeat swells it
     const float S = 1.8f * R;                         // px per heart unit
-    const float alpha = b.a.w * P.opacity;
+    const float alpha = b.a.w * P.opacity * unhidden(b, 0.0f, uv, P, dist);
     // The heart's turn (about its vertical axis) and rock (in the picture), applied to the ray (screen: x right, y up,
     // z towards the viewer; orthographic).
     const float cy = cos(b.m.x), sy = sin(b.m.x), cr = cos(b.m.y), sr = sin(b.m.y);
@@ -320,10 +332,11 @@ static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& 
 }
 
 fragment float4 bubble_fs(BubOut in [[stage_in]], float4 dst [[color(0)]], constant BubI* B [[buffer(0)]],
-                          constant BubP& P [[buffer(1)]], texture2d<float> frame [[texture(0)]]) {
+                          constant BubP& P [[buffer(1)]], texture2d<float> frame [[texture(0)]],
+                          texture2d<float> dist [[texture(1)]]) {
     const BubI b = B[in.iid];
     const float2 d = in.local;
-    if (P.kind == 1) return rubyHeart(b, d, in.position.xy / P.size, dst, P, frame);
+    if (P.kind == 1) return rubyHeart(b, d, in.position.xy / P.size, dst, P, frame, dist);
     const float rho = length(d);
     const float th = atan2(d.y, d.x);
     // Shared walls: cut at the plane where the spheres meet; the owner draws the wall (the other gives it a pixel).
@@ -384,14 +397,15 @@ fragment float4 bubble_fs(BubOut in [[stage_in]], float4 dst [[color(0)]], const
             wallT = t / w.w;
         }
     }
-    const float alpha = b.a.w * P.opacity;
-    if ((cov <= 0.0f && wall <= 0.0f) || alpha <= 0.0f) discard_fragment();
+    if (cov <= 0.0f && wall <= 0.0f) discard_fragment();
     constexpr sampler lin(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const float2 uv = in.position.xy / P.size;
     const float q = min(rho / max(Bray, 1e-3f), 0.9995f);
     const float2 dir = rho > 1e-4f ? d / rho : float2(0.0f);
     const float2 nxy = dir * q;
     const float nz = sqrt(max(1.0f - q * q, 0.0f));
+    const float alpha = b.a.w * P.opacity * unhidden(b, nz, uv, P, dist);
+    if (alpha <= 0.0f) discard_fragment();
     const float3 Nf = float3(nxy, nz), Nb = float3(nxy, -nz);
     // The films' thickness and their interference reflectance (Rim widens the Fresnel band at the edge).
     const float cosI = pow(max(nz, 1e-4f), 1.0f + 0.8f * P.rim);
@@ -508,7 +522,8 @@ struct BubP {
     float iris, swirl, drain, bend, spec, rim, depthPx, opacity, popSec;
     int32_t opaque;
     int32_t kind;
-    int32_t pad[3];  // light is a float4: 16-byte aligned in MSL
+    int32_t occlude;
+    int32_t pad[2];  // light is a float4: 16-byte aligned in MSL
     float light[4];
 };
 static_assert(sizeof(BubP) == 80, "BubP must match the MSL struct");
@@ -679,7 +694,7 @@ BubblePipeline::~BubblePipeline() {
 
 void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const engine::bubbles::Sim& sim,
                                      const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only,
-                                     bool spray) {
+                                     bool spray, const BubbleOcclusion* occlusion) {
     if (!output || !(look.opacity > 0)) return;
     // Out of date (not one entry per bubble): draw none. Drawing them all would put the drone's hearts where its
     // camera does not see them, and draw the hearts in both the behind and the in-front pass.
@@ -715,6 +730,8 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
     p.popSec = float(engine::bubbles::kPopSeconds);
     p.opaque = trackAlpha && look.opaque ? 1 : 0;
     p.kind = int(sim.settings().kind);
+    const bool occlude = occlusion && occlusion->dist && occlusion->at && occlusion->at->size() == sim.bubbles().size();
+    p.occlude = occlude ? 1 : 0;
     // The light: white, tinted a little towards the ColorMap's color (linear, kept about as bright).
     {
         const float tint = fin(look.tint, 0.0f, 1.0f, 0.2f);
@@ -732,6 +749,7 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
     enc->setVertexBytes(&p, sizeof(p), 1);
     enc->setFragmentBytes(&p, sizeof(p), 1);
     enc->setFragmentTexture(copy_, 0);
+    enc->setFragmentTexture(occlude ? occlusion->dist : copy_, 1);  // (copy_: bound, never read)
     {
         constexpr std::size_t kChunk = 4096 / sizeof(BubbleGpu);
         BubbleGpu chunk[kChunk];
@@ -745,7 +763,13 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
         };
         for (std::size_t i = 0; i < sim.bubbles().size(); ++i) {
             if (!drawn(i)) continue;
-            chunk[n++] = bubbleGpu(sim, i, look, double(H));
+            chunk[n] = bubbleGpu(sim, i, look, double(H));
+            if (occlude) {
+                const auto& o = (*occlusion->at)[i];
+                chunk[n].o[0] = std::isfinite(o[0]) ? std::max(0.0f, o[0]) : 0.0f;
+                chunk[n].o[1] = std::isfinite(o[1]) ? std::clamp(o[1], 0.0f, 100.0f) : 0.0f;
+            }
+            ++n;
             if (n == kChunk) flush();
         }
         flush();

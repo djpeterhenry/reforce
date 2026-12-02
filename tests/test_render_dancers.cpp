@@ -799,7 +799,7 @@ TEST_CASE("dancers: the drone glancing at a heart sees it, and the sender") {
             const auto frameWithout = read(out);
             engine::bubbles::Sim moved = hearts;
             REQUIRE(moved.moveHeart(heartId, hu * VA, hv, r * hpu));
-            s.droneOverlay = [&](MTL::CommandBuffer* cmd, MTL::Texture* t) { soap.encodeComposite(cmd, t, moved, look, false, nullptr, false); };
+            s.droneOverlay = [&](MTL::CommandBuffer* cmd, MTL::Texture* t, MTL::Texture*) { soap.encodeComposite(cmd, t, moved, look, false, nullptr, false); };
             draw(s, with);
             const auto frameWith = read(out);
             int changed = 0;

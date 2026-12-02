@@ -495,10 +495,11 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
         SolidRun r(cfg, env, name, MeshKind::Bubbles, 0.0, 1.0, 40.0, nullptr);
         r.setAspect(kAspect);
         std::size_t most = 0;
+        int seen = 0, upper = 0;  // bubbles on screen after 10 s, and those in the frame's top half
         for (int i = 0; i < 60 * 30; ++i) {
             SpriteAudio a;
             a.sync.on = 1;
-            a.sync.beat = 2.0 * i / 60.0;
+            a.sync.beat = 2.1 * i / 60.0;  // 126 BPM
             a.sync.bar = a.sync.beat / 4;
             a.sync.phrase = a.sync.bar / 16;
             const SolidSpec sp = r.evaluate(i / 60.0, a);
@@ -507,8 +508,21 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
             CHECK(std::isfinite(sp.bubbleLook.film));
             CHECK(sp.bubbleLook.opacity >= 0.0f);
             most = std::max(most, sp.bubbles->bubbles().size());
+            if (i >= 600 && i % 6 == 0)
+                for (const Bubble& b : sp.bubbles->bubbles()) {
+                    if (b.pop >= 0 || b.y - b.r > 1.0) continue;
+                    ++seen;
+                    upper += b.y < 0.5;
+                }
         }
         CHECK(most >= (r.bubbleSettings().kind == Kind::Ruby ? 1u : 3u));
+        // From the bottom edge they rise well up the frame at a club tempo, not popped near where they come in (Bubbles
+        // Burst's Pop 2.5 a beat against 12 blown a bar: hardly any above .6 of the frame, Peter 2026-12-01 "I don't
+        // think Bubbles Burst even works anymore").
+        if (r.bubbleSettings().kind == Kind::Soap && r.bubbleSettings().source == Source::Edge) {
+            MESSAGE(std::string(name) << ": in the top half " << upper << " of " << seen);
+            CHECK(upper * 5 >= seen);
+        }
         if (r.bubbleSettings().kind == Kind::Soap) CHECK(r.bubbleSim()->tally().popped > 0);
         CHECK(r.bubbleSim()->aspect() == doctest::Approx(kAspect));
     }

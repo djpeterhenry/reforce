@@ -466,8 +466,21 @@ private:
     struct BubbleDraw {
         std::shared_ptr<const engine::bubbles::Sim> sim;
         render::BubbleLook look;
+        engine::bubbles::Sim* stageSim = nullptr;  // the same sim, for stepSoapOnStage
     };
     std::vector<BubbleDraw> soapDraws_;
+    // Per soapDraws_ entry (kept between steps for their capacity): which bubbles are flat (laid over the frame) and
+    // which on stage (drawn after the dancers, render::BubbleOcclusion), and the stage ones' look (faded with it).
+    struct SoapStage {
+        std::vector<std::uint8_t> flat, onStage;
+        std::vector<std::array<float, 2>> at;
+        bool anyFlat = true, anyStage = false;
+        render::BubbleLook look;
+    };
+    std::vector<SoapStage> soapStage_;
+    // Bubble::tag of a bubble that stays flat (not on stage); 0: not yet placed; else its stage depth.
+    static constexpr double kFlatTag = -1000.0;
+    void stepSoapOnStage();
     // Guest hearts (Peter 2026-11-28: viewers' hearts as bubble hearts): a guest's "heart" request (docs/guests.md) or
     // beatset danceheart floats a soap-bubble heart up from over their dancer's name tag (from the lower right corner
     // when they aren't on stage). Their own bubble sim, on whatever the Objects show, stepped after the solids and
@@ -479,25 +492,20 @@ private:
     std::vector<const engine::DancerRun*> heartQueue_;  // to blow in this step (nullptr: from the corner)
     std::uint64_t heartCount_ = 0;
     bool heartsShow_ = false;
-    std::vector<std::uint8_t> heartsBehind_, heartsFront_;  // per bubble of guestHearts_: which pass draws it
+    std::vector<std::array<float, 2>> heartsAt_;  // per bubble of guestHearts_: render::BubbleOcclusion::at
     render::BubbleLook heartsLook_;
-    struct DancerBox { double x0, x1, y0, y1, z; };  // a dancer's screen box (frame heights) and stage depth
-    std::vector<DancerBox> dancerBoxes_;  // (orderAgainstDancers: the guests' hearts and the machine's bubbles)
     void stepGuestHearts(double t);
-    // Which of a stage bubble sim's bubbles go behind the dancers (a dancer nearer the camera covers it on screen;
-    // Bubble::tag is its stage depth) and which in front; a heart's halves go together.
-    void orderAgainstDancers(const engine::bubbles::Sim& sim, std::vector<std::uint8_t>& behind,
-                             std::vector<std::uint8_t>& front);
+    // A stage bubble sim's bubbles' distances from the stage camera's eye and radii (render::BubbleOcclusion::at;
+    // Bubble::tag is its stage depth): those stuck together (a cluster, a heart's halves) share their mean distance,
+    // so they are hidden together.
+    void stageDistances(const engine::bubbles::Sim& sim, std::vector<std::array<float, 2>>& at) const;
     // The bubble machine (Peter 2026-11-28; beatset bubbles on|off, session only): machines just off both sides blow
     // bubbles across the floor, each at its own stage depth (sized for it); they drift and sink slowly, and pop when a
-    // dancer's hand, head or foot touches them or they reach the floor. Drawn like the guests' hearts (two passes).
+    // dancer's hand, head or foot touches them or they reach the floor. Drawn like the guests' hearts (over the dancers, hidden where the stage is nearer).
     bool bubbleMachine_ = false;
     std::shared_ptr<engine::bubbles::Sim> machineBubbles_;
-    // The newest machine bubble given its stage depth (Bubble::tag; ids only grow, so any above it is new: was a tag
-    // of 0, with a real depth of 0 moved to .001 to keep clear of it).
-    std::uint32_t machinePlacedUpTo_ = 0;
     bool machineShow_ = false;
-    std::vector<std::uint8_t> machineBehind_, machineFront_;
+    std::vector<std::array<float, 2>> machineAt_;  // per bubble of machineBubbles_: render::BubbleOcclusion::at
     render::BubbleLook machineLook_;
     void stepBubbleMachine(double t);
     void popMachineBubbles();
@@ -565,6 +573,7 @@ private:
     std::unique_ptr<render::BubblePipeline> droneSoapFull_;  // (swapped: its view at the frame's size)
     std::optional<engine::bubbles::Sim> droneHeartSim_;
     std::vector<std::uint8_t> droneHeartsOnly_;
+    std::vector<std::array<float, 2>> droneHeartsAt_;  // (from the drone's eye)
     // The bubble machine's bubbles likewise (each bubble on its own: where it is on stage, its world radius).
     struct BubbleWorld {
         std::uint32_t id = 0;
@@ -572,8 +581,16 @@ private:
         float r = 0;
     };
     std::vector<BubbleWorld> machineWorld_;
+    // A stage bubble sim's step on stage: its new bubbles (Bubble::tag 0) placed at a stage depth while `stageUp`
+    // (a real depth of 0 moved to .001), else flat (kFlatTag); the placed ones popped by touch, the floor and the drone,
+    // pushed by its downwash, and listed in `world` (the drone's view). `objects`: a Bubbles object's (puffs from a wand
+    // share a depth; from the bottom edge they come up off the floor; the ruby heart at the back, kept above the floor,
+    // with a soft shadow faded by `opacity`).
+    void soapOnStage(engine::bubbles::Sim& sim, bool stageUp, bool objects, std::vector<BubbleWorld>* world,
+                     float opacity = 0.0f);
     std::optional<engine::bubbles::Sim> droneMachineSim_;
     std::vector<std::uint8_t> droneMachineOnly_;
+    std::vector<std::array<float, 2>> droneMachineAt_;
     // Builds the soap layers over the drone's view (DancerStage::droneOverlay) after stepDrone and stepBubbleMachine.
     void stepDroneSoap();
     void stepDrone(double t);  // (then stepBubbleMachine, then stepDroneSoap)

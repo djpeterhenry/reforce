@@ -124,15 +124,21 @@ bool Visualizer::startDancerSpec(engine::DancerSpec spec, double t, double hold)
 }
 
 void Visualizer::killDancers(double t, double fade) {
-    if (liveDancers_.empty()) return;
+    // The generated dancers only (Peter 2026-12-01: "confirm that clear for dancers only clears the generated
+    // dancers, not the guest dancers"; it sent the stream guests off too): guests stay until their time is up, they
+    // leave, or they are blocked.
+    auto generated = [](const std::unique_ptr<engine::DancerRun>& d) { return d->spec().guestId.empty(); };
+    const auto n = std::count_if(liveDancers_.begin(), liveDancers_.end(), generated);
+    if (n == 0) return;
     perf::tag(perf::TagKill);
-    rlog("[reforce] %zu dancer(s) killed%s\n", liveDancers_.size(), fade > 0 ? ": waving goodbye" : "");
+    rlog("[reforce] %zu dancer(s) killed%s (stream guests stay)\n", std::size_t(n), fade > 0 ? ": waving goodbye" : "");
     if (fade <= 0) {
-        liveDancers_.clear();
-        stage_.bodyCount = 0;
+        std::erase_if(liveDancers_, generated);
+        if (liveDancers_.empty()) stage_.bodyCount = 0;
         return;
     }
-    for (auto& d : liveDancers_) d->leave(t, stage_.beat, fade);
+    for (auto& d : liveDancers_)
+        if (generated(d)) d->leave(t, stage_.beat, fade);
 }
 
 std::vector<std::string> Visualizer::dancerNames() const {
@@ -903,7 +909,7 @@ void Visualizer::stepGuestHearts(double t) {
     // covers it on screen; both halves of a heart go together.
     heartsShow_ = soap_ && !(guestHearts_->bubbles().empty() && guestHearts_->droplets().empty());
     if (!heartsShow_) return;
-    orderAgainstDancers(*guestHearts_, heartsBehind_, heartsFront_);
+    stageDistances(*guestHearts_, heartsAt_);
     heartsLook_ = {};
     heartsLook_.tint = 0.15f;
     const auto col = engine::colorAt(palette_, lut_, 0.8f);
@@ -1183,35 +1189,70 @@ void Visualizer::stepDrone(double t) {
                        drone_.phase() != engine::drone::Drone::Phase::Leaving;
 }
 
-void Visualizer::orderAgainstDancers(const engine::bubbles::Sim& sim, std::vector<std::uint8_t>& behind,
-                                     std::vector<std::uint8_t>& front) {
+namespace {
+// Bubbles stuck together (a cluster's walls, a heart's halves) take their mean distance, so a pair near a dancer is
+// hidden together instead of one going behind while the other stays (Peter 2026-12-01).
+void shareClusterDistance(const engine::bubbles::Sim& sim, std::vector<std::array<float, 2>>& at) {
+    const auto& bs = sim.bubbles();
+    const std::size_t n = bs.size();
+    if (at.size() != n) return;
+    std::array<std::uint16_t, engine::bubbles::kMaxBubbles * 2> comp{};
+    if (n > comp.size()) return;
+    auto index = [&](std::uint32_t id) -> int {
+        if (id == 0) return -1;
+        for (std::size_t k = 0; k < n; ++k)
+            if (bs[k].id == id) return int(k);
+        return -1;
+    };
+    for (std::size_t i = 0; i < n; ++i) comp[i] = std::uint16_t(i);
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t i = 0; i < n; ++i) {
+            auto join = [&](std::uint32_t id) {
+                const int j = index(id);
+                if (j < 0 || !(at[std::size_t(j)][0] > 0.0f) || !(at[i][0] > 0.0f)) return;
+                const std::uint16_t m = std::min(comp[i], comp[std::size_t(j)]);
+                if (comp[i] != m || comp[std::size_t(j)] != m) {
+                    comp[i] = comp[std::size_t(j)] = m;
+                    changed = true;
+                }
+            };
+            for (std::uint32_t id : bs[i].bond) join(id);
+            join(bs[i].mate);
+        }
+    }
+    for (std::size_t c = 0; c < n; ++c) {
+        double sum = 0;
+        int count = 0;
+        for (std::size_t i = 0; i < n; ++i)
+            if (comp[i] == c && at[i][0] > 0.0f) {
+                sum += at[i][0];
+                ++count;
+            }
+        if (count > 1)
+            for (std::size_t i = 0; i < n; ++i)
+                if (comp[i] == c && at[i][0] > 0.0f) at[i][0] = float(sum / count);
+    }
+}
+}  // namespace
+
+void Visualizer::stageDistances(const engine::bubbles::Sim& sim, std::vector<std::array<float, 2>>& at) const {
     const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
-    const auto& hb = sim.bubbles();
-    behind.assign(hb.size(), 0);
-    front.assign(hb.size(), 1);
-    std::vector<DancerBox>& boxes = dancerBoxes_;
-    boxes.clear();
-    for (int k = 0; k < stage_.bodyCount && std::size_t(k) < stage_.bodies.size(); ++k) {
-        const engine::dance::BodyOut& body = stage_.bodies[std::size_t(k)];
-        if (body.parts.empty()) continue;
-        const engine::dance::V3 head = engine::projectStage(stage_.cam, {body.rootFloor.x, body.headTop, body.rootFloor.z});
-        const engine::dance::V3 foot = engine::projectStage(stage_.cam, body.rootFloor);
-        if (!std::isfinite(head.x) || !std::isfinite(foot.y) || !(foot.y > head.y)) continue;
-        const double hw = 0.3 * (foot.y - head.y);
-        boxes.push_back({foot.x * A - hw, foot.x * A + hw, head.y, foot.y, body.rootFloor.z});
+    const engine::StageCamera& cam = stage_.cam;
+    const double D = std::max(1.0, double(cam.eye.z));
+    const double halfTan = std::tan(cam.fovY * 3.14159265358979 / 360.0);
+    const auto& bs = sim.bubbles();
+    at.assign(bs.size(), {0.0f, 0.0f});
+    for (std::size_t i = 0; i < bs.size(); ++i) {
+        const engine::bubbles::Bubble& b = bs[i];
+        const float z = float(b.tag);
+        float xw = 0.0f, yw = 1.0f;
+        if (!stageAt(cam, b.x / A, b.y, z, xw, yw)) continue;
+        const double rw = engine::bubbles::Sim::drawnRadius(b) * 2.0 * halfTan * (D - z);
+        const float d = engine::dance::length(engine::dance::V3{xw, yw, z} - cam.eye);
+        if (std::isfinite(d) && d > 0.0f && std::isfinite(rw)) at[i] = {d, float(rw)};
     }
-    for (std::size_t i = 0; i < hb.size(); ++i) {
-        const engine::bubbles::Bubble& b = hb[i];
-        const double rd = engine::bubbles::Sim::drawnRadius(b);
-        for (const DancerBox& bx : boxes)
-            if (bx.z > b.tag + 0.02 && b.x + rd > bx.x0 && b.x - rd < bx.x1 && b.y + 2.0 * rd > bx.y0 && b.y - rd < bx.y1)
-                behind[i] = 1;
-    }
-    for (std::size_t i = 0; i < hb.size(); ++i)
-        if (behind[i] && hb[i].mate)
-            for (std::size_t m = 0; m < hb.size(); ++m)
-                if (hb[m].id == hb[i].mate) behind[m] = 1;
-    for (std::size_t i = 0; i < hb.size(); ++i) front[i] = behind[i] ? 0 : 1;
+    shareClusterDistance(sim, at);
 }
 
 void Visualizer::popMachineBubbles() {
@@ -1220,66 +1261,98 @@ void Visualizer::popMachineBubbles() {
         if (b.pop < 0) machineBubbles_->popNow(b.id);
 }
 
-void Visualizer::stepBubbleMachine(double t) {
-    machineShow_ = false;
-    machineWorld_.clear();
-    if (!bubbleMachine_ && !machineBubbles_) return;
+void Visualizer::soapOnStage(engine::bubbles::Sim& sim, bool stageUp, bool objects, std::vector<BubbleWorld>* world,
+                             float opacity) {
     const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
-    const engine::bubbles::Preset preset = engine::bubbles::bubbleMachine(bubbleMachine_);  // (every setting and reaction)
-    if (!machineBubbles_) {
-        machineBubbles_ = std::make_shared<engine::bubbles::Sim>(preset.settings, A, t);
-        machinePlacedUpTo_ = 0;
-    }
-    const engine::bubbles::Controls& c = preset.controls;
-    const scene::SyncInput s = syncInput();
-    engine::bubbles::Clock k;
-    k.on = s.on > 0.5;
-    k.beat = s.beat;
-    k.bar = s.bar;
-    k.phrase = s.phrase;
-    k.build = s.build;
-    k.drop = s.drop;
-    machineBubbles_->step(t, c, k);
-    // Each new bubble gets a stage depth (seeded by its id, over the floor where the dancers are) and the size for it.
     const engine::StageCamera& cam = stage_.cam;
     const double D = std::max(1.0, double(cam.eye.z));
     const double halfTan = std::tan(cam.fovY * 3.14159265358979 / 360.0);
-    std::vector<std::array<double, 5>> moves;
+    const bool ruby = sim.settings().kind == engine::bubbles::Kind::Ruby;
+    const engine::bubbles::Source src = sim.settings().source;
+    const bool puffs = objects && (src == engine::bubbles::Source::Wand || src == engine::bubbles::Source::Side ||
+                                   src == engine::bubbles::Source::Sides);
+    const bool fromFloor = objects && src == engine::bubbles::Source::Edge;
+    const auto& bs = sim.bubbles();
+    std::vector<std::array<double, 5>> moves;  // id, x, y, r, tag
     std::vector<std::uint32_t> pops;
-    // The camera drone (Peter 2026-11-30: "add interactivity between the drone and the bubbles"): its downwash pushes
-    // them down and out from under it (the cone Party::blow uses, as hard as it blows there: up to 5 stage units a
-    // second squared down, 4 out), and one it flies into pops (its props reach about .25 from its middle).
+    // 1. New bubbles (tag 0): on stage while it is up, each at a seeded depth over the floor where the dancers are and
+    //    sized for it; a heart's halves together (the heart scaled about its middle). Objects' puffs from a wand share
+    //    their bar's depth; from the bottom edge they come up off the floor at theirs (Peter 2026-12-01: "Do A").
+    //    Off stage: flat (kFlatTag), and they stay so.
+    for (const engine::bubbles::Bubble& b : bs) {
+        if (b.tag != 0.0) continue;
+        if (!stageUp) {
+            moves.push_back({double(b.id), b.x, b.y, b.r, kFlatTag});
+            continue;
+        }
+        const engine::bubbles::Bubble* mate = nullptr;
+        if (b.mate)
+            for (const engine::bubbles::Bubble& o : bs)
+                if (o.id == b.mate) mate = &o;
+        const std::uint32_t key = mate ? std::min(b.id, b.mate) : b.id;
+        const double j = puffs ? std::fmod(double(b.bornLine / 16 + 1) * 0.618034 + double(sim.settings().seed % 97) * 0.1, 1.0)
+                               : std::fmod(double(key) * 0.618034, 1.0);
+        double z = double(cam.floorBack) + 0.1 + std::fabs(j) * (double(engine::kFloorZMax) + 0.25 - double(cam.floorBack));
+        // The ruby heart: big, so always at the back, behind the dancers' back row and clear of the wall of visuals
+        // (z -2; Peter 2026-12-01: "keep it big but always at the back").
+        if (ruby) z = std::max(double(cam.floorBack) - 0.45, -1.55);
+        if (z == 0.0) z = 0.001;
+        const double scale = D / (D - z);
+        double mx = b.x, my = b.y;  // the heart's middle (or the bubble)
+        if (mate) {
+            mx = 0.5 * (b.x + mate->x);
+            my = 0.5 * (b.y + mate->y);
+        }
+        double nx = mx, ny = my;
+        if (fromFloor) {
+            float xw = 0.0f, yw = 1.0f;
+            if (stageAt(cam, mx / A, 0.95, float(z), xw, yw)) {
+                const double rw = engine::bubbles::Sim::drawnRadius(b) * scale * 2.0 * halfTan * (D - z);
+                const engine::dance::V3 p = engine::projectStage(cam, {xw, float(rw * (mate ? 1.6 : 1.0) + 0.02), float(z)});
+                if (std::isfinite(p.x) && std::isfinite(p.y)) {
+                    nx = p.x * A;
+                    ny = p.y;
+                }
+            }
+        }
+        moves.push_back({double(b.id), nx + (b.x - mx) * scale, ny + (b.y - my) * scale, b.r * scale, z});
+    }
+    // 2. On stage: where each is (for the drone's view), and the pops: on the floor (sinking), a dancer's hand, head or
+    //    foot, the drone flown into; the drone's downwash pushes them down and out from under it (the cone Party::blow
+    //    uses, as hard as it blows there: up to 5 stage units a second squared down, 4 out; Peter 2026-11-30). The ruby
+    //    never pops.
     const bool drone = drone_.active() && drone_.flown() > 0.0;
     const engine::dance::V3 dp = drone_.position();
     const float wash = drone ? drone_.wash() : 0.0f;
-    const double bdt = std::clamp(machineBubbles_->lastDt(), 0.0, 0.25);
+    const double bdt = std::clamp(sim.lastDt(), 0.0, 0.25);
     std::vector<std::array<double, 3>> nudges;  // id, dvx, dvy
-    std::uint32_t newest = machinePlacedUpTo_;
-    for (const engine::bubbles::Bubble& b : machineBubbles_->bubbles()) {
-        const bool placed = b.id <= machinePlacedUpTo_;
-        if (b.pop >= 0) {
-            // Popping: still placed, for the drone's view (its pop shows there too).
-            float xw = 0.0f, yw = 1.0f;
-            if (placed && stageAt(cam, b.x / A, b.y, float(b.tag), xw, yw))
-                machineWorld_.push_back({b.id, {xw, yw, float(b.tag)},
-                                         float(engine::bubbles::Sim::drawnRadius(b) * 2.0 * halfTan * (D - b.tag))});
-            continue;
-        }
-        if (!placed) {
-            const double j = std::fmod(double(b.id) * 0.618034, 1.0);
-            const double z = double(cam.floorBack) + 0.1 + j * (double(engine::kFloorZMax) + 0.25 - double(cam.floorBack));
-            moves.push_back({double(b.id), b.x, b.y, b.r * D / (D - z), z});
-            newest = std::max(newest, b.id);
-            continue;
-        }
-        // Where it is on stage, and how big (world units per frame height at its depth).
+    for (const engine::bubbles::Bubble& b : bs) {
+        if (b.tag == 0.0 || b.tag == kFlatTag) continue;
         const float z = float(b.tag);
         float xw = 0.0f, yw = 1.0f;
         if (!stageAt(cam, b.x / A, b.y, z, xw, yw)) continue;
         const double rw = engine::bubbles::Sim::drawnRadius(b) * 2.0 * halfTan * (D - z);
-        machineWorld_.push_back({b.id, {xw, yw, z}, float(rw)});  // (for the drone's view)
-        if (b.grow < 0.6) continue;
-        if (yw - rw < 0.01) {  // on the floor
+        if (world) world->push_back({b.id, {xw, yw, z}, float(rw)});
+        if (ruby && b.pop < 0) {
+            // The ruby heart stays above the floor (its point about a radius below its middle; Peter 2026-12-01: "keep
+            // the ruby heart above the floor"): lifted back to it, its fall stopped; and a soft shadow under it, wider
+            // and fainter higher up, faded with the object.
+            const double lowest = 0.08 + 1.05 * rw;
+            if (yw < lowest) {
+                const engine::dance::V3 q = engine::projectStage(cam, {xw, float(lowest), z});
+                if (std::isfinite(q.y)) {
+                    moves.push_back({double(b.id), b.x, q.y, b.r, double(z)});
+                    if (b.vy > 0) nudges.push_back({double(b.id), 0.0, -b.vy});
+                    yw = float(lowest);
+                }
+            }
+            const float h = std::max(0.0f, float(yw - rw));
+            if (opacity > 0.0f)
+                stage_.extraShadows.push_back({xw, z, float(1.3 * rw + 0.08 * h),
+                                               0.55f * opacity * std::clamp(1.0f - h / 6.0f, 0.0f, 1.0f)});
+        }
+        if (b.pop >= 0 || ruby || b.grow < 0.6) continue;
+        if (yw - rw < 0.01 && b.vy > -0.02) {  // on the floor (one rising out of it from below goes on)
             pops.push_back(b.id);
             continue;
         }
@@ -1315,16 +1388,36 @@ void Visualizer::stepBubbleMachine(double t) {
             }
         }
     }
-    for (const auto& m : moves) machineBubbles_->reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
-    machinePlacedUpTo_ = newest;
-    for (std::uint32_t id : pops) machineBubbles_->popNow(id);
-    for (const auto& n : nudges) machineBubbles_->nudge(std::uint32_t(n[0]), n[1], n[2]);
+    for (const auto& m : moves) sim.reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
+    for (std::uint32_t id : pops) sim.popNow(id);
+    for (const auto& n : nudges) sim.nudge(std::uint32_t(n[0]), n[1], n[2]);
+}
+
+void Visualizer::stepBubbleMachine(double t) {
+    machineShow_ = false;
+    machineWorld_.clear();
+    if (!bubbleMachine_ && !machineBubbles_) return;
+    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+    const engine::bubbles::Preset preset = engine::bubbles::bubbleMachine(bubbleMachine_);  // (every setting and reaction)
+    if (!machineBubbles_) machineBubbles_ = std::make_shared<engine::bubbles::Sim>(preset.settings, A, t);
+    const engine::bubbles::Controls& c = preset.controls;
+    const scene::SyncInput s = syncInput();
+    engine::bubbles::Clock k;
+    k.on = s.on > 0.5;
+    k.beat = s.beat;
+    k.bar = s.bar;
+    k.phrase = s.phrase;
+    k.build = s.build;
+    k.drop = s.drop;
+    machineBubbles_->step(t, c, k);
+    // Each new bubble on stage at its own depth; popped by touch, the floor or the drone (soapOnStage).
+    soapOnStage(*machineBubbles_, true, false, &machineWorld_);
     machineShow_ = soap_ && !(machineBubbles_->bubbles().empty() && machineBubbles_->droplets().empty());
     if (!machineShow_) {
         if (!bubbleMachine_) machineBubbles_.reset();
         return;
     }
-    orderAgainstDancers(*machineBubbles_, machineBehind_, machineFront_);
+    stageDistances(*machineBubbles_, machineAt_);
     machineLook_ = {};
     machineLook_.tint = 0.15f;
     const auto col = engine::colorAt(palette_, lut_, 0.8f);
@@ -1332,12 +1425,47 @@ void Visualizer::stepBubbleMachine(double t) {
     machineLook_.opacity = stage_.opacity;
 }
 
+void Visualizer::stepSoapOnStage() {
+    // Bubbles objects while the dance floor is up (Peter 2026-12-01: "when there is a dance floor, having bubbles as 2D
+    // overlay on the screen is a bit weird when there's also 3D bubbles"; "Do A"): their new bubbles go on stage like
+    // the bubble machine's (a depth, perspective, behind the dancers where they are nearer, popped by touch, the floor
+    // and the drone); those already flat when it came up finish flat. Faded with the stage (Hide dancers).
+    const bool stageUp = dancers_ && soap_ && stage_.floor > 0.001f && stage_.opacity > 0.001f;
+    if (soapStage_.size() < soapDraws_.size()) soapStage_.resize(soapDraws_.size());
+    for (std::size_t i = 0; i < soapDraws_.size(); ++i) {
+        BubbleDraw& d = soapDraws_[i];
+        SoapStage& st = soapStage_[i];
+        st.anyFlat = true;
+        st.anyStage = false;
+        if (!d.stageSim) continue;
+        soapOnStage(*d.stageSim, stageUp, true, nullptr, d.look.opacity * stage_.opacity);
+        const auto& bs = d.stageSim->bubbles();
+        st.flat.assign(bs.size(), 1);
+        st.onStage.assign(bs.size(), 0);
+        st.anyFlat = false;
+        for (std::size_t k = 0; k < bs.size(); ++k)
+            if (bs[k].tag != 0.0 && bs[k].tag != kFlatTag) {
+                st.flat[k] = 0;
+                st.onStage[k] = 1;
+                st.anyStage = true;
+            } else {
+                st.anyFlat = true;
+            }
+        if (!st.anyStage) continue;
+        stageDistances(*d.stageSim, st.at);
+        for (std::size_t k = 0; k < bs.size(); ++k)
+            if (!st.onStage[k]) st.at[k] = {0.0f, 0.0f};
+        st.look = d.look;
+        st.look.opacity *= stage_.opacity;
+    }
+}
+
 void Visualizer::stepDroneSoap() {
     // The soap over the drone's picture (Peter 2026-11-30): the guests' hearts and the bubble machine's bubbles are
     // laid over the frame (the soap composite), not in the stage it draws again. Each step a copy of each sim, every
     // heart / bubble moved to where its camera sees it on stage (render::projectDroneView; a heart keeps its shape,
-    // Sim::moveHeart), composited over its view before the picture (droneSoap_, sized to it). Always over the dancers in
-    // it; the pops' spray left out (its droplets are in the frame's places).
+    // Sim::moveHeart), composited over its view before the picture (droneSoap_, sized to it). Over the dancers in it,
+    // hidden where they are nearer; the pops' spray left out (its droplets are in the frame's places).
     const render::DancerStage::DroneCam& dc = stage_.droneCam;
     if (!droneSoap_ || !dancers_ || !(dc.feed > 0.0f) || !drone_.active()) return;
     MTL::Texture* viewTex = stage_.droneSwap ? dancers_->droneFullView() : dancers_->droneView();
@@ -1355,11 +1483,16 @@ void Visualizer::stepDroneSoap() {
         engine::bubbles::Sim& hs = *droneHeartSim_;
         const auto& hb = hs.bubbles();
         droneHeartsOnly_.assign(hb.size(), 0);
+        droneHeartsAt_.assign(hb.size(), {0.0f, 0.0f});
         for (const HeartWorld& h : heartWorld_) {
             double u = 0, v = 0, hpu = 0;
             if (!inView(h.c, h.r, u, v, hpu) || !hs.moveHeart(h.id, u * VA, v, h.r * hpu)) continue;
+            const float d = engine::dance::length(h.c - dc.eye);  // (both halves: the heart's middle)
             for (std::size_t i = 0; i < hb.size(); ++i)
-                if ((hb[i].mate ? std::min(hb[i].id, hb[i].mate) : hb[i].id) == h.id) droneHeartsOnly_[i] = 1;
+                if ((hb[i].mate ? std::min(hb[i].id, hb[i].mate) : hb[i].id) == h.id) {
+                    droneHeartsOnly_[i] = 1;
+                    droneHeartsAt_[i] = {d, h.r};
+                }
             hearts = true;
         }
     }
@@ -1368,6 +1501,7 @@ void Visualizer::stepDroneSoap() {
         engine::bubbles::Sim& ms = *droneMachineSim_;
         const auto& mb = ms.bubbles();
         droneMachineOnly_.assign(mb.size(), 0);
+        droneMachineAt_.assign(mb.size(), {0.0f, 0.0f});
         for (const BubbleWorld& w : machineWorld_) {
             double u = 0, v = 0, hpu = 0;
             if (!inView(w.p, w.r, u, v, hpu)) continue;
@@ -1377,18 +1511,24 @@ void Visualizer::stepDroneSoap() {
                 if (dr > 0) {
                     ms.reposition(w.id, u * VA, v, mb[i].r * (w.r * hpu / dr), mb[i].tag);
                     droneMachineOnly_[i] = 1;
+                    droneMachineAt_[i] = {engine::dance::length(w.p - dc.eye), w.r};
                     machine = true;
                 }
                 break;
             }
         }
     }
+    if (machine) shareClusterDistance(*droneMachineSim_, droneMachineAt_);
     if (!hearts && !machine) return;
-    stage_.droneOverlay = [this, hearts, machine, soap](MTL::CommandBuffer* cmd, MTL::Texture* view) {
+    // (Hidden where the stage is nearer the drone's eye, like in the stage camera's view.)
+    stage_.droneOverlay = [this, hearts, machine, soap](MTL::CommandBuffer* cmd, MTL::Texture* view, MTL::Texture* dist) {
+        const render::BubbleOcclusion machineOcc{dist, &droneMachineAt_}, heartsOcc{dist, &droneHeartsAt_};
         if (machine && droneMachineSim_)
-            soap->encodeComposite(cmd, view, *droneMachineSim_, machineLook_, false, &droneMachineOnly_, false);
+            soap->encodeComposite(cmd, view, *droneMachineSim_, machineLook_, false, &droneMachineOnly_, false,
+                                  dist ? &machineOcc : nullptr);
         if (hearts && droneHeartSim_)
-            soap->encodeComposite(cmd, view, *droneHeartSim_, heartsLook_, false, &droneHeartsOnly_, false);
+            soap->encodeComposite(cmd, view, *droneHeartSim_, heartsLook_, false, &droneHeartsOnly_, false,
+                                  dist ? &heartsOcc : nullptr);
     };
 }
 

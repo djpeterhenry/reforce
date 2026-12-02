@@ -673,3 +673,118 @@ TEST_CASE("bubbles render: preview frames (REFORCE_BUBBLES_PREVIEW)") {
         }
     }
 }
+
+TEST_CASE("bubbles render: drawn over the camera backdrop they show it brighter, never darker") {
+    // Peter 2026-12-01: drawn over the color key's black and keyed with it, a bubble's faint film read as a dim, nearly
+    // opaque color: darker than the camera behind, until its film thinned under the key and it vanished. The Visualizer
+    // now draws them after the backdrop; keyed first (the old order) is checked to be the dark case.
+    if (!device()) return;
+    Rig r(320, 180);
+    const double A = 320.0 / 180.0;
+    const bub::Sim sim = still(A, 0.5 * A, 0.5, 60.0 / 180.0);
+    MTL::TextureDescriptor* td = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatBGRA8Unorm, 1, 1, false);
+    td->setUsage(MTL::TextureUsageShaderRead);
+    td->setStorageMode(MTL::StorageModeShared);
+    MTL::Texture* cam = device()->newTexture(td);
+    const std::uint8_t gray[4] = {120, 120, 120, 255};
+    cam->replaceRegion(MTL::Region(0, 0, 1, 1), 0, gray, 4);
+    for (const bool after : {true, false})
+        for (const int film : {700, 520, 300}) {
+            CAPTURE(after);
+            CAPTURE(film);
+            std::vector<std::uint8_t> keyedBlack(std::size_t(r.W * r.H * 4), 0);  // black visuals, alpha tracked: 0
+            r.out->replaceRegion(MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0, keyedBlack.data(),
+                                 NS::UInteger(r.W * 4));
+            render::BubbleLook look;
+            look.film = float(film);
+            MTL::CommandBuffer* cmd = r.q->commandBuffer();
+            if (after) {
+                r.scene.encodeBackdrop(cmd, r.out, cam, engine::UvTransform{}, false, 1.0f, 0.08f, 0.05f);
+                r.bubbles.encodeComposite(cmd, r.out, sim, look, false);
+            } else {
+                r.bubbles.encodeComposite(cmd, r.out, sim, look, true);
+                r.scene.encodeBackdrop(cmd, r.out, cam, engine::UvTransform{}, false, 1.0f, 0.08f, 0.05f);
+            }
+            cmd->commit();
+            cmd->waitUntilCompleted();
+            r.out->getBytes(r.px.data(), NS::UInteger(r.W * 4), MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)),
+                            0);
+            r.save(((after ? "bubble_backdrop_" : "bubble_keyed_") + std::to_string(film)).c_str());
+            int darker = 0, brighter = 0, n = 0;
+            for (int y = 0; y < r.H; ++y)
+                for (int x = 0; x < r.W; ++x) {
+                    if (std::hypot(x - 160, y - 90) > 59) continue;
+                    ++n;
+                    const int lum = (r.r(x, y) + r.g(x, y) + r.b(x, y)) / 3;
+                    darker += lum < 120 - 12;
+                    brighter += lum > 120 + 12;
+                }
+            MESSAGE((after ? "after" : "keyed") << " film " << film << ": darker " << darker << ", brighter " << brighter
+                                                << " of " << n);
+            if (after) {
+                CHECK(darker * 50 < n);
+                CHECK(brighter > n / 20);
+            } else {
+                CHECK(darker * 2 > n);
+            }
+            CHECK(r.r(5, 5) == 120);  // away from it: the camera
+        }
+    cam->release();
+}
+
+TEST_CASE("bubbles render: on stage each pixel is hidden where the stage is nearer") {
+    // Peter 2026-12-01: each stage bubble went wholly behind or in front of the dancers, so of two stuck together near a
+    // dancer one came and went. Now per pixel: the stage's distance from the eye (left half 2, right half far) hides
+    // the shell where it is behind (render::BubbleOcclusion).
+    if (!device()) return;
+    Rig r(320, 180);
+    const double A = 320.0 / 180.0;
+    const bub::Sim sim = still(A, 0.5 * A, 0.5, 60.0 / 180.0);
+    MTL::TextureDescriptor* td =
+        MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatR16Float, NS::UInteger(r.W), NS::UInteger(r.H), false);
+    td->setUsage(MTL::TextureUsageShaderRead);
+    td->setStorageMode(MTL::StorageModeShared);
+    MTL::Texture* dist = device()->newTexture(td);
+    {
+        std::vector<std::uint16_t> d(std::size_t(r.W * r.H));
+        const std::uint16_t two = 0x4000, sixty = 0x5380;  // half floats 2.0, 60.0
+        for (int y = 0; y < r.H; ++y)
+            for (int x = 0; x < r.W; ++x) d[std::size_t(y * r.W + x)] = x < 160 ? two : sixty;
+        dist->replaceRegion(MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0, d.data(), NS::UInteger(r.W * 2));
+    }
+    auto drawn = [&](int x0, int x1) {
+        int n = 0;
+        for (int y = 40; y < 140; ++y)
+            for (int x = x0; x < x1; ++x) n += r.diff(x, y) > 6;
+        return n;
+    };
+    render::BubbleLook look;
+    std::vector<std::array<float, 2>> at(sim.bubbles().size());
+    for (const float d : {5.0f, 1.0f, 0.0f}) {
+        CAPTURE(d);
+        at.assign(sim.bubbles().size(), {d, 0.3f});
+        const render::BubbleOcclusion occ{dist, &at};
+        r.fillGray(90);
+        MTL::CommandBuffer* cmd = r.q->commandBuffer();
+        r.bubbles.encodeComposite(cmd, r.out, sim, look, false, nullptr, true, &occ);
+        cmd->commit();
+        cmd->waitUntilCompleted();
+        r.out->getBytes(r.px.data(), NS::UInteger(r.W * 4), MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0);
+        const int left = drawn(100, 156), right = drawn(164, 220);
+        MESSAGE("distance " << d << ": left " << left << ", right " << right);
+        CHECK(right > 1000);
+        if (d == 5.0f) CHECK(left == 0);   // behind the near half: hidden there
+        else CHECK(left > 1000);           // in front of it (1), or not tested (0)
+    }
+    // Out of date (another size than the sim's bubbles): not tested.
+    at.assign(sim.bubbles().size() + 1, {5.0f, 0.3f});
+    const render::BubbleOcclusion stale{dist, &at};
+    r.fillGray(90);
+    MTL::CommandBuffer* cmd = r.q->commandBuffer();
+    r.bubbles.encodeComposite(cmd, r.out, sim, look, false, nullptr, true, &stale);
+    cmd->commit();
+    cmd->waitUntilCompleted();
+    r.out->getBytes(r.px.data(), NS::UInteger(r.W * 4), MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0);
+    CHECK(drawn(100, 156) > 1000);
+    dist->release();
+}

@@ -596,6 +596,7 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stepStageFx(t);
     stepDrone(t);
     stepBubbleMachine(t);
+    stepSoapOnStage();
     stepDroneSoap();
     stepBody(t);  // hand trails join the line segments
     timings_.segments = segments_.size();
@@ -695,17 +696,29 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // Rain on glass over the colorized frame (and the glass puzzle), likewise.
     if (rain_)
         for (const auto& r : rainDraws_) rain_->encodeComposite(cmd, output, *r.sim, r.look, trackAlpha || backdrop);
-    // Bubbles over that (they reflect and shift what is under them, rain included).
-    if (soap_)
-        for (const auto& b : soapDraws_) soap_->encodeComposite(cmd, output, *b.sim, b.look, trackAlpha || backdrop);
-    // The guests' hearts behind the dancers (all of them when nothing goes on top: no overlays this pass).
-    if (soap_ && heartsShow_ && guestHearts_)
-        soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha || backdrop,
-                               overlays ? &heartsBehind_ : nullptr, !overlays);
-    // The bubble machine's bubbles behind the dancers, likewise.
-    if (soap_ && machineShow_ && machineBubbles_)
-        soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha || backdrop,
-                               overlays ? &machineBehind_ : nullptr, !overlays);
+    // Bubbles over that (they reflect and shift what is under them, rain included). Under the camera backdrop they go
+    // on after it (Peter 2026-12-01: over the key's black a bubble's faint film was keyed as a dim, nearly opaque
+    // color, darker than the camera, until its film thinned under the key and it vanished): there they bend and mirror
+    // the camera too. (Not while the window takes the visuals alone, which keep their bubbles.) The stage's bubbles
+    // (the guests' hearts, the bubble machine's) go on after the dancers, hidden where the stage is nearer; with no
+    // stage this pass (no overlays) here, all of them.
+    const bool soapAfterBackdrop = backdrop && overlays && !visualsCopy;
+    auto drawSoap = [&](bool track) {
+        if (!soap_) return;
+        for (std::size_t i = 0; i < soapDraws_.size(); ++i) {
+            const auto& b = soapDraws_[i];
+            const SoapStage* st = overlays && i < soapStage_.size() && soapStage_[i].anyStage ? &soapStage_[i] : nullptr;
+            if (!st) soap_->encodeComposite(cmd, output, *b.sim, b.look, track);
+            else if (st->anyFlat) soap_->encodeComposite(cmd, output, *b.sim, b.look, track, &st->flat, false);
+        }
+    };
+    if (!soapAfterBackdrop) drawSoap(trackAlpha || backdrop);
+    if (soap_ && !overlays) {
+        if (heartsShow_ && guestHearts_)
+            soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha || backdrop);
+        if (machineShow_ && machineBubbles_)
+            soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha || backdrop);
+    }
     // 3D models in color (look B) over the colorized frame, likewise.
     if (models_)
         for (const auto& d : modelColorDraws_) models_->encodeColor(cmd, output, d, trackAlpha || backdrop);
@@ -726,17 +739,37 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // Camera backdrop (docs/backdrop.md): under the visuals, before the dancers (the person in front of the visuals
     // stays behind the dancers); the frame is opaque from here on.
     if (backdrop) encodeBackdrop(cmd, output);
+    if (soapAfterBackdrop) drawSoap(false);  // (the frame is opaque now)
     // Dancers (PLAN 5P): in full color over the finished frame, lit by it.
     const bool dancersDrawn =
         dancers_ &&
         (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any()) &&
         stage_.opacity > 0.001f;
+    const bool hearts = soap_ && heartsShow_ && guestHearts_, machine = soap_ && machineShow_ && machineBubbles_;
+    bool objects = false;  // Bubbles objects with bubbles on stage
+    for (std::size_t i = 0; soap_ && i < soapDraws_.size() && i < soapStage_.size(); ++i) objects |= soapStage_[i].anyStage;
+    if (dancers_) dancers_->setKeepDistance(hearts || machine || objects);
     if (dancersDrawn) dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
-    // ... and the ones in front of them (they bend and mirror the dancers too).
-    if (soap_ && heartsShow_ && guestHearts_)
-        soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, &heartsFront_, true);
-    if (soap_ && machineShow_ && machineBubbles_)
-        soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha && !backdrop, &machineFront_, true);
+    // The stage's bubbles over the dancers, each pixel hidden where the stage is nearer (Peter 2026-12-01: each bubble
+    // went wholly behind or in front of the dancers, so of two stuck together near a dancer one came and went).
+    MTL::Texture* dist = dancersDrawn ? dancers_->distance() : nullptr;
+    if (hearts) {
+        const render::BubbleOcclusion occ{dist, &heartsAt_};
+        soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, nullptr, true,
+                               dist ? &occ : nullptr);
+    }
+    if (machine) {
+        const render::BubbleOcclusion occ{dist, &machineAt_};
+        soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha && !backdrop, nullptr, true,
+                               dist ? &occ : nullptr);
+    }
+    for (std::size_t i = 0; objects && i < soapDraws_.size() && i < soapStage_.size(); ++i) {
+        const SoapStage& st = soapStage_[i];
+        if (!st.anyStage) continue;
+        const render::BubbleOcclusion occ{dist, &st.at};
+        soap_->encodeComposite(cmd, output, *soapDraws_[i].sim, st.look, trackAlpha && !backdrop, &st.onStage, true,
+                               dist ? &occ : nullptr);
+    }
     encodeNameTags(cmd, output);
     // The camera drone's picture in picture over all of the stage's (Peter 2026-11-30: the bubbles in front of the
     // dancers were laid over it); the lyrics and now playing still go on top.

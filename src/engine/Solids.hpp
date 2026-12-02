@@ -215,6 +215,7 @@ public:
     }
     const bubbles::Settings& bubbleSettings() const { return bubbleSettings_; }
     const bubbles::Sim* bubbleSim() const { return bubbles_.get(); }
+    bubbles::Sim* bubbleSim() { return bubbles_.get(); }  // (the Visualizer puts them on stage: Bubble::tag, pops)
     const rain::Settings& rainSettings() const { return rainSettings_; }
     // Tower of Hanoi solids (mesh() == Hanoi): the solve (null otherwise).
     const hanoi::Plan* hanoi() const { return hanoi_.get(); }

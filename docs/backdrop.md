@@ -10,7 +10,11 @@ Web UI: **Camera backdrop** card (above Video layer).
 
 After the visuals are colorized (with the alpha tracked; ColorKey = 0 movies included) and before the dancers and
 now-playing text, one in-place pass mixes the backdrop in; the dancers, their floor and shadows and the text then draw
-over it as usual:
+over it as usual. Soap bubbles (the Bubbles objects; the stage's own, the bubble machine's and the guests' hearts, go
+on after the dancers) go on right after it, not before: keyed with the visuals, a bubble's faint film over the key's black read as a dim, nearly
+opaque color, darker than the camera, until its film thinned under the key and it vanished (Peter 2026-12-01). Drawn
+over the backdrop they bend and mirror the camera too. (While the window takes the visuals alone, VisualsOnly, they
+stay before it so that copy keeps them.)
 
 ```
 a   = opaque + (1 - opaque) * key(color)     # exactly the Syphon alpha (OBS Color Key on black)

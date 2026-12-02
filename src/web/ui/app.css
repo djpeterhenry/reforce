@@ -397,6 +397,11 @@ details.library[open] > * + * { margin-top: 8px; }
 .dn-grid.one { grid-template-columns: 1fr; }
 .dn-grid button { min-width: 0; padding: 3px 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field.compact.dn-pick { width: 100%; }
+/* The Stage row (the stage's effects, above the extra layers; Peter 2026-12-01): dimmed while nobody is dancing. */
+.stagefx .stagecard { gap: 8px; }
+.stagefx .stagecard h3 { margin: 0; }
+.stagefx.empty .stagecard { opacity: .45; }
+.stagefx { margin-bottom: 14px; }
 .field.compact.dn-pick span { flex: 0 0 3.4em; }
 .field.compact.dn-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
 .dn-more > summary { cursor: pointer; color: var(--faint); font-size: 12px; }

@@ -590,6 +590,20 @@ and `colorize` calls `BubblePipeline::encodeComposite` after the rain, so the vi
 the bubbles mirror and shift the rain too). The pass keeps no state between frames (everything lives in the CPU sim),
 so several bubble objects may run at once.
 
+**On the dance floor** (Peter 2026-12-01: "when there is a dance floor, having bubbles as 2D overlay on the screen is a
+bit weird when there's also 3D bubbles"). While the floor is up (`Visualizer::stepSoapOnStage`), each new bubble of a
+Bubbles object goes on stage like the bubble machine's (`Visualizer::soapOnStage`, shared with it): a seeded stage depth
+over the floor where the dancers stand, sized for it in perspective, drawn after the dancers and hidden pixel by pixel
+where they (their props, the drone) are nearer (`render::BubbleOcclusion`), popped when a dancer's hand, head or foot
+touches it, when it sinks onto the floor, or when the drone flies into it, pushed by the drone's downwash, faded with
+Hide dancers. A heart's halves share their depth; a wand's puff (Src wand, side, sides) shares its bar's; from the
+bottom edge (Src edge, Bubbles Burst) they come up off the floor at their depth. The ruby heart (big) floats at the back,
+behind the dancers' back row and clear of the wall of visuals, kept above the floor (its point a little over it at the
+lowest), with a soft shadow under it, wider and fainter higher up, faded with the object; it never pops and nothing
+pushes it (Peter 2026-12-01). Bubbles already flat when the floor comes up finish flat (`Bubble::tag`: 0 not yet placed,
+-1000 flat, else the stage depth); with no floor they are all flat as before. The drone's picture shows only the bubble
+machine's bubbles and the guests' hearts, not the objects'.
+
 **Optics** (render/BubblePipeline, `bubble_fs`). A soap bubble is a thin shell, not a lens. Each bubble is one
 instanced quad drawn straight over the frame with framebuffer fetch (what is already there, other bubbles included,
 shows through it). Per pixel the unit sphere's point comes from the outline (the shape modes below), and the shell

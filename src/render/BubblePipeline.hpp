@@ -27,6 +27,7 @@
 //
 // Resources at startup (no render-thread allocations): the frame copy (BGRA8, full size, mips).
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -51,8 +52,10 @@ struct BubbleGpu {
     float w[3][4];  // shared walls: normal x, y, distance from the center (px), half length (px; > 0: this bubble
                     // draws the wall, < 0: the other does, 0: none)
     float h[4];     // Hart: the heart's point x, y relative to the center (px), 1 = half of a heart (else 0), unused
+    float o[4];     // on stage (BubbleOcclusion): its center's distance from the eye and its radius (stage units; 0:
+                    // not tested), unused x 2
 };
-static_assert(sizeof(BubbleGpu) == 128);
+static_assert(sizeof(BubbleGpu) == 144);
 // Bubble `i` of `sim` for an output `H` px high (its walls from its bonds).
 BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const BubbleLook& look, double H);
 
@@ -64,6 +67,16 @@ static_assert(sizeof(DropletGpu) == 16);
 // The CPU copy of the shader's film reflectance (tests): linear RGB reflectance of a soap film `nm` thick, light
 // arriving at cos(incidence) `cosI` (the Airy sum at ten wavelengths, CIE weighted, a flat spectrum normalized to 1).
 void filmReflectance(double nm, double cosI, double rgb[3]);
+
+// Bubbles on the dance floor (the bubble machine's, the guests' hearts, Bubbles objects on stage; Peter 2026-12-01):
+// hidden pixel by pixel where the stage is nearer (the dancers, their props, the drone; DancerPipeline::distance),
+// instead of each going wholly behind or in front of the dancers.
+struct BubbleOcclusion {
+    MTL::Texture* dist = nullptr;  // R16F: each pixel's distance from the eye (stage units), sampled at the output's uv
+    // Per sim bubble: its center's distance from the same eye and its radius (stage units); a distance <= 0 is not
+    // tested. Out of date (another size than the sim's bubbles): none tested.
+    const std::vector<std::array<float, 2>>* at = nullptr;
+};
 
 class BubblePipeline {
 public:
@@ -78,10 +91,11 @@ public:
     // Nothing is encoded while there are none. `trackAlpha`: the Syphon alpha is tracked (opaque bubbles raise it).
     // `only` (optional, one entry per sim bubble): draw just the bubbles marked non-zero, and the spray only with
     // `spray` (the guests' hearts: some behind the dancers, the others in front, in two passes). An `only` that is
-    // out of date (another size than the sim's bubbles) draws nothing.
+    // out of date (another size than the sim's bubbles) draws nothing. `occlusion` (optional): hidden where the stage
+    // is nearer.
     void encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* output, const engine::bubbles::Sim& sim,
                          const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only = nullptr,
-                         bool spray = true);
+                         bool spray = true, const BubbleOcclusion* occlusion = nullptr);
 
 private:
     void init();
