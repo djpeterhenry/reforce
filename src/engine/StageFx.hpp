@@ -268,20 +268,43 @@ struct Streak {
 };
 
 // The lasers' colors (reforce.Dancer.LaserColor, the Dancers card's Lasers): green (the default), red, blue, cyan,
-// magenta, rgb (the left projector red, the middle green, the right blue), cycle (all the same, a new color every 4
-// bars).
+// magenta, rgb (the left projector red, the middle green, the right blue). (Cycle, a new color every 4 bars, was
+// taken out 2026-12-01, Peter: "remove the 'cycle' laser coloring option"; a saved "cycle" loads as green.)
 const std::vector<std::string>& laserColorNames();
 bool laserColorKnown(std::string_view name);
 // Projector p (0 left, 1 middle, 2 right) in color `name` at bar `bar`.
 dance::Rgb laserColor(std::string_view name, int p, double bar);
 inline constexpr const char* kDefaultLaserColor = "green";
 
+// The light shows' running order (Lasers, Sheets): on from the next beat, off at once; a pattern holds 4 bars, then
+// the next (seeded, never the same twice); each beat a little flash; a drop changes the pattern at once with a bigger
+// one.
+class LightShow {
+public:
+    void set(bool on) { want_ = on; }
+    bool wanted() const { return want_; }
+    bool active() const { return level_ > 0.0f || want_; }
+    float level() const { return level_; }
+    // drop: SYNC_DROP (a rise past .5 is a drop).
+    void step(double dt, double beat, double drop);
+
+protected:
+    LightShow(int patterns, std::uint64_t salt) : patterns_(patterns), salt_(salt) {}
+    bool want_ = false, armed_ = false;
+    float level_ = 0, flash_ = 0;
+    double beat_ = 0, lastBeat_ = -1, patternBar_ = 0, lastDrop_ = 0;
+    bool beatSeen_ = false;
+    int pattern_ = 0;
+    std::uint32_t picks_ = 0;
+
+private:
+    int patterns_;
+    std::uint64_t salt_;
+};
+
 // Lasers: three projectors at the back of the stage, over the dancers' heads, throw fans of thin beams out over the
-// floor towards the camera. On: from the next beat; off: at once. A pattern holds 4 bars, then the next (seeded, never
-// the same twice): sweep (fans swing side to side), scan (wide fans tilting from the floor to over the camera and back
-// on the beats), cross (single beams crossing between the projectors), tunnel (a turning cone of beams from the
-// middle, seen down its length). Each beat a little flash; a drop changes the pattern at once with a bigger one.
-class Lasers {
+// floor towards the camera (LightShow: from the next beat, 4 bars a pattern).
+class Lasers : public LightShow {
 public:
     // Sweep: fans swinging side to side. Scan: tilting floor to sky and back each beat. Cross: single beams crossing
     // over the middle. Tunnel: a turning cone aimed just over the camera. Fan: fans snapping wide on the beat and
@@ -293,24 +316,60 @@ public:
     static constexpr int kPatterns = 9;
     static const char* patternName(Pattern p);
 
-    void set(bool on) { want_ = on; }
-    bool wanted() const { return want_; }
-    bool active() const { return level_ > 0.0f || want_; }
-    float level() const { return level_; }
-    Pattern pattern() const { return pattern_; }
-    void setPattern(Pattern p) { pattern_ = p; }  // until the next change (a 4-bar line or a drop)
-    // drop: SYNC_DROP (a rise past .5 is a drop).
-    void step(double dt, double beat, double drop);
+    Lasers() : LightShow(kPatterns, 0x6c61736572ull) {}
+    Pattern pattern() const { return Pattern(pattern_); }
+    void setPattern(Pattern p) { pattern_ = int(p); }  // until the next change (a 4-bar line or a drop)
     // The beams (and their dots) for colors `color` at the beat of the last step.
     void streaks(const Stage& st, std::string_view color, std::vector<Streak>& out) const;
+};
 
-private:
-    bool want_ = false, armed_ = false;
-    float level_ = 0, flash_ = 0;
-    double beat_ = 0, lastBeat_ = -1, patternBar_ = 0, lastDrop_ = 0;
-    bool beatSeen_ = false;
-    Pattern pattern_ = Pattern::Sweep;
-    std::uint32_t picks_ = 0;
+// ---- laser sheets ("liquid sky"; Peter 2026-12-01: "horizontal sheets in various patterns", "swirling smoke when it
+// intersects the CO2 clouds")
+
+// A sheet of laser light: a fan scanned so fast it reads as a plane. From the aperture `o`, in the plane through it
+// with normal `n`, the directions within `half` of `mid`, out to `reach` (fading over its last stretch, in the air
+// short of the camera). It shows faintly in the haze, as a bright line where it cuts the dancers or the floor, and in
+// the CO2 smoke as the smoke's swirling slice (render/DancerPipeline).
+struct Sheet {
+    dance::V3 o, n{0, 1, 0}, mid{0, 0, 1};
+    float half = 0.8f;     // rad
+    float reach = 8.0f;    // world units along mid
+    float thick = 0.025f;  // world units
+    dance::Rgb color;
+    float bright = 1.0f;
+    // Chopped into blades across the fan (0: whole): how many across, how much of each is lit, where they are.
+    float blades = 0, duty = 1, phase = 0;
+};
+inline constexpr int kMaxSheets = 6;
+
+// The shadows in a sheet (Peter 2026-12-01: "the dancers should technically occlude the laser sheets that pass through
+// them from behind"): across its fan, kSheetShadowBins directions from its left edge (-half, about its normal) to
+// its right (+half; the angle atan2(dot(v, cross(mid, n)), dot(v, mid)) of a way v from the aperture in its plane),
+// how far its light gets: each part its plane cuts (a capsule's round cross-section there) blocks the directions it
+// covers from a little past its middle on (the lit near side of a body stays lit). `bins` is lowered where a part is
+// nearer; start it at kSheetOpen.
+inline constexpr int kSheetShadowBins = 256;
+inline constexpr float kSheetOpen = 1e4f;
+void sheetShadow(const Sheet& s, const dance::BodyPart* parts, std::size_t count, float* bins);
+
+// Sheets: horizontal sheets from the back of the stage (LightShow: from the next beat, 4 bars a pattern), in the
+// lasers' colors.
+class Sheets : public LightShow {
+public:
+    // Ceiling: one wide sheet just over the heads, breathing. Layers: three stacked sheets (knee, waist, over the
+    // heads), the beat's one blazing. Lift: one sheet gliding down to the floor and back up, a bar each way. Stairs:
+    // one sheet stepping down a level each beat. Rock: one sheet rolling side to side like a deck at sea. Blades: the
+    // ceiling chopped into blades sweeping across. Cross: two sheets from the sides, rolled against each other,
+    // swapping every two beats.
+    enum class Pattern { Ceiling, Layers, Lift, Stairs, Rock, Blades, Cross };
+    static constexpr int kPatterns = 7;
+    static const char* patternName(Pattern p);
+
+    Sheets() : LightShow(kPatterns, 0x7368656574ull) {}
+    Pattern pattern() const { return Pattern(pattern_); }
+    void setPattern(Pattern p) { pattern_ = int(p); }
+    // The sheets (at most kMaxSheets) for colors `color` at the beat of the last step, and their apertures' glow.
+    void sheets(const Stage& st, std::string_view color, std::vector<Sheet>& out, std::vector<Streak>& dots) const;
 };
 
 // Cold-spark fountains: five along the back in front of the visuals and one at each front corner. A burst starts on

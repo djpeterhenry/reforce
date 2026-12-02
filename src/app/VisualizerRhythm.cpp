@@ -373,7 +373,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" ||
-                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "bubbles" ||
+                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "sheets" || key == "bubbles" ||
                                 key == "drone") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
@@ -420,6 +420,10 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         lasers_.set(value == "on" || value == "1");
         laserByDrop_ = laserDropFade_ = false;  // by hand now: on stays on, off stays off (until the next drop)
         rlog("[reforce] lasers %s\n", lasers_.wanted() ? "on from the next beat" : "off");
+    } else if (key == "sheets") {
+        sheets_.set(value == "on" || value == "1");
+        sheetByDrop_ = sheetDropFade_ = false;  // by hand now: on stays on, off stays off (until the next drop)
+        rlog("[reforce] laser sheets %s\n", sheets_.wanted() ? "on from the next beat" : "off");
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
         rlog("[reforce] lasers: %s\n", laserColor_.c_str());
@@ -463,6 +467,11 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             lasers_.set(false);
             laserByDrop_ = false;
             laserDropFade_ = true;  // fading out in the drop's color
+        }
+        if (!laserDrops_ && sheetByDrop_) {
+            sheets_.set(false);
+            sheetByDrop_ = false;
+            sheetDropFade_ = true;
         }
         rlog("[reforce] lasers on drops %s\n", laserDrops_ ? "on" : "off");
     } else if (key == "co2drops") {
@@ -549,8 +558,9 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceBallColor = ballColor_;
     r.danceLasers = lasers_.wanted() && !laserByDrop_;  // lit only when on by hand (a drop run shows on Lasers on drops)
     r.danceLaserColor = laserColor_;
+    r.danceSheets = sheets_.wanted() && !sheetByDrop_;  // (as Lasers: a drop run shows on Lasers on drops)
     r.danceLaserDrops = laserDrops_;
-    r.danceLaserDropBars = laserByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
+    r.danceLaserDropBars = laserByDrop_ || sheetByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
     r.recentDrops.clear();
     for (const sync::LiveDrop& d : liveDrops_.list())
         r.recentDrops.push_back({d.id, d.artist, d.title, d.position, d.epoch, d.verdict});

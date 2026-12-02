@@ -530,15 +530,21 @@ private:
     // Lasers (beatset lasers, session; lasercolor, saved as reforce.Dancer.LaserColor) and cold sparks (beatset sparks
     // fire|BEATS, sparkdrops on|off: every drop, session only).
     engine::stagefx::Lasers lasers_;
+    // Laser sheets (beatset sheets on|off, session only; in the lasers' color).
+    engine::stagefx::Sheets sheets_;
     engine::stagefx::Sparks sparks_{0x53504152ull};
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
     bool sparkDrops_ = true;
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
-    // color (a new one each drop, not the last); lasers already on by hand stay as they are.
+    // color (a new one each drop, not the last); lasers already on by hand stay as they are. Since 2026-12-01 each
+    // drop also picks what: the beams, the sheets or both (never the same twice running; Peter: "I want laser sheets
+    // included in the 'lasers on drops' rotation"); sheets on by hand stay as they are too.
     static constexpr int kLaserDropBars = 16;  // Peter 2026-11-29 (8 felt short)
     bool laserDrops_ = true;
     bool laserByDrop_ = false;     // the lasers are on because of a drop (off again at laserDropUntil_)
     bool laserDropFade_ = false;   // ... and then fading out, still in the drop's color
+    bool sheetByDrop_ = false, sheetDropFade_ = false;  // the same for the laser sheets
+    int laserDropKind_ = -1;       // what the last drop picked: 0 beams, 1 sheets, 2 both
     double laserDropUntil_ = 0;    // beat
     double laserDropBeat_ = 0;     // the beat now (stepStageFx), for the bars left
     std::string laserDropColor_;

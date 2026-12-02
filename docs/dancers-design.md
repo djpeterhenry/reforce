@@ -1495,7 +1495,24 @@ tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pa
     beam behind a cloud is hidden (none of its green through it); five bright green beams across fresh white smoke stay
     green (none of it white); lasers without smoke render byte for
     byte as before (offline PNGs, against the pre-linger build).
-  - Cost at 1080p, five dancers (tests/test_render_dancers.cpp): about .4-.6 ms GPU more on average over a blast's
+    - The mirror ball's beams through it (Peter 2026-12-01, picked from three ideas: "Let's build 1"): until then a beam
+    in the haze knew nothing of the CO2 (only its spots caught in thick smoke, at one point of each puff). Now the
+    puffs are also splatted each frame into a coarse density grid in the room (20 cm cells, 40 x 20 x 26, from the
+    wall; each puff a soft ball as thick as it shows: its opacity over its width), and each beam is drawn a second
+    time after the smoke (beam_smoke_fs), as bright as the smoke is dense where it passes (kBallSmoke 10, times the
+    beams' brightness; at most 2.5 density), textured by the smoke's own field, hidden behind the dancers and by smoke
+    in front: shafts radiating from the ball through the clouds. Most of a beam's length has no smoke on its pixel at
+    all and stops at once (the smoke target's coverage). StageFxView::ballSmoke scales it (0: as before). Cost at
+    1080p, five dancers, a blast's clouds coming down: .7 ms GPU (the ball lit in the smoke already cost about 1 ms
+    over the two apart: its spots in the puffs). Tests: over a cloud in the beams' way they add light in shafts and
+    gaps; away from it, and with no smoke, nothing changes. Snapshot: `REFORCE_SHEET_VIEWS=dir reforce_render_tests
+    -tc="*ball smoke view*" --no-skip`.
+  - What is behind thin smoke shows once, blurred (Peter 2026-12-01: "duplicate balloons behind smoke plumes"): a puff
+    took the stage behind it as the mean of two taps a few pixels either side, so a sharp, bright balloon behind thin
+    smoke showed twice. Now the stage is copied at half size, mipmapped, once a view before the puffs, and a puff takes
+    one trilinear tap of it (level .6-2.2 by its thickness). Test: across a balloon behind thin smoke no more peaks
+    than in clear air (the two taps added one).
+- Cost at 1080p, five dancers (tests/test_render_dancers.cpp): about .4-.6 ms GPU more on average over a blast's
     life (jets .25, clouds coming down .8-.9, on the floor .55-.75), 1.6-1.7 ms with three blasts on top of each other
     (measured back to back, the world-space detail costs the same as the per-puff one did; the GPU's timings vary
     by a third from run to run here); about .2-.3 ms CPU a frame with a blast's puffs.
@@ -1554,8 +1571,8 @@ floor rule above (refused with nobody dancing, gone with the last dancer).
   `REFORCE_LASER_VIEWS=dir reforce_render_tests -tc="*laser pattern views*" --no-skip`. On from
   the next beat; off at once. A little flash every beat; a drop changes the pattern at once with a bigger flash. A beam
   ends on the floor or the wall with a glow dot, or fades out in the air short of the camera. Colors:
-  `reforce.Dancer.LaserColor` (green, red, blue, cyan, magenta, rgb: one projector each, cycle: a new color every 4
-  bars; saved).
+  `reforce.Dancer.LaserColor` (green, red, blue, cyan, magenta, rgb: one projector each; saved. Cycle, a new color
+  every 4 bars, was taken out 2026-12-01: "remove the 'cycle' laser coloring option"; a saved cycle loads as green).
 - **Streak pass** (render/DancerPipeline): laser beams, sparks and glow dots are one instanced quad each, added in the
   stage pass and depth tested against the dancers. A laser shows in the haze (faint, patchy, drifting) and blazes in the
   low fog. With the fog on they are drawn after it (hidden behind dancers by the distance target), so a beam blazes in
@@ -1577,6 +1594,65 @@ floor rule above (refused with nobody dancing, gone with the last dancer).
   drone's view, against its own distance. Sweep up pops them all.
 - Cost at 1080p (offline, five dancers, the mirror ball, lasers, fog and bubbles on, two spark bursts): 2.4 ms GPU on
   average, 3.0 ms p99 (the stage alone .7).
+
+## Laser sheets (Peter 2026-12-01)
+
+Peter: "new laser effects ... something that's like horizontal sheets in various patterns. And I want it to have the
+sweet effect of swirling smoke when it intersects the CO2 clouds." The Lasers card's **Sheets** (`beatset sheets
+on|off`, session only; in the lasers' color, `reforce.Dancer.LaserColor`; both can be on at once). Follows the dance
+floor rule (refused with nobody dancing, gone with the last dancer). On drops since the same day (Peter: "I want laser
+sheets included in the 'lasers on drops' rotation"): each drop picks the beams, the sheets or both, never the same
+pick twice running (and never the same color); one on by hand is left alone (the drop brings the other).
+
+- **engine::stagefx::Sheets** (pure, unit-tested): a sheet is a fan scanned so fast it reads as a plane (Sheet: the
+  aperture, the plane's normal, the fan's middle direction and half-angle, its reach, thickness 2.5 cm; optionally
+  chopped into blades across the fan). Its running order is the lasers' (engine::stagefx::LightShow, shared with
+  Lasers: on from the next beat, off at once, 4 bars a pattern, seeded, never the same twice, a drop a new one at once
+  with a bigger flash). Patterns: **ceiling** (one wide sheet just over the heads, breathing), **layers** (three level
+  sheets stacked at knee, waist and over the heads, the beat's one blazing: low, middle, high, middle), **lift** (one
+  level sheet gliding down to the floor over a bar and back up over the next), **stairs** (down a level each beat,
+  from over the heads to the knees, up again the next bar), **rock** (rolling side to side at head height, a swing a
+  bar), **blades** (the ceiling chopped into ten blades sweeping across, half a blade a beat, widening on the beat),
+  **cross** (two sheets from the outer projectors rolled against each other, an X seen from the front, swapping every
+  two beats). Every sheet stays within about 14 degrees of level. The apertures glow (dots in the streak pass).
+- **Drawn** (render/DancerPipeline sheet_fs): per pixel after the stage, the low fog and the smoke (the distance target
+  is kept while sheets are up). Where the pixel's ray crosses a sheet's plane before it meets anything: faint and
+  patchy in the haze (kSheetHaze), brighter at a glance along it (the path through a thin sheet, up to 14x), blazing in
+  the low fog; where the ray meets a dancer, the floor or the wall within the sheet's thickness of its plane: a bright
+  line (kSheetLine; at least a pixel and a half wide, its light spread), only where the surface faces the sheet's
+  aperture (Peter 2026-12-01: "the laser is shining from behind the dancers?": the line showed on their fronts; the
+  normal comes from the neighbor pixels' points, on each axis the nearer one so not across an outline): with the
+  projectors at the back, the camera sees rims at the dancers' sides, not rings on their fronts; nothing shadows (a
+  dancer in front of another along the sheet does not hide it from the one behind). Inside the fan only (soft edges), fading over
+  the last 45 % of its reach, brighter near the aperture (the fan spreads, 2.2 / (1.2 + distance)). Hidden by CO2
+  smoke in front, as the beams are.
+- **Shadows** (Peter 2026-12-01: "the dancers should technically occlude the laser sheets that pass through them from
+  behind"): each frame, for each sheet, engine::stagefx::sheetShadow cuts every body part and prop (balloons, the
+  ball; parts under 3 cm left out) with its plane and keeps, for 256 directions across its fan, how far its light gets
+  (a part blocks from a little past its middle, so the near side of a body stays lit). sheetAt darkens a point past
+  that (soft over a direction and 12 cm), so the haze, the lines on what it cuts and the smoke's slices all show the
+  dancers' shadows: a dark wake streaming from each dancer through the lit smoke, no line on a dancer or floor
+  behind another. From the stage camera a wake runs towards the eye, mostly behind the dancer in clear air; it shows
+  in smoke in front of them. Tests: the cut's distance and spread (tests/test_engine_stagefx.cpp); in a cloud just in
+  front of a dancer the slice is dark straight in front of them and lit to either side.
+- **In the CO2 smoke** (puff_fs, sheetSlices): each puff marks the sheets whose plane passes through it (the vertex
+  stage); per pixel, where the view ray's chord through the puff crosses a sheet's slab, the puff gives back light of
+  its own (added whatever its outline there) in the sheet's color: as much as it holds smoke at that point (a soft
+  ball round its center) times its mass, longer paths at a glance brighter (up to 8x), hidden behind what the stage
+  has nearer. The slice's texture (sheetSwirl) is the shared noise field turned into curls by a slow drifting warp
+  (big, about 2.4 units of it), thin bright wisps where the field crosses its middle and denser pockets, evolving with
+  the smoke's clock. It follows only .15 of each puff's texture offset (kSheetFollow): overlapping puffs' offsets
+  differ, and following them fully the thin wisps did not line up (grain). Leveled off in its own color as the beams'
+  glow is; the smoke's own room light steps back where it is strong. From the stage camera a level sheet is seen at a
+  glance (the eye is about at head height), so a slice reads as a glowing, swirling band across the cloud; from the
+  drone, from above.
+- Cost at 1080p, five dancers: three sheets (layers) .18 ms GPU in clear air, .77 ms more through a blast's clouds
+  coming down (tests/test_render_dancers.cpp, the CO2 cost test).
+- Tests: tests/test_engine_stagefx.cpp (on at the next beat; every pattern level-ish, in the room, an aperture dot
+  each; all patterns come round; a drop changes it; off at once), tests/test_render_dancers.cpp (a sheet from behind
+  leaves the dancer's front dark, the same sheet from in front draws a line there; the slice in a cloud far brighter than the sheet in clear air there, with swirls; a sheet over
+  the cloud lights none of it). Snapshot sheets of every pattern, in clear air and through a blast, and a short run of
+  frames: `REFORCE_SHEET_VIEWS=dir [REFORCE_SHEET_MOVIE=dir] reforce_render_tests -tc="*laser sheet views*" --no-skip`.
 
 ## Camera drone (Peter 2026-11-29)
 

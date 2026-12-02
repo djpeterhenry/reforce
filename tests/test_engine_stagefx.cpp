@@ -372,7 +372,7 @@ TEST_CASE("stagefx: lasers come on at the next beat, hold a pattern 4 bars, chan
     CHECK_FALSE(laserColorKnown("plaid"));
     CHECK(laserColor("rgb", 0, 0).r > 0.9f);
     CHECK(laserColor("rgb", 2, 0).b > 0.9f);
-    CHECK(laserColor("cycle", 0, 0).g != doctest::Approx(laserColor("cycle", 0, 4).g).epsilon(0.01));
+    CHECK_FALSE(laserColorKnown("cycle"));  // taken out 2026-12-01
     // Off: dark at once.
     l.set(false);
     run(0.2);
@@ -442,7 +442,7 @@ TEST_CASE("stagefx: every laser pattern draws beams that stay in the room, and a
             l.step(1.0 / 60.0, b, 0.0);
             l.setPattern(pat);
             std::vector<Streak> s;
-            l.streaks(stage(), "cycle", s);
+            l.streaks(stage(), "rgb", s);
             int beams = 0;
             for (const Streak& x : s) {
                 if (x.kind != Streak::Laser) continue;
@@ -471,6 +471,125 @@ TEST_CASE("stagefx: every laser pattern draws beams that stay in the room, and a
         }
     }
     CHECK(int(seen.size()) == Lasers::kPatterns);
+}
+
+TEST_CASE("stagefx: laser sheets come on at the next beat, stay level-ish over the floor, and go through every pattern") {
+    Sheets sh;
+    double beat = 0.5;
+    sh.set(true);
+    sh.step(1.0 / 60.0, beat, 0);
+    CHECK(sh.level() == 0.0f);  // waits for the beat
+    for (int i = 0; i < 20; ++i) sh.step(1.0 / 60.0, beat += 2.0 / 60.0, 0);
+    CHECK(sh.level() == 1.0f);
+    // Each pattern through two bars: one to kMaxSheets sheets, unit vectors, horizontal within a few degrees of roll
+    // and pitch, apertures at the back, over the floor; every aperture glows (a dot each).
+    for (int k = 0; k < Sheets::kPatterns; ++k) {
+        const auto pat = Sheets::Pattern(k);
+        INFO(Sheets::patternName(pat));
+        CHECK(std::string(Sheets::patternName(pat)) != "?");
+        Sheets s;
+        s.set(true);
+        float lowest = 9, highest = -9;
+        for (double b = 0.0; b < 9.0; b += 1.0 / 30.0) {
+            s.step(1.0 / 60.0, b, 0.0);
+            s.setPattern(pat);
+            std::vector<Sheet> out;
+            std::vector<Streak> dots;
+            s.sheets(stage(), "green", out, dots);
+            if (b < 1.05) continue;  // (on from the first beat)
+            REQUIRE(!out.empty());
+            CHECK(out.size() <= std::size_t(kMaxSheets));
+            CHECK(dots.size() == out.size());
+            for (const Sheet& x : out) {
+                CHECK(dance::length(x.n) == doctest::Approx(1.0f).epsilon(1e-3));
+                CHECK(dance::length(x.mid) == doctest::Approx(1.0f).epsilon(1e-3));
+                CHECK(std::fabs(dance::dot(x.n, x.mid)) < 1e-3f);
+                CHECK(x.n.y > 0.97f);  // horizontal sheets (within about 14 degrees)
+                CHECK(x.mid.z > 0.9f);  // out towards the camera
+                CHECK(x.o.z < stage().wallZ + 0.5f);
+                CHECK(x.o.y > 0.2f);
+                CHECK(x.reach > 2.0f);
+                CHECK(x.color.g > 0.9f);
+                lowest = std::min(lowest, x.o.y);
+                highest = std::max(highest, x.o.y);
+            }
+        }
+        if (pat == Sheets::Pattern::Lift) {
+            CHECK(lowest < 0.5f);  // down to the knees and below
+            CHECK(highest > 1.8f);
+        }
+    }
+    // Left alone they go through every pattern, never the same twice running; a drop changes it at once.
+    std::set<int> seen;
+    int last = -1;
+    for (double b = 0.0; b < 4.0 * 4 * 50; b += 1.0 / 30.0) {
+        sh.step(1.0 / 60.0, b, 0.0);
+        const int p = int(sh.pattern());
+        if (p != last) {
+            CHECK(p != last);
+            seen.insert(p);
+            last = p;
+        }
+    }
+    CHECK(int(seen.size()) == Sheets::kPatterns);
+    const auto before = sh.pattern();
+    sh.step(1.0 / 60.0, 4.0 * 4 * 50 + 0.01, 1.0);
+    CHECK(sh.pattern() != before);
+    // Off: dark at once.
+    sh.set(false);
+    for (int i = 0; i < 12; ++i) sh.step(1.0 / 60.0, 4.0 * 4 * 50 + 0.1 + i / 30.0, 1.0);
+    CHECK(!sh.active());
+    std::vector<Sheet> out;
+    std::vector<Streak> dots;
+    sh.sheets(stage(), "green", out, dots);
+    CHECK(out.empty());
+    CHECK(dots.empty());
+}
+
+TEST_CASE("stagefx: a body in a laser sheet's plane blocks the directions it covers, from a little past its middle") {
+    Sheet s;
+    s.o = {0.0f, 0.9f, -2.0f};
+    s.n = {0.0f, 1.0f, 0.0f};
+    s.mid = {0.0f, 0.0f, 1.0f};
+    s.half = 0.8f;
+    // A standing torso (vertical, radius 15 cm) 2 units out, straight ahead; an arm well above the plane; a confetto.
+    dance::BodyPart torso, arm, bit;
+    torso.frame.o = {0.0f, 0.5f, 0.0f};
+    torso.len = 0.8f;
+    torso.r0 = torso.r1 = 0.15f;
+    arm.frame.o = {0.6f, 1.5f, 0.0f};
+    arm.len = 0.3f;
+    arm.r0 = arm.r1 = 0.05f;
+    bit.frame.o = {-0.5f, 0.9f, 0.0f};
+    bit.len = 0.01f;
+    bit.r0 = bit.r1 = 0.01f;
+    const dance::BodyPart parts[3] = {torso, arm, bit};
+    std::vector<float> bins(kSheetShadowBins, kSheetOpen);
+    sheetShadow(s, parts, 3, bins.data());
+    const int mid = kSheetShadowBins / 2;
+    CHECK(bins[std::size_t(mid)] == doctest::Approx(2.0f + 0.6f * 0.15f).epsilon(0.02));
+    // It covers about atan(.15 / 2) either way: a few bins, not the fan.
+    int blocked = 0;
+    for (float b : bins) blocked += b < kSheetOpen;
+    const int expect = int(2.0f * std::atan(0.15f / 2.0f) / (2.0f * s.half) * kSheetShadowBins);
+    CHECK(blocked >= expect - 2);
+    CHECK(blocked <= expect + 3);
+    CHECK(bins[0] == kSheetOpen);
+    CHECK(bins[std::size_t(kSheetShadowBins - 1)] == kSheetOpen);
+    // To the right of the fan's middle, as seen along it (+x is its left: cross(mid, n) = -x).
+    Sheet r = s;
+    std::vector<float> rb(kSheetShadowBins, kSheetOpen);
+    dance::BodyPart right = torso;
+    right.frame.o.x = -1.0f;
+    sheetShadow(r, &right, 1, rb.data());
+    int first = -1, last = -1;
+    for (int i = 0; i < kSheetShadowBins; ++i)
+        if (rb[std::size_t(i)] < kSheetOpen) {
+            if (first < 0) first = i;
+            last = i;
+        }
+    const float u = std::atan2(1.0f, 2.0f) / (2.0f * s.half) + 0.5f;  // across: dot((-1, 0, 2), -x) = 1
+    CHECK(0.5f * float(first + last + 1) == doctest::Approx(u * kSheetShadowBins).epsilon(0.02));
 }
 
 TEST_CASE("stagefx: air blown onto the fog pushes it away there, and it fills back in") {

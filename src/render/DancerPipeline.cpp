@@ -55,7 +55,7 @@ struct StageU {
     float4 ballP;            // the mirror ball: center xyz, radius (0: no ball)
     float4 ballX, ballY, ballZ;  // its axes (world; it turns)
     float4 ballL[2];         // towards each pin spot (unit), its level (0 off, 1 on, more in the flash)
-    float4 ballK;            // spot half-angle (rad), spot rows, haze, -
+    float4 ballK;            // spot half-angle (rad), spot rows, haze, its beams in the CO2 smoke
     float4 ballC[2];         // each pin spot's color, and how much it takes of the visuals' colors instead
     float4 ballW;            // wall spots, look rows, beams, glints
     float4 fogA;             // low fog: cover, density, -, time (s)
@@ -998,6 +998,12 @@ fragment float4 light_fs(QuadOut in [[stage_in]], texture2d<float> src [[texture
     return float4(c, 1.0f);
 }
 
+// The stage at half size (one bilinear tap: the mean of its 2 x 2), premultiplied, for the smoke to see behind it.
+fragment float4 stagehalf_fs(QuadOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    return src.sample(smp, in.uv);
+}
+
 // `opacity`: the whole stage fades (reforce: hiding the dancers, DancerStage::opacity).
 fragment float4 composite_fs(QuadOut in [[stage_in]], texture2d<float> stage [[texture(0)]], constant float& opacity [[buffer(0)]]) {
     return stage.read(uint2(in.position.xy)) * opacity;
@@ -1260,6 +1266,9 @@ fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]
 constant float kSmokeUnder = 0.8f;
 constant float kLaserGlowKnee = 0.7f;     // a laser's glow in a puff (its strongest channel) passes unchanged to here
 constant float kLaserGlowCeiling = 1.5f;  // ... and levels off towards this
+constant float kSheetSmoke = 0.7f;        // how brightly a laser sheet lights its slice of the CO2 smoke
+constant float kSheetFollow = 0.15f;      // how much of a puff's texture offset its slice follows (overlapping puffs'
+                                          // offsets differ: the thin wisps would not line up, grain)
 constant float kSmokeKnee = 0.4f;      // scattered light (luminance) passes unchanged up to here ...
 constant float kSmokeCeiling = 0.75f;  // ... and levels off towards this
 static float3 smokeShoulder(float3 c) {
@@ -1279,9 +1288,110 @@ struct PuffIn { float4 a; float4 b; float4 c; float4 d; };  // a: center, radius
 constant int kSmokeLasers = 48;
 struct SmokeLasers { float4 n; float4 seg[kSmokeLasers * 4]; };
 
+// The laser sheets (engine/StageFx Sheet; at most kSheets): per sheet five float4s: its aperture (xyz) and thickness;
+// its normal (xyz) and the cosine of its fan's half-angle; its middle direction (xyz) and reach; its color times its
+// brightness; its blades (how many, how much of each is lit, where they are).
+constant int kSheets = 6;
+struct SheetsU { float4 n; float4 s[kSheets * 5]; };
+
+// How much of sheet k's light reaches the point Q in its plane: none outside its fan (soft at the edges) or past its
+// reach (fading over the last stretch), between its blades; brighter near the aperture (the fan's light spreads).
+constant int kShadowBins = 256;  // (engine::stagefx::kSheetShadowBins)
+static float sheetAt(constant SheetsU& S, const device float* shadow, int k, float3 Q) {
+    const float3 v = Q - S.s[5 * k].xyz;
+    const float d = length(v);
+    if (d < 1e-3f) return 0.0f;
+    const float3 mid = S.s[5 * k + 2].xyz;
+    const float along = dot(v, mid);
+    const float c = along / d, ch = S.s[5 * k + 1].w;
+    if (c <= ch) return 0.0f;
+    float w = smoothstep(ch, ch + (1.0f - ch) * 0.06f, c);
+    const float reach = S.s[5 * k + 2].w;
+    w *= 1.0f - smoothstep(0.55f * reach, reach, along);
+    const float4 b = S.s[5 * k + 4];
+    const bool blades = b.x > 0.5f && b.y < 0.999f;
+    if (blades || S.n.y > 0.5f) {
+        // Where across the fan (0 its left edge .. 1 its right).
+        const float3 side = cross(mid, S.s[5 * k + 1].xyz);
+        const float u = atan2(dot(v, side), along) / (2.0f * acos(ch)) + 0.5f;
+        if (blades) {
+            const float f = fract(u * b.x + b.z);
+            const float e = 0.03f;
+            w *= smoothstep(0.0f, e, f) * (1.0f - smoothstep(b.y - e, b.y, f));
+        }
+        if (S.n.y > 0.5f) {
+            // In the shadow of what its light met first in that direction (soft: between two directions, and over
+            // 12 cm past it).
+            const float q = clamp(u * float(kShadowBins) - 0.5f, 0.0f, float(kShadowBins - 1));
+            const int i0 = int(q), i1 = min(i0 + 1, kShadowBins - 1);
+            const device float* sh = shadow + k * kShadowBins;
+            const float l0 = 1.0f - smoothstep(sh[i0], sh[i0] + 0.12f, d), l1 = 1.0f - smoothstep(sh[i1], sh[i1] + 0.12f, d);
+            w *= mix(l0, l1, q - float(i0));
+        }
+    }
+    return w * 2.2f / (1.2f + d);
+}
+
+// The CO2 smoke's swirls where a sheet cuts it (a thin slice shows the smoke's inside: curling wisps, bright where it
+// is dense, dark gaps between): the shared field at X (the point less the puff's texture offset: it moves with the
+// smoke), turned into curls by a slow drifting warp, its middle crossings sharpened into filaments.
+static float sheetSwirl(float3 X, float clock, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    // (The volume's values sit about .125 either side of .5; one tile of it holds lumps about .2 across at scale .55.)
+    const float3 warp = float3(noise.sample(s3, X * 0.23f + float3(0.0f, 0.011f * clock, 0.31f)).r,
+                               noise.sample(s3, X * 0.23f + float3(0.47f, 0.0f, 0.009f * clock)).r,
+                               noise.sample(s3, X * 0.23f + float3(0.19f, 0.73f - 0.01f * clock, 0.0f)).r) - 0.5f;
+    const float3 Y = X + warp * 2.4f;
+    const float n1 = noise.sample(s3, Y * 0.62f + float3(0.0f, 0.0f, 0.006f * clock)).r;
+    const float n2 = noise.sample(s3, Y * 0.35f + 0.5f).r;
+    const float ridge = pow(saturate(1.0f - abs(n1 - 0.5f) * 16.0f), 2.0f);  // wisps where the field crosses its middle
+    const float body = saturate((n2 - 0.52f) * 5.0f);                        // denser pockets
+    return 0.3f + 0.9f * ridge * (0.5f + body) + 0.6f * body;
+}
+
+// The light a puff gives back where the sheets cut it, along the view ray (from the eye E along dir) through its
+// chord t0 .. t1: for each sheet whose slab (its thickness) the ray crosses inside the puff, the slice there, as the
+// puff (a soft ball round C, radius r) holds smoke there: brighter seen at a glance along the sheet (a longer path in
+// it), hidden behind what the stage has nearer (scene).
+static float3 sheetSlices(constant SheetsU& S, const device float* shadow, uint bits, float3 E, float3 dir, float t0, float t1, float3 C, float r,
+                          float3 tex, float clock, float scene, texture3d<float> noise) {
+    float3 glow = float3(0.0f);
+    while (bits != 0u) {
+        const int k = ctz(bits);
+        bits &= bits - 1u;
+        const float3 o = S.s[5 * k].xyz, n = S.s[5 * k + 1].xyz;
+        const float th = S.s[5 * k].w;
+        const float den = dot(dir, n), s0 = dot(E - o, n);
+        float a, b;
+        if (abs(den) < 1e-5f) {
+            if (abs(s0) > 0.5f * th) continue;
+            a = t0;
+            b = t1;
+        } else {
+            const float ta = (-0.5f * th - s0) / den, tb = (0.5f * th - s0) / den;
+            a = max(min(ta, tb), t0);
+            b = min(max(ta, tb), t1);
+        }
+        if (b <= a) continue;
+        const float tm = 0.5f * (a + b);
+        const float3 Q = E + dir * tm;
+        const float w = sheetAt(S, shadow, k, Q);
+        if (w <= 0.0f) continue;
+        const float q = length(Q - C) / r;
+        const float ball = saturate(1.0f - q * q);
+        if (ball <= 0.0f) continue;
+        const float path = min((b - a) / th, 8.0f);
+        const float hid = saturate((scene - tm) / 0.05f);
+        glow += S.s[5 * k + 3].rgb * (w * ball * path * hid) * sheetSwirl(Q - tex * kSheetFollow, clock, noise);
+    }
+    return glow;
+}
+
 struct PuffOut {
     float4 position [[position]];
     uint2 lasers [[flat]];  // the beams passing near this puff (bits)
+    uint sheets [[flat]];   // the laser sheets cutting it (bits)
+    float3 center [[flat]]; // its center (the sheets' slices through it)
     float2 ab;       // across the puff in radii: along its motion on screen (stretched: -(1 + l) .. 1 + l), across it
     float2 up;       // the screen's up in those terms (its light from above, the floor's from below)
     float3 world;    // this corner's point on the puff's plane (the ball's spots)
@@ -1295,7 +1405,7 @@ struct PuffOut {
 
 vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
                        const device PuffIn* puffs [[buffer(3)]], constant SmokeLasers& L [[buffer(4)]],
-                       texture2d<float> light [[texture(0)]], texture2d<float> floorLight [[texture(1)]]) {
+                       constant SheetsU& S [[buffer(5)]], texture2d<float> light [[texture(0)]], texture2d<float> floorLight [[texture(1)]]) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const PuffIn P = puffs[iid];
     PuffOut o;
@@ -1303,9 +1413,12 @@ vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constan
     o.ab = o.up = float2(0.0f);
     o.world = o.lit = o.under = o.back = o.tex = float3(0.0f);
     o.lasers = uint2(0u);
+    o.sheets = 0u;
+    o.center = float3(0.0f);
     o.p0 = o.p1 = float4(0.0f);
     const float3 C = P.a.xyz;
     const float r = P.a.w;
+    o.center = C;
     const float4 c = U.viewProj * float4(C, 1.0f);
     // (none where it would all fade out: round the eye; the drone in a cloud)
     if (c.w < 0.05f || length(C - U.eye.xyz) < r * 0.6f + 0.1f) return o;
@@ -1352,6 +1465,16 @@ vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constan
         const float3 a = L.seg[4 * k].xyz, ab = L.seg[4 * k + 1].xyz - a;
         const float s = saturate(dot(C - a, ab) / max(dot(ab, ab), 1e-6f));
         if (length(C - (a + ab * s)) < 0.9f * r + 4.0f * L.seg[4 * k].w) o.lasers[k >> 5] |= 1u << (k & 31);
+    }
+    // The sheets whose plane passes through it, inside their fans (roughly: its center's way within the fan, with
+    // room for its size).
+    const int sn = min(int(S.n.x + 0.5f), kSheets);
+    for (int k = 0; k < sn; ++k) {
+        const float3 v = C - S.s[5 * k].xyz;
+        if (abs(dot(v, S.s[5 * k + 1].xyz)) > r + S.s[5 * k].w) continue;
+        const float d = max(length(v), 1e-3f);
+        if (dot(v, S.s[5 * k + 2].xyz) / d < S.s[5 * k + 1].w - r / d) continue;
+        o.sheets |= 1u << k;
     }
     return o;
 }
@@ -1404,6 +1527,7 @@ static float laserPixels(constant SmokeLasers& L, int k, float2 q) {
 }
 
 fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant SmokeLasers& L [[buffer(2)]],
+                          constant SheetsU& S [[buffer(3)]], const device float* shadow [[buffer(4)]],
                           texture2d<float> dist [[texture(0)]], texture3d<float> noise [[texture(1)]],
                           texture2d<float> light [[texture(2)]], texture2d<float> stage [[texture(3)]]) {
     const float l = in.p0.x, opac = in.p0.y, clock = in.p0.z;
@@ -1420,14 +1544,32 @@ fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1
     const float billow = saturate((lumpsHere + smokeFine(P, in.tex, clock, noise) - 0.5f) * 4.2f + 0.5f);
     // Round lumps with eaten-away edges: the noise pushes the edge in and out.
     const float dens = saturate((0.3f + billow) * edge * 1.7f - 0.36f);
-    if (dens <= 0.0f) discard_fragment();
+    if (dens <= 0.0f && in.sheets == 0u) discard_fragment();
     // Soft where it meets the dancers and the floor (the stage's distance), and near the eye (the drone in it).
     const uint2 full = uint2(in.position.xy * U.smoke.xy);
     const float scene = dist.read(full).r;
     const float df = dc - r * sqrt(max(edge, 0.0f)) * 0.8f;
-    const float soft = saturate((scene - df) / (r * 0.7f + 0.03f)) * saturate((dc - r * 0.6f - 0.1f) / 0.5f);
+    const float nearEye = saturate((dc - r * 0.6f - 0.1f) / 0.5f);
+    const float soft = saturate((scene - df) / (r * 0.7f + 0.03f)) * nearEye;
     const float a = (1.0f - exp(-dens * opac * 2.6f)) * soft;
-    if (a <= 1e-4f) discard_fragment();
+    // The laser sheets cutting it light their slice of its smoke (Peter 2026-12-01: "swirling smoke when it
+    // intersects the CO2 clouds"): light of its own, added whatever its outline here (a slice through its middle
+    // shows where its front is thin), as much as the puff holds smoke, in the sheets' colors, never past them.
+    float3 slice = float3(0.0f);
+    if (in.sheets != 0u) {
+        const float3 dir = normalize(in.world - U.eye.xyz);
+        const float chord = r * sqrt(max(edge, 0.0f));
+        const float tc = dot(in.world - U.eye.xyz, dir);
+        slice = sheetSlices(S, shadow, in.sheets, U.eye.xyz, dir, tc - chord, tc + chord, in.center, r, in.tex, clock, scene,
+                            noise);
+        slice *= kSheetSmoke * (1.0f - exp(-opac * 2.2f)) * nearEye;
+        const float sm = max(slice.r, max(slice.g, slice.b));
+        if (sm > kLaserGlowKnee) {
+            const float over = sm - kLaserGlowKnee, room = kLaserGlowCeiling - kLaserGlowKnee;
+            slice *= (kLaserGlowKnee + over / (1.0f + over / room)) / sm;
+        }
+    }
+    if (a <= 1e-4f && max(slice.r, max(slice.g, slice.b)) <= 1e-4f) discard_fragment();
     // Lit like stage smoke: the room from above and around, the tiles from below, the visuals through its thin edges;
     // its thick cores a little shadowed, never darker than what lights it.
     const float sup = dot(in.ab / float2(1.0f + l, 1.0f), in.up);  // -1 bottom .. 1 top
@@ -1435,11 +1577,13 @@ fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1
     const float thick = saturate(dens * opac * 1.6f);
     // What is right behind it (the stage, or the visuals where the stage is empty; from the drone: the visuals
     // behind the puff), blurred by the smoke, shines through its thin parts: thin smoke never dims what is behind it.
+    // (One trilinear tap of the stage at half size, mipmapped: until 2026-12-01 two taps a few pixels either side,
+    // which showed a balloon behind thin smoke twice, Peter: "duplicate balloons behind smoke plumes".)
     float3 behind = in.back;
     if (U.view.x < 0.5f) {
         constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
-        const float2 uv = in.position.xy / U.viewport.xy, px = (3.0f + 6.0f * thick) / float2(stage.get_width(), stage.get_height());
-        const float4 st = 0.5f * (stage.sample(smp, uv + px * float2(1.0f, 0.6f)) + stage.sample(smp, uv - px * float2(1.0f, 0.6f)));
+        const float2 uv = in.position.xy / U.viewport.xy;
+        const float4 st = stage.sample(smp, uv, level(0.6f + 1.6f * thick));
         behind = st.rgb + (1.0f - st.a) * light.sample(smp, uv, level(1.5f + 1.5f * thick)).rgb;
     }
     // A puff hides all it covers (a) and passes what is behind it on, blurred, through its thin parts: stacked
@@ -1489,10 +1633,12 @@ fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1
         const float strong = saturate(max(glow.r, max(glow.g, glow.b)) * 1.2f);
         col = col * (1.0f - 0.6f * strong) + glow;
     }
+    // Where a sheet lights it strongly its own (room-lit) color steps back, as for the beams.
+    col *= 1.0f - 0.6f * saturate(max(slice.r, max(slice.g, slice.b)) * 1.2f * saturate(a * 4.0f));
     // Never past white in any channel, the hue kept (stacked puffs settle at this color).
     col /= max(1.0f, max(col.r, max(col.g, col.b)));
     const float aOut = a;
-    return PuffOver{float4(col * a, aOut), float4(df * aOut, 0.0f, 0.0f, aOut)};
+    return PuffOver{float4(col * a + slice, aOut), float4(df * aOut, 0.0f, 0.0f, aOut)};
 }
 
 // The smoke laid over the stage (premultiplied; the Syphon alpha's opaque target too).
@@ -1607,6 +1753,146 @@ fragment StreakOver streak_post_fs(StreakOut in [[stage_in]], constant StageU& U
     }
     return StreakOver{float4(col, 0.0f), 0.0f};
 }
+
+// ---- laser sheets (engine/StageFx Sheet): per pixel after the stage, the low fog and the CO2 smoke (added; hidden by
+// smoke in front). Each sheet where the pixel's ray crosses its plane before it meets anything: faint and patchy in
+// the haze (brighter seen at a glance along it, a longer path through it), blazing in the low fog; and where it cuts
+// what the ray meets (the dancers, the floor, the wall): a bright line. Its glow in the smoke itself is the smoke's
+// own light (puff_fs).
+constant float kSheetHaze = 0.035f;  // in clear air
+constant float kSheetLine = 0.9f;   // where it cuts a dancer, the floor or the wall
+// How much of light t from the eye shows through the CO2 smoke here (its alpha sa, its mean distance sd).
+static float sheetHidden(float sa, float sd, float t) {
+    return sa > 1e-3f ? 1.0f - sa * saturate((t - sd) / 0.4f + 0.5f) : 1.0f;
+}
+
+// Where pixel px's ray from the eye first meets something (the stage's distance target, the floor, the wall): its
+// distance (kFarDist: nothing) and the way it goes.
+static float sheetRayEnd(int2 px, constant StageU& U, texture2d<float> dist, thread float3& dir) {
+    const int2 q = clamp(px, int2(0), int2(int(dist.get_width()) - 1, int(dist.get_height()) - 1));
+    const float2 uv = (float2(q) + 0.5f) / float2(dist.get_width(), dist.get_height());
+    const float4 fp = U.invViewProj * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 1.0f, 1.0f);
+    dir = normalize(fp.xyz / fp.w - U.eye.xyz);
+    float t = min(dist.read(uint2(q)).r, kFarDist);
+    if (dir.y < -1e-5f) t = min(t, -U.eye.y / dir.y);
+    if (dir.z < -1e-5f) t = min(t, (U.floor2.y - U.eye.z) / dir.z);
+    return t;
+}
+
+fragment StreakOver sheet_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], constant SheetsU& S [[buffer(1)]],
+                             const device float* grid [[buffer(2)]], const device float* shadow [[buffer(3)]], texture2d<float> dist [[texture(0)]],
+                             texture3d<float> noise [[texture(1)]], texture2d<float> smoke [[texture(2)]],
+                             texture2d<float> smokeDepth [[texture(3)]]) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    const int2 px = int2(in.position.xy);
+    const float3 E = U.eye.xyz;
+    float3 dir;
+    const float tEnd = sheetRayEnd(px, U, dist, dir);
+    const bool surface = tEnd < kFarDist - 1.0f;
+    const float3 P = E + dir * tEnd;
+    // The surface's normal there (from the neighbors' points: on each axis the nearer one, so not across a dancer's
+    // outline), facing the eye: only a surface facing a sheet's aperture is lit by it (Peter 2026-12-01: lines on the
+    // dancers' fronts from projectors behind them).
+    float3 nrm = float3(0.0f, 1.0f, 0.0f);
+    if (surface) {
+        float3 dx0, dx1, dy0, dy1;
+        const float tx0 = sheetRayEnd(px - int2(1, 0), U, dist, dx0), tx1 = sheetRayEnd(px + int2(1, 0), U, dist, dx1);
+        const float ty0 = sheetRayEnd(px - int2(0, 1), U, dist, dy0), ty1 = sheetRayEnd(px + int2(0, 1), U, dist, dy1);
+        const float3 ex = abs(tx1 - tEnd) < abs(tx0 - tEnd) ? (E + dx1 * tx1) - P : P - (E + dx0 * tx0);
+        const float3 ey = abs(ty1 - tEnd) < abs(ty0 - tEnd) ? (E + dy1 * ty1) - P : P - (E + dy0 * ty0);
+        const float3 cr = cross(ex, ey);
+        if (dot(cr, cr) > 1e-12f) {
+            nrm = normalize(cr);
+            if (dot(nrm, dir) > 0.0f) nrm = -nrm;
+        }
+    }
+    // A pixel's size at the surface (world units): a line at least a pixel and a half wide (its light spread out).
+    const float pix = tEnd * 2.0f / (U.eye.w * U.viewport.y);
+    // Smoke in front hides it (as the beams: streak_post_fs).
+    float sa = 0.0f, sd = 0.0f;
+    if (U.smoke.z > 0.0f) {
+        constexpr sampler sl(filter::linear, address::clamp_to_edge);
+        const float2 uv = in.uv * U.smoke.zw;
+        sa = smoke.sample(sl, uv).a;
+        if (sa > 1e-3f) sd = smokeDepth.sample(sl, uv).r / sa;
+    }
+    const float time = U.fogA.w;
+    float3 col = float3(0.0f);
+    const int sn = min(int(S.n.x + 0.5f), kSheets);
+    for (int k = 0; k < sn; ++k) {
+        const float3 o = S.s[5 * k].xyz, n = S.s[5 * k + 1].xyz;
+        const float th = S.s[5 * k].w;
+        const float3 c = S.s[5 * k + 3].rgb;
+        const float den = dot(dir, n), s0 = dot(E - o, n);
+        // In the air: where the ray crosses the plane.
+        if (abs(den) > 1e-5f) {
+            const float t = -s0 / den;
+            if (t > 0.05f && t < tEnd) {
+                const float3 Q = E + dir * t;
+                const float w = sheetAt(S, shadow, k, Q);
+                if (w > 0.0f) {
+                    const float haze = 0.35f + 1.3f * noise.sample(s3, Q * 0.3f + float3(0.015f * time, 0.01f * time, 0.0f)).r;
+                    const float fog = fogDensity(Q, U, noise, grid) * 3.0f;
+                    // A thin sheet seen at a glance: a longer path through it (to a pixel or so wide edge on).
+                    const float path = min(1.0f / abs(den), 14.0f);
+                    col += c * (w * (kSheetHaze * haze + fog * 0.12f) * path * sheetHidden(sa, sd, t));
+                }
+            }
+        }
+        // On what the ray meets: within its thickness of the plane.
+        if (surface) {
+            const float sp = dot(P - o, n);
+            const float wd = max(th, pix * 1.5f);
+            if (abs(sp) < 2.0f * wd) {
+                const float w = sheetAt(S, shadow, k, P - n * sp);
+                const float line = exp(-sp * sp / (0.25f * wd * wd)) * (th / wd);
+                const float facing = saturate(dot(nrm, normalize(o - P)) * 4.0f);  // turned towards the aperture
+                col += c * (w * line * facing * kSheetLine * sheetHidden(sa, sd, tEnd));
+            }
+        }
+    }
+    return StreakOver{float4(col, 0.0f), 0.0f};
+}
+
+// ---- the mirror ball's beams through the CO2 smoke (Peter 2026-12-01: "Let's build 1")
+// The smoke's density in the room on a coarse grid (DancerPipeline::encode splats the puffs each frame): a header
+// (its origin xyz, cells per unit, cells across x, y, z) and the cells from index 8, x fastest. Trilinear; 0 outside.
+static float smokeVolume(float3 P, const device float* v) {
+    const int3 n = int3(int(v[4]), int(v[5]), int(v[6]));
+    const float3 q = (P - float3(v[0], v[1], v[2])) * v[3] - 0.5f;
+    if (any(q < float3(-0.5f)) || any(q > float3(n) - 0.5f)) return 0.0f;
+    const float3 b = floor(q), f = q - b;
+    const int3 i0 = clamp(int3(b), int3(0), n - 1), i1 = clamp(int3(b) + 1, int3(0), n - 1);
+    const int r00 = 8 + (i0.z * n.y + i0.y) * n.x, r10 = 8 + (i0.z * n.y + i1.y) * n.x;
+    const int r01 = 8 + (i1.z * n.y + i0.y) * n.x, r11 = 8 + (i1.z * n.y + i1.y) * n.x;
+    return mix(mix(mix(v[r00 + i0.x], v[r00 + i1.x], f.x), mix(v[r10 + i0.x], v[r10 + i1.x], f.x), f.y),
+               mix(mix(v[r01 + i0.x], v[r01 + i1.x], f.x), mix(v[r11 + i0.x], v[r11 + i1.x], f.x), f.y), f.z);
+}
+
+
+// Each beam again after the smoke: as bright as the smoke is thick where it passes (the grid, its billows from the
+// smoke's shared field), so it shows as a shaft through the clouds; hidden behind the dancers and by smoke in front.
+fragment StreakOver beam_smoke_fs(BeamOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                                  const device float* vol [[buffer(2)]], texture3d<float> noise [[texture(1)]],
+                                  texture2d<float> dist [[texture(2)]], texture2d<float> smoke [[texture(3)]],
+                                  texture2d<float> smokeDepth [[texture(4)]]) {
+    // (Cheapest first: no smoke on this pixel at all, most of a beam's length, then the dancers, then the grid.)
+    constexpr sampler sl(filter::linear, address::clamp_to_edge);
+    const float2 uv = in.position.xy / U.viewport.xy * U.smoke.zw;
+    const float sa = smoke.sample(sl, uv).a;
+    if (sa < 0.01f) discard_fragment();
+    const float te = length(in.world - U.eye.xyz);
+    if (dist.read(uint2(in.position.xy)).r < te - 0.04f) discard_fragment();
+    const float rho = smokeVolume(in.world, vol);
+    if (rho <= 1e-3f) discard_fragment();
+    const float lumps = saturate((smokeLumps(in.world, noise) - 0.2f) * 2.5f);
+    const float near = smoothstep(0.0f, 0.7f, in.along) / (1.0f + 0.22f * in.along);
+    float3 col = in.color * in.bright * exp(-in.u * in.u * 2.5f) * near * U.ballW.z * U.ballK.w * min(rho, 2.5f) *
+                 (0.35f + 0.9f * lumps);
+    col *= sheetHidden(sa, sa > 1e-3f ? smokeDepth.sample(sl, uv).r / sa : 0.0f, te);
+    return StreakOver{float4(col, 0.0f), 0.0f};
+}
+
 // ---- the camera drone's view (engine/Drone; docs/dancers-design.md "Camera drone")
 // The room round the stage, seen only from the drone: a dark box (instance: the floor under the disco floor, the
 // wall of visuals, the left and right walls, the ceiling, the front), opaque, drawn first. The wall of visuals is a
@@ -1936,11 +2222,16 @@ constexpr float kSpotAngle = 0.016f;  // a beam's half-angle (rad): spot size
 constexpr float kHaze = 0.3f;         // how much the beams show in the air without fog
 constexpr float kWallSpots = 0.5f;    // spots on the wall of visuals
 constexpr float kBeams = 0.05f;       // beam brightness
+constexpr float kBallSmoke = 10.0f;   // how brightly a beam shows in the CO2 smoke (times its density; Peter 2026-12-01)
 constexpr float kGlints = 1.0f;       // stars on the ball
 constexpr float kFogTop = 0.34f;
 constexpr int kSmokeLasers = 48;            // laser beams lighting the CO2 smoke (= kSmokeLasers in the MSL)
 constexpr float kLaserGlowWidth = 0.030f;   // a beam's glow in the smoke: its core (the halo three times as wide;
                                              // .035 until Peter 2026-12-01: "ever so slightly too big")
+// The CO2 smoke's density grid (smokeVolume in the MSL): 20 cm cells over the floor's room, up to 4 units high.
+constexpr int kVolX = 40, kVolY = 20, kVolZ = 26;
+constexpr float kVolCell = 0.2f;
+constexpr int kSheets = engine::stagefx::kMaxSheets;  // laser sheets (= kSheets in the MSL)
 constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + 256;  // sparks, laser beams and dots      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
 
 // A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
@@ -2099,6 +2390,10 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     floorLightPso_ = makePso(device_, lib, "quad_vs", "floorlight_fs", 1, false, false, "dancer floor light");
     fogPso_ = makePso(device_, lib, "quad_vs", "fog_fs", 1, false, true, "dancer fog", 2);
     smokePso_ = makePso(device_, lib, "quad_vs", "smoke_fs", 1, false, true, "dancer CO2 smoke", 2);
+    beamSmokePso_ = makePso(device_, lib, "beam_vs", "beam_smoke_fs", 1, false, true,
+                            "dancer ball beams in the CO2 smoke", 2);
+    stageHalfPso_ = makePso(device_, lib, "quad_vs", "stagehalf_fs", 1, false, false, "dancer stage (half)");
+    sheetPso_ = makePso(device_, lib, "quad_vs", "sheet_fs", 1, false, true, "dancer laser sheets", 2);
     {
         // The smoke puffs into their own half-size target (half floats, premultiplied, back to front).
         MTL::Function* vs = loadFunction(lib, "puff_vs");
@@ -2198,10 +2493,14 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     smoke_ = tex(MTL::PixelFormatRGBA16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, false, "dancer CO2 smoke");
     smokeDepth_ = tex(MTL::PixelFormatR16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, false,
                       "dancer CO2 smoke distance");
+    stageHalf_[0] = tex(MTL::PixelFormatBGRA8Unorm, (width_ + 1) / 2, (height_ + 1) / 2, false, true,
+                        "dancer stage (half, behind the smoke)");
     // The camera drone's view: a quarter of the frame's width, 16:9.
     droneW_ = std::max(64u, uint32_t(std::lround(double(width_) * 0.25)));
     droneH_ = std::max(36u, uint32_t(std::lround(double(droneW_) * 9.0 / 16.0)));
     droneTarget_ = tex(MTL::PixelFormatBGRA8Unorm, droneW_, droneH_, false, false, "dancer drone view");
+    stageHalf_[1] = tex(MTL::PixelFormatBGRA8Unorm, (droneW_ + 1) / 2, (droneH_ + 1) / 2, false, true,
+                        "dancer drone stage (half, behind the smoke)");
     droneOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, false, false, "dancer drone opaque");
     droneDepth_ = tex(MTL::PixelFormatDepth32Float, droneW_, droneH_, true, false, "dancer drone depth");
     droneDist_ = tex(MTL::PixelFormatR16Float, droneW_, droneH_, false, false, "dancer drone distance");
@@ -2245,6 +2544,17 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         if (!b) throw std::runtime_error("dancer fog grid allocation failed");
         std::memset(b->contents(), 0, b->length());
         gridRing_.push_back(b);
+        MTL::Buffer* vb = makeBuffer(device_, NS::UInteger(8 + kVolX * kVolY * kVolZ) * sizeof(float),
+                                     MTL::ResourceStorageModeShared);
+        if (!vb) throw std::runtime_error("dancer smoke grid allocation failed");
+        vb->setLabel(NS::String::string("dancer CO2 smoke grid", NS::UTF8StringEncoding));
+        std::memset(vb->contents(), 0, vb->length());
+        smokeVolRing_.push_back(vb);
+        MTL::Buffer* hb = makeBuffer(device_, NS::UInteger(kSheets * engine::stagefx::kSheetShadowBins) * sizeof(float),
+                                     MTL::ResourceStorageModeShared);
+        if (!hb) throw std::runtime_error("dancer sheet shadow allocation failed");
+        hb->setLabel(NS::String::string("dancer laser sheet shadows", NS::UTF8StringEncoding));
+        sheetShadowRing_.push_back(hb);
         MTL::Buffer* sb = makeBuffer(device_, NS::UInteger(kMaxStreaks) * 16 * sizeof(float), MTL::ResourceStorageModeShared);
         if (!sb) throw std::runtime_error("dancer streak allocation failed");
         sb->setLabel(NS::String::string("dancer lasers and sparks", NS::UTF8StringEncoding));
@@ -2262,17 +2572,19 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
 DancerPipeline::~DancerPipeline() {
     for (auto* b : ring_) b->release();
     for (auto* b : gridRing_) b->release();
+    for (auto* b : smokeVolRing_) b->release();
+    for (auto* b : sheetShadowRing_) b->release();
     for (auto* b : streakRing_) b->release();
     for (auto* b : puffRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
-                    floorLight_, noise_, smoke_, smokeDepth_, droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
+                    floorLight_, noise_, smoke_, smokeDepth_, stageHalf_[0], stageHalf_[1], droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
                     droneMsaaDist_, frameCopy_})
         if (t) t->release();
     for (auto* t : droneFull_)
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
                     beamPso_, glintPso_, floorLightPso_, fogPso_, smokePso_, puffPso_, streakPso_, streakPostPso_,
-                    roomPso_, pipPso_,
+                    sheetPso_, stageHalfPso_, beamSmokePso_, roomPso_, pipPso_,
                     pipAlphaPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
@@ -2295,6 +2607,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     // ---- instances
     MTL::Buffer* buf = ring_[ringNext_];
     MTL::Buffer* gridBuf = gridRing_[ringNext_];
+    MTL::Buffer* volBuf = smokeVolRing_[ringNext_];
+    MTL::Buffer* shadowBuf = sheetShadowRing_[ringNext_];
     MTL::Buffer* streakBuf = streakRing_[ringNext_];
     MTL::Buffer* puffBuf = puffRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
@@ -2415,6 +2729,43 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     const StageFxView& fx = st.fx;
     const bool ball = fx.ball();
     const bool fog = fx.fog();
+    // The laser sheets (SheetsU in the MSL): drawn per pixel after the stage (and the fog and smoke), so they need the
+    // distance target too.
+    const bool sheets = !fx.sheets.empty();
+    struct {
+        float n[4];
+        float s[kSheets * 5][4];
+    } sheetsU{};
+    if (sheets) {
+        int sn = 0;
+        for (const auto& sh : fx.sheets) {
+            if (sn >= kSheets) break;
+            float(*q)[4] = sheetsU.s + 5 * sn;
+            put3(q[0], sh.o, std::max(sh.thick, 0.002f));
+            put3(q[1], engine::dance::normalize(sh.n), float(std::cos(std::clamp(double(sh.half), 0.01, 1.5))));
+            put3(q[2], engine::dance::normalize(sh.mid), std::max(sh.reach, 0.1f));
+            put3(q[3], {sh.color.r * sh.bright, sh.color.g * sh.bright, sh.color.b * sh.bright}, 0.0f);
+            q[4][0] = sh.blades;
+            q[4][1] = sh.duty;
+            q[4][2] = sh.phase;
+            ++sn;
+        }
+        sheetsU.n[0] = float(sn);
+        // Their shadows: the dancers (live this frame) and the props (balloons, the mirror ball) their planes cut.
+        float* bins = static_cast<float*>(shadowBuf->contents());
+        constexpr int nb = engine::stagefx::kSheetShadowBins;
+        std::fill(bins, bins + kSheets * nb, engine::stagefx::kSheetOpen);
+        for (int k = 0; k < sn; ++k) {
+            const auto& sh = fx.sheets[std::size_t(k)];
+            for (int b = 0; b < st.bodyCount && b < int(st.bodies.size()); ++b) {
+                const auto& parts = st.bodies[std::size_t(b)].parts;
+                engine::stagefx::sheetShadow(sh, parts.data(), parts.size(), bins + k * nb);
+            }
+            engine::stagefx::sheetShadow(sh, st.props.data(), st.props.size(), bins + k * nb);
+        }
+        sheetsU.n[1] = 1.0f;  // (shadows present)
+    }
+    const bool keepDist = fog || sheets || keepDistance_;
     if (ball) {
         put3(U.ballP, fx.ballCenter, fx.ballRadius);
         put3(U.ballX, fx.ballX, 0);
@@ -2437,6 +2788,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     U.ballK[0] = kSpotAngle;
     U.ballK[1] = float(kSpotRows);
     U.ballK[2] = kHaze;
+    U.ballK[3] = kBallSmoke * std::max(0.0f, fx.ballSmoke);
     U.ballW[0] = kWallSpots;
     U.ballW[1] = float(kLookRows);
     U.ballW[2] = kBeams;
@@ -2571,7 +2923,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         xa->setClearColor(MTL::ClearColor(60.0, 0, 0, 0));  // kFarDist
         if (msaa_ > 1) {
             xa->setTexture(T.msaaDist);
-            if (fog || keepDistance_) {
+            if (keepDist) {
                 xa->setResolveTexture(T.dist);
                 xa->setStoreAction(MTL::StoreActionMultisampleResolve);
             } else {
@@ -2579,7 +2931,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             }
         } else {
             xa->setTexture(T.dist);
-            xa->setStoreAction(fog || keepDistance_ ? MTL::StoreActionStore : MTL::StoreActionDontCare);
+            xa->setStoreAction(keepDist ? MTL::StoreActionStore : MTL::StoreActionDontCare);
         }
         auto* da = pass->depthAttachment();
         da->setTexture(T.depth);
@@ -2666,7 +3018,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->endEncoding();
     };
     stagePass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U, false);
-    lastDistance_ = fog || keepDistance_;
+    lastDistance_ = keepDist;
 
     // ---- 2b. low fog and CO2: the floor's light from above (once), then the fog marched per pixel and laid over
     // the stage
@@ -2692,6 +3044,44 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     // ---- 2b'. the CO2 smoke puffs: sorted back to front from this view's eye, drawn at half size
     // into smoke_ (laid over the stage by the fog pass). `first`: where this view's instances go in the frame's buffer.
     const bool puffs = !fx.puffs.empty();
+    // The mirror ball's beams through it (lit spots, smoke about): its density splatted on the coarse grid, each puff
+    // a soft ball as thick as it shows (its opacity over its width).
+    const bool ballSmoke = puffs && ball && (fx.ballLight[0] > 0.0f || fx.ballLight[1] > 0.0f) && U.ballK[3] > 0.0f;
+    if (ballSmoke) {
+        float* v = static_cast<float*>(volBuf->contents());
+        const float x0 = -float(st.cam.halfWidth) * 2.0f, y0 = 0.0f, z0 = U.floor2[1];
+        v[0] = x0;
+        v[1] = y0;
+        v[2] = z0;
+        v[3] = 1.0f / kVolCell;
+        v[4] = float(kVolX);
+        v[5] = float(kVolY);
+        v[6] = float(kVolZ);
+        v[7] = 0.0f;
+        float* g = v + 8;
+        std::fill(g, g + kVolX * kVolY * kVolZ, 0.0f);
+        for (const auto& p : fx.puffs) {
+            const float r = std::max(p.r, 0.05f);
+            const float rho = engine::stagefx::puffOpacity(p) / (2.0f * r);
+            if (rho < 1e-3f) continue;
+            const float cx = (p.p.x - x0) / kVolCell - 0.5f, cy = (p.p.y - y0) / kVolCell - 0.5f,
+                        cz = (p.p.z - z0) / kVolCell - 0.5f, rc = r / kVolCell;
+            const int ax = std::max(0, int(std::ceil(cx - rc))), bx = std::min(kVolX - 1, int(std::floor(cx + rc)));
+            const int ay = std::max(0, int(std::ceil(cy - rc))), by = std::min(kVolY - 1, int(std::floor(cy + rc)));
+            const int az = std::max(0, int(std::ceil(cz - rc))), bz = std::min(kVolZ - 1, int(std::floor(cz + rc)));
+            const float inv = 1.0f / (rc * rc);
+            for (int z = az; z <= bz; ++z)
+                for (int y = ay; y <= by; ++y) {
+                    float* row = g + (z * kVolY + y) * kVolX;
+                    const float dyz = ((float(y) - cy) * (float(y) - cy) + (float(z) - cz) * (float(z) - cz)) * inv;
+                    if (dyz >= 1.0f) continue;
+                    for (int x = ax; x <= bx; ++x) {
+                        const float d2 = dyz + (float(x) - cx) * (float(x) - cx) * inv;
+                        if (d2 < 1.0f) row[x] += rho * (1.0f - d2) * (1.0f - d2);
+                    }
+                }
+        }
+    }
     // The lasers lighting it (SmokeLasers in the MSL).
     struct {
         float n[4];
@@ -2732,6 +3122,24 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             o += 16;
         }
         const uint32_t hw = std::max(1u, (vw + 1) / 2), hh = std::max(1u, (vh + 1) / 2);
+        // What it sees behind it: the stage at half size, mipmapped (the drone's small view has its own).
+        MTL::Texture* half = T.color == droneTarget_ ? stageHalf_[1] : stageHalf_[0];
+        {
+            MTL::RenderPassDescriptor* hp = MTL::RenderPassDescriptor::renderPassDescriptor();
+            auto* ha = hp->colorAttachments()->object(0);
+            ha->setTexture(half);
+            ha->setLoadAction(MTL::LoadActionDontCare);
+            ha->setStoreAction(MTL::StoreActionStore);
+            MTL::RenderCommandEncoder* he = makeRenderEncoder(cmd, hp);
+            he->setLabel(NS::String::string("dancer stage (half, behind the smoke)", NS::UTF8StringEncoding));
+            he->setRenderPipelineState(stageHalfPso_);
+            he->setFragmentTexture(T.color, 0);
+            he->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            he->endEncoding();
+            MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+            blit->generateMipmaps(half);
+            blit->endEncoding();
+        }
         V.smoke[0] = float(vw) / float(hw);
         V.smoke[1] = float(vh) / float(hh);
         V.smoke[2] = float(hw) / float(smoke_->width());
@@ -2789,13 +3197,16 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         enc->setVertexBytes(&smokeLasers, sizeof(smokeLasers), 4);
         enc->setFragmentBytes(&smokeLasers, sizeof(smokeLasers), 2);
+        enc->setVertexBytes(&sheetsU, sizeof(sheetsU), 5);
+        enc->setFragmentBytes(&sheetsU, sizeof(sheetsU), 3);
+        enc->setFragmentBuffer(shadowBuf, 0, 4);
         enc->setVertexTexture(light_, 0);
         enc->setVertexTexture(floorLight_, 1);
         enc->setFragmentBytes(&H, sizeof(H), 1);
         enc->setFragmentTexture(T.dist, 0);
         enc->setFragmentTexture(noise_, 1);
         enc->setFragmentTexture(light_, 2);
-        enc->setFragmentTexture(T.color, 3);
+        enc->setFragmentTexture(half, 3);
         enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
                             NS::UInteger(puffOrder_.size()));
         enc->endEncoding();
@@ -2831,8 +3242,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setFragmentTexture(noise_, 3);
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
             }
-            if (streaks > 0) {
-                // Lasers, sparks and glow dots over the fog.
+            if (streaks > 0 && fog) {
+                // Lasers, sparks and glow dots over the fog (without it they were drawn in the stage pass).
                 enc->setRenderPipelineState(streakPostPso_);
                 enc->setVertexBytes(&U, sizeof(U), 2);
                 enc->setVertexBuffer(streakBuf, 0, 3);
@@ -2845,10 +3256,39 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
                                     NS::UInteger(streaks));
             }
+            if (ballSmoke && smoked) {
+                // The mirror ball's beams through the smoke: each again, lit by the smoke where it passes.
+                const int facets = spotFacets_;
+                enc->setRenderPipelineState(beamSmokePso_);
+                enc->setVertexBytes(&U, sizeof(U), 2);
+                enc->setVertexBytes(&facets, sizeof facets, 3);
+                enc->setVertexTexture(light_, 0);
+                enc->setFragmentBytes(&U, sizeof(U), 1);
+                enc->setFragmentBuffer(volBuf, 0, 2);
+                enc->setFragmentTexture(noise_, 1);
+                enc->setFragmentTexture(T.dist, 2);
+                enc->setFragmentTexture(smoke_, 3);
+                enc->setFragmentTexture(smokeDepth_, 4);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                                    NS::UInteger(2 * facets + 2));
+            }
+            if (sheets) {
+                // The laser sheets: in the haze and the fog, on what they cut, hidden by smoke in front.
+                enc->setRenderPipelineState(sheetPso_);
+                enc->setFragmentBytes(&U, sizeof(U), 0);
+                enc->setFragmentBytes(&sheetsU, sizeof(sheetsU), 1);
+                enc->setFragmentBuffer(gridBuf, 0, 2);
+                enc->setFragmentBuffer(shadowBuf, 0, 3);
+                enc->setFragmentTexture(T.dist, 0);
+                enc->setFragmentTexture(noise_, 1);
+                enc->setFragmentTexture(smoke_, 2);  // (read only with the smoke: U.smoke)
+                enc->setFragmentTexture(smokeDepth_, 3);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            }
             enc->endEncoding();
         }
     };
-    if (fog) {
+    if (fog || sheets) {
         const ViewTargets T{target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_};
         if (puffs) smokePass(T, U, width_, height_, 0);
         fogPass(T, U, puffs);
@@ -2881,12 +3321,12 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         D.floor2[2] = 0;  // no reflections of the dancers
         D.view[0] = 1;
         stagePass(T, D, true);
-        if (fog) {
+        if (fog || sheets) {
             if (puffs) smokePass(T, D, vw, vh, engine::stagefx::kMaxPuffs);
             fogPass(T, D, puffs);
         }
         // What goes over its view (the guests' soap hearts), before it goes into the picture.
-        if (st.droneOverlay) st.droneOverlay(cmd, T.color, fog || keepDistance_ ? T.dist : nullptr);
+        if (st.droneOverlay) st.droneOverlay(cmd, T.color, keepDist ? T.dist : nullptr);
         lastDroneView_ = true;
         lastDroneSwap_ = swap;
     }

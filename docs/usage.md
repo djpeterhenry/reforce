@@ -611,11 +611,15 @@ sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; doc
 dancer's hand, head or foot touches them or they reach the floor; `beatset bubbles on|off`, not saved), **Lasers** (three
 projectors at the back throw fans of beams over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase,
 wave, burst and spin patterns, 4 bars each, a new one on a drop; on from the next beat; `beatset lasers on|off`, not saved) with their color (green, red,
-blue, cyan, magenta, RGB: one projector each, Cycle: a new color every 4 bars; `reforce.Dancer.LaserColor`, `beatset
-lasercolor NAME`), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
+blue, cyan, magenta, RGB: one projector each; `reforce.Dancer.LaserColor`, `beatset
+lasercolor NAME`), **Sheets** (laser sheets: flat planes of laser light across the room in the lasers' color:
+ceiling, layers, lift, stairs, rock, blades and cross patterns, 4 bars each, a new one on a drop; faint in the haze, a
+bright line where they cut the dancers and the floor, swirling slices where they cut the CO₂ smoke; on from the next
+beat; `beatset sheets on|off`, not saved), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
 from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
 drops** (`beatset sparkdrops on|off`, on to start, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
-random color, a different one each drop, fading out in it; lasers turned on by hand stay as they are;
+random color, a different one each drop, fading out in it: the beams, the sheets or both, a different pick each drop;
+lasers or sheets turned on by hand stay as they are;
 `beatset laserdrops on|off`, on to start, not saved),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes

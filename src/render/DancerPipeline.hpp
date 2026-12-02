@@ -43,6 +43,8 @@ struct StageFxView {
     // SpotColors; reforce.Dancer.BallColor).
     engine::dance::Rgb ballColor[2] = {{1.0f, 0.96f, 0.9f}, {1.0f, 0.96f, 0.9f}};
     float ballVisuals[2] = {0.25f, 0.25f};
+    // How strongly its beams show in the CO2 smoke (1 as designed; 0: not at all, as before 2026-12-01).
+    float ballSmoke = 1.0f;
     // Low fog: how far it has rolled in and how thick it is (0: none), its running time (drift); the grid of fog the
     // dancers pushed away (engine::stagefx::kGridW x kGridH, empty: none) and its area.
     float fogCover = 0, fogDensity = 0, fogTime = 0;
@@ -54,11 +56,14 @@ struct StageFxView {
     // Lasers, sparks and glow dots (the streak pass), and the spark fountains' warm light (at most 8).
     std::vector<engine::stagefx::Streak> streaks;
     std::vector<engine::stagefx::SparkLight> lights;
+    // Laser sheets (at most engine::stagefx::kMaxSheets): in the haze, cutting the dancers and the floor, lighting
+    // slices of the CO2 smoke.
+    std::vector<engine::stagefx::Sheet> sheets;
     bool ball() const { return ballRadius > 0; }
     // The low fog's pass; and that or the CO2 smoke puffs.
     bool fogMarch() const { return fogDensity > 0.001f; }
     bool fog() const { return fogMarch() || !puffs.empty(); }
-    bool any() const { return ball() || fog() || !streaks.empty() || !lights.empty(); }
+    bool any() const { return ball() || fog() || !streaks.empty() || !lights.empty() || !sheets.empty(); }
 };
 
 }  // namespace reforce::render
@@ -198,10 +203,19 @@ private:
     // at half size into smoke_ (premultiplied) and laid over the stage; the sort's scratch.
     std::vector<MTL::Buffer*> puffRing_;
     MTL::Texture* smoke_ = nullptr;
-    MTL::Texture* smokeDepth_ = nullptr;  // (R16F: its distance from the eye times its alpha, summed the same way)
+    MTL::Texture* smokeDepth_ = nullptr;
+    // What the smoke sees behind it: the stage at half size, mipmapped (blurred by thickness; the stage camera's view
+    // or the swapped drone's, and the drone's small view).
+    MTL::Texture* stageHalf_[2] = {nullptr, nullptr};
+    MTL::RenderPipelineState* stageHalfPso_ = nullptr;  // (R16F: its distance from the eye times its alpha, summed the same way)
     std::vector<std::pair<float, int>> puffOrder_;
     MTL::RenderPipelineState* puffPso_ = nullptr;
     MTL::RenderPipelineState* smokePso_ = nullptr;
+    // The CO2 smoke's density on a coarse grid in the room (the mirror ball's beams through it), per frame.
+    std::vector<MTL::Buffer*> smokeVolRing_;
+    // The laser sheets' shadows (engine::stagefx::sheetShadow: per sheet kSheetShadowBins distances), per frame.
+    std::vector<MTL::Buffer*> sheetShadowRing_;
+    MTL::RenderPipelineState* beamSmokePso_ = nullptr;  // the ball's beams again after the smoke, lit by it
     std::vector<MTL::Buffer*> streakRing_;  // lasers, sparks, dots (engine::stagefx::Streak), per frame
     int spotFacets_ = 0, lookFacets_ = 0;
     MTL::RenderPipelineState* wallPso_ = nullptr;
@@ -209,6 +223,7 @@ private:
     MTL::RenderPipelineState* glintPso_ = nullptr;
     MTL::RenderPipelineState* streakPso_ = nullptr;
     MTL::RenderPipelineState* streakPostPso_ = nullptr;  // after the fog (1 sample, hidden by the distance target)
+    MTL::RenderPipelineState* sheetPso_ = nullptr;       // the laser sheets, per pixel after the fog and smoke
     MTL::RenderPipelineState* floorLightPso_ = nullptr;
     MTL::RenderPipelineState* fogPso_ = nullptr;
     MTL::DepthStencilState* depthTest_ = nullptr;

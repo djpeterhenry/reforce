@@ -341,6 +341,7 @@ struct RhythmState {
     bool danceStage = false;          // someone is dancing (the floor's things work only then)
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)
     bool danceLasers = false;         // beatset lasers (session only)
+    bool danceSheets = false;         // beatset sheets (session only)
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceSparkDrops = false;     // beatset sparkdrops (session only)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)

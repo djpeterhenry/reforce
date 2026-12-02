@@ -23,6 +23,7 @@
 
 #include "engine/Dancers.hpp"
 #include "engine/Drone.hpp"
+#include "engine/Party.hpp"
 #include "engine/Perf.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/Bubbles.hpp"
@@ -1286,6 +1287,56 @@ TEST_CASE("dancers: CO2 smoke puffs cost at 1920x1080 (five dancers)") {
                                                  << " ms more than the smoke and the beams apart (worst frame " << worst << ")");
         PERF_BUDGET(withLasers - smokeOnly - (lasersOnly - without) < 1.5);  // about .8 here; loose (shared GPU)
     }
+    // Laser sheets: three stacked (Layers) in clear air, and through a blast's clouds coming down.
+    {
+        engine::stagefx::Sheets sh;
+        sh.set(true);
+        for (double b = 0.0; b < 1.5; b += 1.0 / 60.0) {
+            sh.step(1.0 / 60.0, b, 0.0);
+            sh.setPattern(engine::stagefx::Sheets::Pattern::Layers);
+        }
+        render::DancerStage air = st, smoky = st;
+        sh.sheets(engine::stagefx::Stage{float(st.cam.halfWidth), float(st.cam.eye.z)}, "green", air.fx.sheets,
+                  air.fx.streaks);
+        smoky.fx.puffs = blastPuffs(st, 9.0, 1);
+        addPuffs(smoky, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        const double smokeOnly = measure(smoky);
+        smoky.fx.sheets = air.fx.sheets;
+        smoky.fx.streaks = air.fx.streaks;
+        const double sheetsAir = measure(air) - without;
+        double worst = 0;
+        const double sheetsSmoke = measure(smoky, &worst) - smokeOnly;
+        MESSAGE("  3 laser sheets: " << sheetsAir << " ms in clear air, " << sheetsSmoke
+                                     << " ms more through the smoke (worst frame " << worst << ")");
+        PERF_BUDGET(sheetsAir < 1.0);
+        PERF_BUDGET(sheetsSmoke < 2.0);
+    }
+    // The mirror ball lit through a blast's clouds coming down (its beams again, lit by the smoke).
+    {
+        render::DancerStage ball = st;
+        ball.fx.ballCenter = {0.0f, 2.4f, -0.9f};
+        ball.fx.ballRadius = 0.2f;
+        ball.fx.ballLight[0] = ball.fx.ballLight[1] = 1.0f;
+        render::DancerStage smokyBall = ball, smoky = st;
+        smoky.fx.puffs = blastPuffs(st, 9.0, 1);
+        addPuffs(smoky, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        smokyBall.fx.puffs = smoky.fx.puffs;
+        smokyBall.fx.grid = smoky.fx.grid;
+        smokyBall.fx.gridX0 = smoky.fx.gridX0;
+        smokyBall.fx.gridX1 = smoky.fx.gridX1;
+        smokyBall.fx.gridZ0 = smoky.fx.gridZ0;
+        smokyBall.fx.gridZ1 = smoky.fx.gridZ1;
+        render::DancerStage before = smokyBall;
+        before.fx.ballSmoke = 0.0f;  // (the ball lit in the smoke as before: its spots catching in the puffs)
+        const double ballOnly = measure(ball) - without, smokeOnly = measure(smoky), was = measure(before);
+        double worst = 0;
+        const double now = measure(smokyBall, &worst);
+        const double extra = now - was;
+        MESSAGE("  the mirror ball lit in the smoke: " << was - smokeOnly - ballOnly << " ms over the two apart before; "
+                                                      << "its beams in the smoke " << extra << " ms more (worst frame "
+                                                      << worst << ")");
+        PERF_BUDGET(extra < 1.5);
+    }
     PERF_BUDGET(total / n < 1.5);  // loose (shared GPU)
     PERF_BUDGET(worstExtra < 3.0);
     out->release();
@@ -1393,6 +1444,377 @@ TEST_CASE("dancers: lasers light the CO2 smoke in their color along their line; 
     REQUIRE(litPx > 200);
     CHECK(white * 100 <= litPx);  // 1 % at most
     CHECK(greenest > 80);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: a laser sheet cuts a line round a dancer and lights swirling slices in the CO2 smoke") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(1, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto green = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return int(v[i + 1]) - std::max(int(v[i]), int(v[i + 2]));  // green over red and blue
+    };
+    auto level = [](float y) {
+        engine::stagefx::Sheet sh;
+        sh.o = {0.0f, y, -1.7f};
+        sh.n = {0.0f, 1.0f, 0.0f};
+        sh.mid = {0.0f, 0.0f, 1.0f};
+        sh.half = 0.9f;
+        sh.reach = 7.0f;
+        sh.color = {0.15f, 1.0f, 0.2f};
+        sh.bright = 1.0f;
+        return sh;
+    };
+    // At waist height: lit only where the dancer faces the aperture (Peter 2026-12-01: projectors behind the dancers
+    // drew lines on their fronts). From behind: no line on the front the camera sees; the same sheet from in front: a
+    // green line there, not a hand's width below.
+    const auto plain = renderWith(base);
+    {
+        const auto& body = base.bodies[0];
+        const V3 front{body.rootFloor.x, 0.9f, body.rootFloor.z + 0.12f};
+        auto lineAt = [&](const std::vector<std::uint8_t>& v, float y) {
+            int most = -999;
+            // (at and just over its height: seen from above, the rays there do not pass through its plane first)
+            for (float dy = 0.0f; dy <= 0.025f; dy += 0.005f)
+                most = std::max(most, green(v, {front.x, y + dy, front.z}) - green(plain, {front.x, y + dy, front.z}));
+            return most;
+        };
+        render::DancerStage fromBack = base, fromFront = base;
+        fromBack.fx.sheets.push_back(level(0.9f));
+        engine::stagefx::Sheet f = level(0.9f);
+        f.o = {0.0f, 0.9f, 3.0f};
+        f.mid = {0.0f, 0.0f, -1.0f};
+        fromFront.fx.sheets.push_back(f);
+        const auto vb = renderWith(fromBack), vf = renderWith(fromFront);
+        const int back = lineAt(vb, 0.9f), on = lineAt(vf, 0.9f), below = lineAt(vf, 0.7f);
+        // (below it the sheet's own faint plane lies over the dancer: seen from above, in front of it)
+        INFO("green on the dancer's front at the sheet: lit from behind " << back << ", from in front " << on
+                                                                           << " (20 cm below " << below << ")");
+        CHECK(back < 20);
+        CHECK(on > 60);
+        CHECK(on > below + 30);
+    }
+    // The dancer shadows the sheet from behind it (Peter 2026-12-01: "the dancers should technically occlude the laser
+    // sheets that pass through them from behind"): in a cloud just in front of the dancer, its slice is dark straight
+    // in front of them and lit to either side.
+    {
+        const auto& body = base.bodies[0];
+        const V3 c = body.rootFloor;
+        render::DancerStage fog = base;
+        addPuffs(fog, 80, 0.3f, 0.8f, c.x - 1.0f, c.x + 1.0f, 0.7f, 1.1f, c.z + 0.4f, c.z + 1.0f);
+        render::DancerStage litFog = fog;
+        litFog.fx.sheets.push_back(level(0.9f));
+        const auto f0 = renderWith(fog), f1 = renderWith(litFog);
+        auto gain = [&](float dx) {
+            double g = 0;
+            for (float dz = 0.5f; dz <= 0.9f; dz += 0.1f) g += green(f1, {c.x + dx, 0.9f, c.z + dz}) - green(f0, {c.x + dx, 0.9f, c.z + dz});
+            return g / 5;
+        };
+        const double behind = gain(0.0f), side = 0.5 * (gain(-0.55f) + gain(0.55f));
+        INFO("the slice in front of the dancer " << behind << ", to the sides " << side);
+        CHECK(side > 15);
+        CHECK(behind < 0.4 * side);
+    }
+    // Through a cloud (z -1.6 .. -.8; at 1.8, the middle of it in the frame): its slice glows green far more than the sheet in clear air there, and in
+    // swirls (wisps and gaps), not one flat wash.
+    render::DancerStage smoke = base;
+    addPuffs(smoke, 60, 0.45f, 0.6f, -1.6f, -0.2f, 1.4f, 3.0f, -1.6f, -0.8f);
+    render::DancerStage clear = base, lit = smoke;
+    clear.fx.sheets.push_back(level(1.8f));
+    lit.fx.sheets.push_back(level(1.8f));
+    const auto s0 = renderWith(smoke), s1 = renderWith(lit), c1 = renderWith(clear);
+    if (const char* dir = std::getenv("REFORCE_SHEET_VIEWS"))
+        render::writePngBgra8(std::string(dir) + "/test_cloud.png", s1.data(), W, H, std::size_t(W) * 4);
+    double inSmoke = 0, inAir = 0, sum2 = 0;
+    int n = 0;
+    for (float x = -1.2f; x <= -0.6f; x += 0.01f, ++n) {
+        const double g = green(s1, {x, 1.8f, -1.2f}) - green(s0, {x, 1.8f, -1.2f});
+        inSmoke += g;
+        sum2 += g * g;
+        inAir += green(c1, {x, 1.8f, -1.2f}) - green(plain, {x, 1.8f, -1.2f});
+    }
+    inSmoke /= n;
+    inAir /= n;
+    const double spread = std::sqrt(std::max(0.0, sum2 / n - inSmoke * inSmoke));
+    INFO("green the sheet adds in the cloud " << inSmoke << " (spread " << spread << "), in clear air " << inAir);
+    CHECK(inSmoke > 30);
+    CHECK(inSmoke > 3 * std::max(inAir, 1.0));
+    CHECK(spread > 8);
+    // Well above the cloud the sheet lights none of it.
+    render::DancerStage high = smoke;
+    high.fx.sheets.push_back(level(3.6f));
+    const auto h1 = renderWith(high);
+    double above = 0;
+    for (float x = -1.2f; x <= -0.6f; x += 0.05f) above += std::abs(green(h1, {x, 1.8f, -1.2f}) - green(s0, {x, 1.8f, -1.2f}));
+    INFO("a sheet over the cloud adds " << above / 13 << " green in it");
+    CHECK(above / 13 < 4);
+    out->release();
+    q->release();
+}
+
+// Snapshot sheets of the laser sheets' patterns (Peter looks at them): per pattern 2 x 2, three dancers: in clear air
+// two moments (top), through a CO2 blast 4 s and 10 s after it fired (bottom). With REFORCE_SHEET_MOVIE=dir too: 90
+// frames (30 a second) of the lift through a blast's cloud, to see the slices swirl.
+// Run: REFORCE_SHEET_VIEWS=/tmp/x reforce_render_tests -tc="*laser sheet views*" --no-skip
+TEST_CASE("dancers: laser sheet views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_SHEET_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(3, W, H, 1.0f);
+    engine::stagefx::Stage st;
+    st.halfWidth = float(base.cam.halfWidth);
+    st.eyeZ = float(base.cam.eye.z);
+    using engine::stagefx::Sheets;
+    auto at = [&](Sheets::Pattern pat, double beat) {
+        Sheets s;
+        s.set(true);
+        for (double b = 0.0; b <= 16.0 + beat + 1e-9; b += 1.0 / 60.0) {
+            s.step(1.0 / 120.0, b, 0.0);
+            s.setPattern(pat);
+        }
+        return s;
+    };
+    const auto blast4 = blastPuffs(base, 4.0), blast10 = blastPuffs(base, 10.0);
+    for (int k = 0; k < Sheets::kPatterns; ++k) {
+        const auto pat = Sheets::Pattern(k);
+        std::vector<std::uint8_t> sheet(std::size_t(W) * 2 * H * 2 * 4, 0);
+        for (int m = 0; m < 4; ++m) {
+            const Sheets s = at(pat, m % 2 == 0 ? 0.1 : 2.6);
+            render::DancerStage v = base;
+            if (m >= 2) {
+                v.fx.puffs = m == 2 ? blast4 : blast10;
+                addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+            }
+            s.sheets(st, "green", v.fx.sheets, v.fx.streaks);
+            fill(out, 10, 10, 14);
+            encodeOnce(p, q, out, v);
+            const auto px = read(out);
+            const int ox = (m % 2) * W, oy = (m / 2) * H;
+            for (int y = 0; y < H; ++y)
+                std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                            sheet.begin() + (std::ptrdiff_t(oy + y) * W * 2 + ox) * 4);
+        }
+        const std::string path = std::string(dir) + "/" + std::to_string(k) + "_" + Sheets::patternName(pat) + ".png";
+        CHECK(render::writePngBgra8(path, sheet.data(), W * 2, H * 2, std::size_t(W) * 2 * 4));
+    }
+    if (const char* movie = std::getenv("REFORCE_SHEET_MOVIE")) {
+        engine::stagefx::Fog f;
+        engine::stagefx::Stage fs;
+        fs.halfWidth = st.halfWidth;
+        fs.eyeZ = st.eyeZ;
+        double beat = 0.5;
+        f.fireCo2();
+        Sheets s;
+        s.set(true);
+        for (int i = 0; i < 60 * 3 + 90 * 2; ++i) {
+            beat += 2.0 / 60.0;
+            f.step(1.0 / 60.0, beat, 2.0, fs, base.bodies.data(), base.bodyCount);
+            s.step(1.0 / 60.0, beat, 0.0);
+            s.setPattern(Sheets::Pattern::Lift);
+            if (i < 60 * 3 || i % 2) continue;
+            render::DancerStage v = base;
+            v.fx.puffs = f.puffs();
+            v.fx.puffTime = float(f.time());
+            addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+            s.sheets(st, "green", v.fx.sheets, v.fx.streaks);
+            fill(out, 10, 10, 14);
+            encodeOnce(p, q, out, v);
+            const auto px = read(out);
+            char name[32];
+            std::snprintf(name, sizeof name, "/f%03d.png", (i - 60 * 3) / 2);
+            CHECK(render::writePngBgra8(std::string(movie) + name, px.data(), W, H, std::size_t(W) * 4));
+        }
+    }
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: a balloon behind thin CO2 smoke shows once (blurred), not twice") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(0, W, H, 1.0f);
+    engine::party::Party party(7);
+    engine::party::Stage ps;
+    ps.halfWidth = float(base.cam.halfWidth);
+    ps.eyeZ = float(base.cam.eye.z);
+    party.dropBalloons(1);
+    for (int i = 0; i < 60 * 4; ++i) party.step(1.0 / 60.0, ps, nullptr, 0);
+    REQUIRE(party.balloons().size() == 1);
+    const auto& b = party.balloons()[0];
+    party.parts(base.props);
+    // A thin, even cloud between it and the camera.
+    render::DancerStage st = base;
+    addPuffs(st, 40, 0.35f, 0.25f, b.p.x - 0.6f, b.p.x + 0.6f, b.p.y - 0.4f, b.p.y + 0.4f, b.p.z + 0.5f, b.p.z + 0.8f);
+    const V3 c = engine::projectStage(base.cam, b.p);
+    const int cx = int(c.x * W), cy = int(c.y * H);
+    // Across the balloon's middle: as many bright peaks through the smoke as in clear air (its highlight and rim);
+    // seen twice, a copy adds peaks.
+    auto peaksIn = [&](const render::DancerStage& s, std::string& rs) {
+        fill(out, 10, 10, 14);
+        encodeOnce(p, q, out, s);
+        const auto v = read(out);
+        std::vector<int> row;
+        for (int x = cx - 40; x <= cx + 40; ++x) {
+            const std::size_t i = std::size_t((cy * W + std::clamp(x, 0, W - 1)) * 4);
+            row.push_back(int(v[i]) + int(v[i + 1]) + int(v[i + 2]));
+        }
+        const int top = *std::max_element(row.begin(), row.end());
+        int peaks = 0;
+        for (std::size_t i = 3; i + 3 < row.size(); ++i) {
+            const int m = row[i];
+            if (m < top * 0.6) continue;
+            if (m >= row[i - 3] + 6 && m >= row[i + 3] + 6 &&
+                m == *std::max_element(row.begin() + std::ptrdiff_t(i) - 3, row.begin() + std::ptrdiff_t(i) + 4))
+                ++peaks;
+        }
+        for (int r : row) rs += std::to_string(r) + " ";
+        return peaks;
+    };
+    std::string clearRow, smokeRow;
+    const int clear = peaksIn(base, clearRow), smoked = peaksIn(st, smokeRow);
+    INFO("peaks across the balloon: clear " << clear << " (" << clearRow << "), behind smoke " << smoked << " ("
+                                            << smokeRow << ")");
+    CHECK(clear >= 1);
+    CHECK(smoked <= clear);
+    out->release();
+    q->release();
+}
+
+// Balloons behind CO2 smoke (Peter 2026-12-01: "duplicate balloons behind smoke plumes"): a snapshot.
+// Run: REFORCE_SHEET_VIEWS=/tmp/x reforce_render_tests -tc="*balloons behind smoke view*" --no-skip
+TEST_CASE("dancers: balloons behind smoke view" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_SHEET_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(2, W, H, 1.0f);
+    engine::party::Party party(7);
+    engine::party::Stage ps;
+    ps.halfWidth = float(base.cam.halfWidth);
+    ps.eyeZ = float(base.cam.eye.z);
+    party.dropBalloons();
+    for (int i = 0; i < 60 * 6; ++i) party.step(1.0 / 60.0, ps, base.bodies.data(), base.bodyCount);
+    party.parts(base.props);
+    for (double t : {2.0, 6.0}) {
+        render::DancerStage v = base;
+        v.fx.puffs = blastPuffs(base, t);
+        addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        fill(out, 10, 10, 14);
+        encodeOnce(p, q, out, v);
+        const auto px = read(out);
+        CHECK(render::writePngBgra8(std::string(dir) + "/balloons_" + std::to_string(int(t)) + ".png", px.data(), W, H,
+                                    std::size_t(W) * 4));
+    }
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: the mirror ball's beams show through the CO2 smoke as shafts") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    render::DancerStage ball = base;
+    ball.fx.ballCenter = {0.0f, 1.95f, -0.9f};
+    ball.fx.ballRadius = 0.2f;
+    ball.fx.ballLight[0] = ball.fx.ballLight[1] = 1.0f;
+    // A cloud to the ball's left, in the beams' way (not over the ball itself): with its beams in the smoke and without
+    // (as before), the same otherwise.
+    render::DancerStage on = ball;
+    addPuffs(on, 60, 0.4f, 0.7f, -1.6f, -0.5f, 1.0f, 2.2f, -1.2f, -0.4f);
+    render::DancerStage off = on;
+    off.fx.ballSmoke = 0.0f;
+    const auto vOn = renderWith(on), vOff = renderWith(off);
+    double add = 0, s2 = 0;
+    int n = 0;
+    for (float x = -1.3f; x <= -0.8f; x += 0.02f)
+        for (float y = 1.3f; y <= 1.9f; y += 0.1f, ++n) {
+            const V3 sp = engine::projectStage(base.cam, {x, y, -0.8f});
+            const int px = std::clamp(int(sp.x * W), 0, W - 1), py = std::clamp(int(sp.y * H), 0, H - 1);
+            const std::size_t i = std::size_t((py * W + px) * 4);
+            const double g = (double(vOn[i]) + vOn[i + 1] + vOn[i + 2]) - (double(vOff[i]) + vOff[i + 1] + vOff[i + 2]);
+            add += g;
+            s2 += g * g;
+        }
+    add /= n;
+    const double spread = std::sqrt(std::max(0.0, s2 / n - add * add));
+    // Away from the cloud (the other side): nothing changes.
+    long long elsewhere = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = W * 3 / 4; x < W; ++x) {
+            const std::size_t i = std::size_t((y * W + x) * 4);
+            elsewhere += std::abs(int(vOn[i + 1]) - int(vOff[i + 1]));
+        }
+    INFO("its beams add over the cloud " << add << " (spread " << spread << "); away from it " << elsewhere);
+    CHECK(add > 8);
+    CHECK(spread > 10);  // shafts and gaps, not a wash
+    CHECK(elsewhere < 200);
+    // No smoke: exactly as before.
+    render::DancerStage clearOff = ball;
+    clearOff.fx.ballSmoke = 0.0f;
+    CHECK(renderWith(ball) == renderWith(clearOff));
+    out->release();
+    q->release();
+}
+
+// The mirror ball's beams through CO2 smoke (Peter 2026-12-01): 2 x 2, three dancers, the ball lit: in clear air, a
+// blast 3 s, 6 s and 12 s after it fired. Run: REFORCE_SHEET_VIEWS=/tmp/x reforce_render_tests -tc="*ball smoke view*"
+// --no-skip
+TEST_CASE("dancers: ball smoke view" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_SHEET_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(3, W, H, 1.0f);
+    base.fx.ballCenter = {0.0f, 1.95f, -0.9f};
+    base.fx.ballRadius = 0.2f;
+    base.fx.ballLight[0] = base.fx.ballLight[1] = 1.0f;
+    std::vector<std::uint8_t> sheet(std::size_t(W) * 2 * H * 2 * 4, 0);
+    const double times[4] = {0.0, 3.0, 6.0, 12.0};
+    for (int m = 0; m < 4; ++m) {
+        render::DancerStage v = base;
+        if (times[m] > 0) {
+            v.fx.puffs = blastPuffs(base, times[m]);
+            addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        }
+        fill(out, 10, 10, 14);
+        encodeOnce(p, q, out, v);
+        const auto px = read(out);
+        const int ox = (m % 2) * W, oy = (m / 2) * H;
+        for (int y = 0; y < H; ++y)
+            std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                        sheet.begin() + (std::ptrdiff_t(oy + y) * W * 2 + ox) * 4);
+    }
+    CHECK(render::writePngBgra8(std::string(dir) + "/ball_smoke.png", sheet.data(), W * 2, H * 2, std::size_t(W) * 2 * 4));
     out->release();
     q->release();
 }

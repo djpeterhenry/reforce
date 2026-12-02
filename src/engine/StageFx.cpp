@@ -695,7 +695,7 @@ void Fog::stir(const Stage& st, const BodyOut* bodies, int bodyCount, double dt)
 // ---- lasers
 
 const std::vector<std::string>& laserColorNames() {
-    static const std::vector<std::string> names{"green", "red", "blue", "cyan", "magenta", "rgb", "cycle"};
+    static const std::vector<std::string> names{"green", "red", "blue", "cyan", "magenta", "rgb"};
     return names;
 }
 
@@ -706,6 +706,7 @@ bool laserColorKnown(std::string_view name) {
 }
 
 dance::Rgb laserColor(std::string_view name, int p, double bar) {
+    (void)bar;
     const dance::Rgb green{0.15f, 1.0f, 0.2f}, red{1.0f, 0.08f, 0.06f}, blue{0.15f, 0.3f, 1.0f},
         cyan{0.1f, 0.9f, 1.0f}, magenta{1.0f, 0.15f, 0.9f};
     if (name == "red") return red;
@@ -713,11 +714,6 @@ dance::Rgb laserColor(std::string_view name, int p, double bar) {
     if (name == "cyan") return cyan;
     if (name == "magenta") return magenta;
     if (name == "rgb") return p == 0 ? red : p == 1 ? green : blue;
-    if (name == "cycle") {
-        static const dance::Rgb cycle[] = {green, cyan, magenta, red, blue, {1.0f, 0.75f, 0.1f}};
-        const auto k = std::int64_t(std::floor(bar / 4.0));
-        return cycle[std::size_t(((k % 6) + 6) % 6)];
-    }
     return green;
 }
 
@@ -736,7 +732,7 @@ const char* Lasers::patternName(Pattern p) {
     return "?";
 }
 
-void Lasers::step(double dt, double beat, double drop) {
+void LightShow::step(double dt, double beat, double drop) {
     dt = std::clamp(dt, 0.0, 0.25);
     const bool beatLine = beatSeen_ && crossed(lastBeat_, beat, 1.0);
     const bool fourBars = beatSeen_ && crossed(lastBeat_, beat, 16.0);
@@ -747,9 +743,9 @@ void Lasers::step(double dt, double beat, double drop) {
     beat_ = beat;
     auto next = [&] {
         // The next pattern: seeded by how many came before, never the same twice.
-        std::uint64_t h = mix64(0x6c61736572ull + ++picks_);
-        const int k = int(h % std::uint64_t(kPatterns - 1));
-        pattern_ = Pattern((int(pattern_) + 1 + k) % kPatterns);
+        std::uint64_t h = mix64(salt_ + ++picks_);
+        const int k = int(h % std::uint64_t(patterns_ - 1));
+        pattern_ = (pattern_ + 1 + k) % patterns_;
         patternBar_ = std::floor(beat / 4.0);
     };
     if (want_ && level_ == 0.0f && !armed_) armed_ = true;  // on: from the next beat
@@ -823,7 +819,7 @@ void Lasers::streaks(const Stage& st, std::string_view color, std::vector<Streak
         }
     };
     const double sweep = std::sin(kPi2 * b / 8.0);
-    switch (pattern_) {
+    switch (pattern()) {
     case Pattern::Sweep:
         for (int p = 0; p < 3; ++p) {
             const double side = p - 1;
@@ -946,6 +942,151 @@ void Lasers::streaks(const Stage& st, std::string_view color, std::vector<Streak
         ap.color = laserColor(color, p, bar);
         ap.bright = bright * 0.6f;
         out.push_back(ap);
+    }
+}
+
+// ---- laser sheets
+
+const char* Sheets::patternName(Pattern p) {
+    switch (p) {
+    case Pattern::Ceiling: return "ceiling";
+    case Pattern::Layers: return "layers";
+    case Pattern::Lift: return "lift";
+    case Pattern::Stairs: return "stairs";
+    case Pattern::Rock: return "rock";
+    case Pattern::Blades: return "blades";
+    case Pattern::Cross: return "cross";
+    }
+    return "?";
+}
+
+void Sheets::sheets(const Stage& st, std::string_view color, std::vector<Sheet>& out, std::vector<Streak>& dots) const {
+    if (level_ <= 0.0f) return;
+    constexpr double kPi2 = 2.0 * kPi;
+    const double b = beat_;
+    const double ph = b - std::floor(b);
+    const double bar = b / 4.0;
+    const float zp = st.wallZ + 0.3f;
+    const float wp = st.halfWidthAt(zp) * 0.55f;
+    const float bright = level_ * (0.85f + 0.4f * flash_);
+    const std::size_t first = out.size();
+    // One sheet from aperture o (projector p's color): its middle direction turned by yaw and pitched, the plane
+    // rolled about it.
+    auto sheet = [&](dance::V3 o, int p, double yaw, double pitch, double roll, double half, float k) -> Sheet& {
+        const float cy = float(std::cos(yaw)), sy = float(std::sin(yaw));
+        const float cp = float(std::cos(pitch)), sp = float(std::sin(pitch));
+        const dance::V3 mid{sy * cp, sp, cy * cp};
+        const dance::V3 up{-sy * sp, cp, -cy * sp}, right{cy, 0.0f, -sy};
+        Sheet s;
+        s.o = o;
+        s.mid = mid;
+        s.n = up * float(std::cos(roll)) + right * float(std::sin(roll));
+        s.half = float(half);
+        s.reach = (st.eyeZ - 2.5f - o.z) / std::max(mid.z, 0.2f);
+        s.color = laserColor(color, p, bar);
+        s.bright = bright * k;
+        out.push_back(s);
+        return out.back();
+    };
+    const dance::V3 left{-wp, 1.55f, zp}, middle{0.0f, 1.85f, zp}, rightP{wp, 1.55f, zp};
+    switch (pattern()) {
+    case Pattern::Ceiling:
+        // Just over the heads, rising a touch towards the camera, breathing over two bars.
+        sheet(middle, 1, 0.0, 0.035 + 0.025 * std::sin(kPi2 * b / 8.0), 0.03 * std::sin(kPi2 * b / 16.0), 0.9, 1.0f);
+        break;
+    case Pattern::Layers: {
+        // Three level sheets stacked at the back (knee, waist, over the heads); the beat's one blazes, the others glow
+        // (low, middle, high, middle).
+        static const int order[4] = {0, 1, 2, 1};
+        const int lit = order[std::int64_t(std::floor(b)) & 3];
+        const float hit = float(std::pow(1.0 - ph, 1.5));
+        for (int i = 0; i < 3; ++i) {
+            const float k = i == lit ? 0.55f + 0.6f * hit : 0.3f;
+            sheet({0.0f, 0.5f + 0.62f * float(i), zp}, i, 0.0, 0.0, 0.0, 0.85, k);
+        }
+        break;
+    }
+    case Pattern::Lift: {
+        // One level sheet gliding down to the floor over a bar and back up over the next (eased at the ends).
+        const double u = 0.5 + 0.5 * std::cos(kPi2 * b / 8.0);
+        sheet({0.0f, float(0.3 + 1.75 * u), zp}, 1, 0.0, 0.0, 0.0, 0.85, 1.0f);
+        break;
+    }
+    case Pattern::Stairs: {
+        // Down a level each beat (snapping, then still), from over the heads to the knees; up again on the next bar.
+        const std::int64_t beatN = std::int64_t(std::floor(b));
+        const int step = int(beatN & 3);
+        const bool down = ((beatN >> 2) & 1) == 0;
+        auto level = [&](int k) { return 1.95 - 0.5 * (down ? k : 3 - k); };
+        const double e = std::min(1.0, ph / 0.12);
+        const double from = step == 0 ? level(0) : level(step - 1);
+        const double y = from + (level(step) - from) * (1.0 - std::pow(1.0 - e, 3.0));
+        sheet({0.0f, float(y), zp}, 1, 0.0, 0.0, 0.0, 0.85, 0.8f + 0.35f * float(std::pow(1.0 - ph, 2.0)));
+        break;
+    }
+    case Pattern::Rock:
+        // Rolling side to side at head height, a swing a bar.
+        sheet(middle, 1, 0.0, 0.0, 0.17 * std::sin(kPi2 * b / 8.0), 0.9, 1.0f);
+        break;
+    case Pattern::Blades: {
+        // The ceiling chopped into ten blades sweeping across, half a blade a beat; they widen on the beat.
+        Sheet& s = sheet(middle, 1, 0.0, 0.03, 0.0, 0.9, 1.1f);
+        s.blades = 10.0f;
+        s.duty = float(0.35 + 0.3 * std::pow(1.0 - ph, 2.0));
+        s.phase = float(std::fmod(b * 0.5, 1.0));
+        break;
+    }
+    case Pattern::Cross: {
+        // From the outer projectors, rolled against each other (an X seen from the front), swapping every two beats.
+        const double u = std::cos(kPi * b / 2.0);
+        const double s = u * std::sqrt(std::abs(u));  // dwells at the ends a little longer
+        sheet(left, 0, 0.12, -0.02, 0.2 * s, 0.75, 1.0f);
+        sheet(rightP, 2, -0.12, -0.02, -0.2 * s, 0.75, 1.0f);
+        break;
+    }
+    }
+    if (out.size() - first > std::size_t(kMaxSheets)) out.resize(first + std::size_t(kMaxSheets));
+    // The apertures glow while they shine.
+    for (std::size_t i = first; i < out.size(); ++i) {
+        Streak ap;
+        ap.kind = Streak::Dot;
+        ap.a = ap.b = out[i].o;
+        ap.widthA = ap.widthB = 0.05f;
+        ap.color = out[i].color;
+        ap.bright = std::min(out[i].bright, bright) * 0.6f;
+        dots.push_back(ap);
+    }
+}
+
+void sheetShadow(const Sheet& s, const dance::BodyPart* parts, std::size_t count, float* bins) {
+    const V3 side = dance::cross(s.mid, s.n);
+    const float half = std::max(s.half, 0.01f);
+    constexpr int N = kSheetShadowBins;
+    for (std::size_t k = 0; k < count; ++k) {
+        const dance::BodyPart& p = parts[k];
+        const float grow = std::max(p.scaleX, p.scaleZ);
+        const float rMax = std::max(p.r0, p.r1) * grow;
+        if (rMax < 0.03f) continue;  // confetti, knots, eyes: too small to show
+        const V3 a = p.frame.o, b = p.frame.o + p.frame.y * p.len;
+        const float sa = dance::dot(a - s.o, s.n), sb = dance::dot(b - s.o, s.n);
+        if (std::min(sa, sb) > rMax || std::max(sa, sb) < -rMax) continue;  // its plane misses it
+        const int steps = std::clamp(int(std::ceil(p.len / (0.5f * rMax))), 1, 16);
+        for (int i = 0; i <= steps; ++i) {
+            const float t = float(i) / float(steps);
+            const float r = (p.r0 + (p.r1 - p.r0) * t) * grow, sp = sa + (sb - sa) * t;
+            if (std::fabs(sp) >= r) continue;
+            const float rho = std::sqrt(r * r - sp * sp);  // the cut's radius
+            const V3 c = a + (b - a) * t - s.n * sp;
+            const V3 v = c - s.o;
+            const float along = dance::dot(v, s.mid), across = dance::dot(v, side);
+            const float d = std::sqrt(along * along + across * across);
+            if (along <= 0.0f || d < rho + 0.05f) continue;
+            const float th = std::atan2(across, along), al = std::asin(std::min(rho / d, 1.0f));
+            const int b0 = std::max(0, int(std::floor(((th - al) / (2.0f * half) + 0.5f) * N)));
+            const int b1 = std::min(N - 1, int(std::floor(((th + al) / (2.0f * half) + 0.5f) * N)));
+            const float block = d + 0.6f * rho;
+            for (int q = b0; q <= b1; ++q) bins[q] = std::min(bins[q], block);
+        }
     }
 }
 

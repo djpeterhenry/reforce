@@ -2205,15 +2205,17 @@
       </article>
       <article class="card extra stagecard">
         <header class="card-head"><h3 class="lname">Lasers</h3></header>
-        <div class="dn-grid one">
+        <div class="dn-grid two">
           <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
-          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop); while they run this shows the bars left. Their beam pattern still changes every 4 bars and on the drop. Lasers you turned on yourself (the Lasers button lit) stay as they are, in your color; pressing Lasers during a drop run takes them over (beatset laserdrops; not saved)">On drops</button>
+          <button class="toggle" id="dnSheets" aria-pressed="false" title="Laser sheets: flat planes of laser light across the room (ceiling, layers, lift, stairs, rock, blades and cross patterns, 4 bars each, a new one on a drop). They glow faintly in the haze, draw a bright line where they cut the dancers and the floor, and light up the CO2 smoke as swirling slices. In the lasers' color. On from the next beat (beatset sheets; not saved)">Sheets</button>
         </div>
-        <label class="field compact dn-pick" title="The lasers' color: one color, RGB (the left projector red, the middle green, the right blue) or Cycle (a new color every 4 bars). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
+        <div class="dn-grid one">
+          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself (their button lit) stay as they are, in your color; pressing Lasers or Sheets during a drop run takes them over (beatset laserdrops; not saved)">On drops</button>
+        </div>
+        <label class="field compact dn-pick" title="The lasers' color: one color, or RGB (the left projector red, the middle green, the right blue). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
           <span>Color</span><select id="dnLaserColor">
             <option value="green">Green</option><option value="red">Red</option><option value="blue">Blue</option>
-            <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option>
-            <option value="cycle">Cycle</option></select></label>
+            <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option></select></label>
       </article>
       <article class="card extra stagecard">
         <header class="card-head"><h3 class="lname">CO₂ &amp; sparks</h3></header>
@@ -2257,6 +2259,7 @@
     $('#dnBallColor', stage).addEventListener('change', (e) => bset('ballcolor', e.target.value));
     $('#dnLaserColor', stage).addEventListener('change', (e) => bset('lasercolor', e.target.value));
     beatToggle($('#dnLasers', stage), 'lasers');
+    beatToggle($('#dnSheets', stage), 'sheets');
     beatToggle($('#dnBubbles', stage), 'bubbles');
     beatToggle($('#dnSparkDrops', stage), 'sparkdrops');
     beatToggle($('#dnLaserDrops', stage), 'laserdrops');
@@ -2481,13 +2484,14 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
     if (r.danceBallColor && document.activeElement !== $('#dnBallColor')) $('#dnBallColor').value = r.danceBallColor;
     if (r.danceLaserColor && document.activeElement !== $('#dnLaserColor')) $('#dnLaserColor').value = r.danceLaserColor;
     $('#dnLasers').setAttribute('aria-pressed', String(!!r.danceLasers));
+    $('#dnSheets').setAttribute('aria-pressed', String(!!r.danceSheets));
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
