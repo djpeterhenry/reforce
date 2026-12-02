@@ -673,6 +673,7 @@ scene::SyncInput Visualizer::syncInput() const {
 }
 
 float Visualizer::beatFlashLevel() const {
+    if (audioFlash_) return audioKicks_.level();
     const scene::SyncInput s = syncInput();
     if (!(s.on > 0) || !std::isfinite(s.beat)) return 0.15f;
     return s.beat - std::floor(s.beat) < 0.25 ? 1.0f : 0.0f;

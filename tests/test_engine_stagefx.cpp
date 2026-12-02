@@ -142,54 +142,93 @@ TEST_CASE("stagefx: low fog rolls in and thins away") {
     CHECK(!f.active());
 }
 
-TEST_CASE("stagefx: CO2 fires on the next beat, a chase staggers, jets close, fade and leave some fog") {
+// The nozzles puffs are coming out of now (fresh puffs near the floor), keyed by position.
+static std::set<int> blowingNozzles(const Fog& f) {
+    std::set<int> n;
+    for (const Puff& p : f.puffs())
+        if (p.p.y < 0.5f && p.age < 0.1f) n.insert(int(std::lround(p.p.x * 4.0f)) * 100 + int(std::lround(p.p.z * 2.0f)));
+    return n;
+}
+
+TEST_CASE("stagefx: CO2 fires on the next beat, a chase staggers, the jets close and the smoke goes") {
     Fog f;
     double beat = 10.4;  // mid-beat: waits for beat 11
     f.fireCo2();
-    std::vector<JetView> jets;
     runFog(f, beat, 1.0 / 60.0);
-    f.jets(jets);
-    CHECK(jets.empty());
+    CHECK(!f.puffsActive());
     CHECK(f.active());
     while (beat < 10.98) runFog(f, beat, 1.0 / 60.0);
-    f.jets(jets);
-    CHECK(jets.empty());
-    runFog(f, beat, 2.0 / 60.0);
-    f.jets(jets);
-    REQUIRE(jets.size() == 6);
+    CHECK(!f.puffsActive());
+    runFog(f, beat, 3.0 / 60.0);
     CHECK(f.bursts() == 6);
-    for (const JetView& j : jets) CHECK(j.ageOff < 0);
-    // Four along the back in front of the wall, two at the front corners leaning in; left to right.
-    for (std::size_t i = 1; i < jets.size(); ++i) CHECK(jets[i].x > jets[i - 1].x);
-    CHECK(jets[0].tilt > 0);
-    CHECK(jets[5].tilt < 0);
-    CHECK(jets[1].z < -1.5f);
-    runFog(f, beat, kJetSeconds);
-    f.jets(jets);
-    REQUIRE(!jets.empty());
-    for (const JetView& j : jets) CHECK(j.ageOff >= 0);
-    CHECK(f.linger() > 0.3f);  // what they left lies on the floor ...
-    runFog(f, beat, 2.0);
-    f.jets(jets);
-    CHECK(jets.empty());
-    CHECK(f.linger() > 0.1f);
-    runFog(f, beat, 60.0);  // ... for a while
+    CHECK(blowingNozzles(f).size() == 6);
+    runFog(f, beat, kJetSeconds + 0.2);
+    CHECK(blowingNozzles(f).empty());  // closed
+    CHECK(f.puffsActive());            // ... the smoke stays a while
+    runFog(f, beat, 90.0);
     CHECK(!f.active());
 
     // Pressed just after a beat: at once. A chase: one after another, a sixteenth (1/8 s at 120 BPM) apart.
     Fog g;
     double b2 = 20.05;
     g.fireCo2(true);
-    runFog(g, b2, 1.0 / 60.0);
-    g.jets(jets);
-    REQUIRE(jets.size() == 1);
+    runFog(g, b2, 2.0 / 60.0);
+    CHECK(blowingNozzles(g).size() == 1);
     runFog(g, b2, 0.13);
-    g.jets(jets);
-    CHECK(jets.size() == 2);
-    runFog(g, b2, 0.5);
-    g.jets(jets);
-    CHECK(jets.size() == 6);
-    CHECK(jets[0].ageOff >= 0);  // the first already closed (kJetChaseSeconds)
+    CHECK(blowingNozzles(g).size() == 2);
+    CHECK(g.bursts() == 6);
+    // ... kChaseSweeps sweeps, one every kChaseSweepBeats beats (Peter 2026-12-01): beats 22, 24, 26.
+    for (int k = 1; k < kChaseSweeps; ++k) {
+        while (b2 < 20.0 + k * kChaseSweepBeats - 0.02) runFog(g, b2, 1.0 / 60.0);
+        CHECK(g.bursts() == 6 * k);
+        runFog(g, b2, 3.0 / 60.0);  // over the beat line
+        CHECK(g.bursts() == 6 * (k + 1));
+    }
+    runFog(g, b2, 4.0);
+    CHECK(g.bursts() == 6 * kChaseSweeps);  // no more
+    CHECK(blowingNozzles(g).empty());
+
+    // Each jet pauses between its blasts (at 120 BPM: .55 s on, .45 s off): the first jet's nozzle goes quiet between
+    // its first and second sweeps.
+    Fog c;
+    double bc = 30.05;
+    c.fireCo2(true);
+    runFog(c, bc, 2.0 / 60.0);
+    const std::set<int> first = blowingNozzles(c);
+    REQUIRE(first.size() == 1);
+    bool quiet = false;
+    while (bc < 32.0 - 0.02) {
+        runFog(c, bc, 1.0 / 60.0);
+        const std::set<int> now = blowingNozzles(c);
+        if (bc > 30.6 && !now.count(*first.begin())) quiet = true;
+    }
+    CHECK(quiet);
+    runFog(c, bc, 4.0 / 60.0);  // beat 32: its second blast
+    CHECK(blowingNozzles(c).count(*first.begin()) == 1);
+}
+
+TEST_CASE("stagefx: a CO2 chase blows its sweeps' smoke: each sweep as much as the one chase sweep was") {
+    // One sweep: 6 jets x kJetChaseSeconds x kPuffRate lasting puffs (as many brief); a chase: kChaseSweeps of them.
+    auto lasting = [](const Fog& f) {
+        int n = 0;
+        for (const Puff& p : f.puffs()) n += !p.brief;
+        return n;
+    };
+    Fog g;
+    double b = 20.05;
+    g.fireCo2(true);
+    runFog(g, b, 5.0);  // all four sweeps out (the last from 3 s), the youngest puffs a second or so old
+    const double sweep = 6.0 * kJetChaseSeconds * kPuffRate;
+    INFO("lasting puffs " << lasting(g) << ", one sweep " << sweep);
+    CHECK(lasting(g) > 0.85 * kChaseSweeps * sweep);
+    CHECK(lasting(g) < 1.02 * kChaseSweeps * sweep + 6);
+    // A blast is as it was.
+    Fog f;
+    double fb = 20.05;
+    f.fireCo2();
+    runFog(f, fb, 2.5);
+    CHECK(f.bursts() == 6);
+    CHECK(std::abs(lasting(f) - 6.0 * kJetSeconds * kPuffRate) < 8);
 }
 
 TEST_CASE("stagefx: feet stir the fog and it fills back in; floor work sweeps it") {
@@ -262,14 +301,14 @@ TEST_CASE("stagefx: the pin spots' colors: every listed name works, unknown ones
     CHECK(spotColors("visuals")->visuals[1] == 1.0f);
 }
 
-TEST_CASE("stagefx: fog cleared away with the dance floor thins in about 2 s, what CO2 left too; on again is normal") {
+TEST_CASE("stagefx: fog cleared away with the dance floor thins in about 2 s, the CO2 smoke too; on again is normal") {
     Fog f;
     double beat = 0;
     f.set(true);
     f.fireCo2();
     runFog(f, beat, 10.0);
     CHECK(f.density() == 1.0f);
-    CHECK(f.linger() > 0.1f);
+    CHECK(f.puffsActive());
     f.fireCo2();  // waiting for its beat: called off
     f.clearAway();
     runFog(f, beat, 1.0);
@@ -301,16 +340,13 @@ TEST_CASE("stagefx: lasers come on at the next beat, hold a pattern 4 bars, chan
     std::vector<Streak> s;
     l.streaks(stage(), "green", s);
     REQUIRE(!s.empty());
-    int lasers = 0, onSurface = 0;
+    int lasers = 0;
     for (const Streak& k : s) {
         if (k.kind != Streak::Laser) continue;
         ++lasers;
         CHECK(k.color.g > 0.9f);
         CHECK(k.b.z <= stage().eyeZ - 2.5f + 1e-3f);  // never past the camera
-        if (!k.fadeEnd) {
-            ++onSurface;
-            CHECK((std::fabs(k.b.y) < 1e-3f || std::fabs(k.b.z - stage().wallZ) < 1e-3f));
-        }
+        if (!k.fadeEnd) CHECK((std::fabs(k.b.y) < 1e-3f || std::fabs(k.b.z - stage().wallZ) < 1e-3f));
     }
     CHECK(lasers >= 5);
     // A pattern holds about 4 bars; over 16 bars it changes, never to itself.
@@ -448,4 +484,250 @@ TEST_CASE("stagefx: air blown onto the fog pushes it away there, and it fills ba
     CHECK(cell(f, 1.5f, -0.4f) < 0.05f);  // only there
     runFog(f, beat, 6.0);
     CHECK(cell(f, 0.3f, -0.4f) < 0.1f);
+}
+
+// ---- CO2 smoke (Peter 2026-12-01; the only CO2 look since the same day): the smoke puffs a blast blows out
+
+namespace {
+struct PuffStats {
+    int n = 0;
+    float mass = 0, opacity = 0;      // sums
+    float meanY = 0, meanR = 0;       // mass-weighted
+    float spreadX = 0, spreadZ = 0;   // mass-weighted standard deviations
+    float lowShare = 0;               // the mass under a dancer's height (y < 1)
+    float topY = 0;                   // the highest puff
+};
+PuffStats stats(const Fog& f) {
+    PuffStats s;
+    double w = 0, sx = 0, sxx = 0, sz = 0, szz = 0, sy = 0, sr = 0, lo = 0;
+    for (const Puff& p : f.puffs()) {
+        ++s.n;
+        const double m = std::max(0.0f, p.mass);
+        s.opacity += puffOpacity(p);
+        w += m;
+        sx += m * p.p.x;
+        sxx += m * p.p.x * p.p.x;
+        sz += m * p.p.z;
+        szz += m * p.p.z * p.p.z;
+        sy += m * p.p.y;
+        sr += m * p.r;
+        if (p.p.y < 1.0f) lo += m;
+        s.topY = std::max(s.topY, p.p.y);
+    }
+    s.mass = float(w);
+    if (w > 0) {
+        s.meanY = float(sy / w);
+        s.meanR = float(sr / w);
+        s.spreadX = float(std::sqrt(std::max(0.0, sxx / w - (sx / w) * (sx / w))));
+        s.spreadZ = float(std::sqrt(std::max(0.0, szz / w - (sz / w) * (sz / w))));
+        s.lowShare = float(lo / w);
+    }
+    return s;
+}
+// How much smoke lies near (x, z) (within `radius`, any height): the sum of the puffs' masses there.
+float massNear(const Fog& f, float x, float z, float radius) {
+    float m = 0;
+    for (const Puff& p : f.puffs()) {
+        const float dx = p.p.x - x, dz = p.p.z - z;
+        if (dx * dx + dz * dz < radius * radius) m += std::max(0.0f, p.mass);
+    }
+    return m;
+}
+}  // namespace
+
+TEST_CASE("stagefx: CO2 linger: the jets blow puffs that shoot up out of them, fast, small and dense") {
+    Fog f;
+    double beat = 0.5;
+    f.fireCo2();
+    runFog(f, beat, 0.75);  // opened on the next beat (.25 s), blowing for half a second
+    REQUIRE(f.puffsActive());
+    // Every puff came out of a jet: near one of the six nozzles' axes (x), in a column going up.
+    std::set<int> nozzles;
+    int fastLow = 0, low = 0;
+    for (const Puff& p : f.puffs()) {
+        CHECK(p.p.y > 0.0f);
+        CHECK(p.p.y < 4.5f);
+        if (p.p.y < 0.8f) {
+            ++low;
+            fastLow += p.v.y > 5.0f;
+            CHECK(p.r < 0.2f);
+            if (p.age > kPuffFadeIn) CHECK(puffOpacity(p) > 0.25f);  // (each a share: twice as many, half as thick)
+        }
+        if (p.p.y < 0.8f) nozzles.insert(int(std::lround(p.p.x * 4.0f)) * 100 + int(std::lround(p.p.z * 2.0f)));
+    }
+    CHECK(low > 12);
+    CHECK(fastLow > low * 3 / 4);
+    CHECK(nozzles.size() >= 6);
+    // 6 jets for half a second (as many brief puffs as lasting ones).
+    CHECK(int(f.puffs().size()) > int(2 * 6 * 0.4f * kPuffRate));
+    CHECK(int(f.puffs().size()) < int(2 * 6 * 0.6f * kPuffRate) + 12);
+    int brief = 0;
+    for (const Puff& p : f.puffs()) brief += p.brief;
+    CHECK(std::abs(2 * brief - int(f.puffs().size())) <= 6);
+}
+
+TEST_CASE("stagefx: CO2 linger: the puffs slow, grow, sink and spread out over the floor, and last half a minute or "
+          "more") {
+    Fog linger;
+    double b2 = 0.5;
+    linger.fireCo2();
+    runFog(linger, b2, 1.0);
+    const PuffStats s1 = stats(linger);  // 1 s: blowing, up high
+    CHECK(s1.meanY > 1.4f);
+    runFog(linger, b2, 2.0);
+    const PuffStats s3 = stats(linger);  // 3 s: the jets closed a second ago; the plumes at their highest
+    CHECK(s3.topY > 2.8f);
+    CHECK(s3.meanR > s1.meanR);
+    runFog(linger, b2, 9.0);
+    const PuffStats s12 = stats(linger);  // 12 s: sunk, spread out along the floor
+    CHECK(s12.meanY < 0.5f * s3.meanY);
+    CHECK(s12.lowShare > 0.6f);
+    CHECK(s12.spreadZ > 1.3f * s3.spreadZ);
+    CHECK(s12.meanR > s3.meanR);
+    runFog(linger, b2, 8.0);
+    const PuffStats s20 = stats(linger);  // 20 s: still there, thinner
+    CHECK(s20.mass > 0.12f * s3.mass);
+    CHECK(s20.mass < 0.8f * s3.mass);
+    runFog(linger, b2, 15.0);  // 35 s: going
+    CHECK(linger.puffsActive());
+    CHECK(stats(linger).opacity < 0.3f * s20.opacity);
+    runFog(linger, b2, 30.0);  // over a minute: gone
+    CHECK(!linger.puffsActive());
+    CHECK(!linger.active());
+}
+
+TEST_CASE("stagefx: CO2 linger: the same every run; the turbulence moves it") {
+    auto run = [](double seconds) {
+        Fog f;
+        double beat = 0.5;
+        f.fireCo2();
+        runFog(f, beat, seconds);
+        return f;
+    };
+    const Fog a = run(9.0), b = run(9.0);
+    REQUIRE(a.puffs().size() == b.puffs().size());
+    for (std::size_t i = 0; i < a.puffs().size(); ++i) {
+        CHECK(a.puffs()[i].p.x == b.puffs()[i].p.x);
+        CHECK(a.puffs()[i].p.y == b.puffs()[i].p.y);
+        CHECK(a.puffs()[i].r == b.puffs()[i].r);
+        CHECK(a.puffs()[i].mass == b.puffs()[i].mass);
+    }
+    // Settled smoke still moves (a little, slowly): the turbulence and the crowding.
+    const Fog c = run(14.0), d = run(16.0);
+    double moved = 0;
+    int n = 0;
+    for (std::size_t i = 0; i < std::min(c.puffs().size(), d.puffs().size()); ++i) {
+        // (puffs keep their order: the same puff while none has gone)
+        if (c.puffs().size() != d.puffs().size()) break;
+        moved += dance::length(c.puffs()[i].p - d.puffs()[i].p);
+        ++n;
+    }
+    if (n > 0) {
+        INFO("mean drift over 2 s: " << moved / n);
+        CHECK(moved / n > 0.03);
+        CHECK(moved / n < 1.0);
+    }
+}
+
+TEST_CASE("stagefx: CO2 linger stays bounded under blast after blast") {
+    Fog f;
+    double beat = 0.5;
+    float most = 0;
+    int count = 0;
+    for (int n = 0; n < 16; ++n) {  // a blast every 4 s (8 beats) for a minute
+        f.fireCo2();
+        for (int s = 0; s < 4; ++s) {
+            runFog(f, beat, 1.0);
+            most = std::max(most, f.puffMass());
+            count = std::max(count, int(f.puffs().size()));
+        }
+    }
+    CHECK(f.bursts() == 16 * 6);
+    MESSAGE("a blast every 4 s: most smoke " << most << ", most puffs " << count);
+    CHECK(most < kPuffMaxMass * 1.3f);
+    CHECK(count <= kMaxPuffs);
+    // And long blasts the same.
+    Fog g;
+    for (int n = 0; n < 6; ++n) {
+        g.fireCo2(false, 8.0);
+        runFog(g, beat, 8.5);
+        CHECK(g.puffMass() < kPuffMaxMass * 1.7f);
+        CHECK(int(g.puffs().size()) <= kMaxPuffs);
+    }
+}
+
+TEST_CASE("stagefx: CO2 linger: cleared away with the dance floor in a couple of seconds; the next blast lingers again") {
+    Fog f;
+    double beat = 0.5;
+    f.fireCo2();
+    runFog(f, beat, 8.0);
+    const float before = f.puffMass();
+    CHECK(before > 100.0f);
+    f.clearAway();
+    runFog(f, beat, 1.0);
+    CHECK(f.puffMass() < 0.3f * before);
+    runFog(f, beat, 3.0);
+    CHECK(!f.puffsActive());
+    CHECK(!f.active());
+    f.fireCo2();
+    runFog(f, beat, 15.0);
+    CHECK(f.puffMass() > 0.3f * before);  // the usual slow fade
+}
+
+TEST_CASE("stagefx: CO2 linger: the drone's downwash blows the smoke out from under it and thins it") {
+    auto run = [](bool blow) {
+        Fog f;
+        double beat = 0.5;
+        f.fireCo2();
+        runFog(f, beat, 10.0);
+        for (int i = 0; i < 4 * 60; ++i) {
+            beat += 2.0 / 60.0;
+            f.step(1.0 / 60.0, beat, 2.0, stage(), nullptr, 0);
+            if (blow) f.blow(-0.62f, -1.2f, 0.5f, 1.0f);
+        }
+        return f;
+    };
+    const Fog calm = run(false), blown = run(true);
+    const float c = massNear(calm, -0.62f, -1.2f, 0.4f), b = massNear(blown, -0.62f, -1.2f, 0.4f);
+    INFO("under the drone: calm " << c << ", blown " << b);
+    CHECK(c > 1.0f);
+    CHECK(b < 0.5f * c);
+    // Away from it, about the same.
+    const float c2 = massNear(calm, 1.4f, -0.5f, 0.5f), b2 = massNear(blown, 1.4f, -0.5f, 0.5f);
+    CHECK(b2 == doctest::Approx(c2).epsilon(0.3));
+}
+
+TEST_CASE("stagefx: CO2 linger: a dancer pushes the smoke aside") {
+    auto run = [](bool dancer) {
+        Fog f;
+        double beat = 0.5;
+        f.fireCo2();
+        dance::BodyOut body;
+        body.parts.resize(1);
+        body.size = 1.0f;
+        body.headCenter = {0.75f * 1.6f, 0.85f, -1.3f};
+        body.rootFloor = {0.75f * 1.6f, 0.0f, -1.3f};
+        body.feet[0] = body.feet[1] = body.rootFloor;
+        runFog(f, beat, 12.0, dancer ? &body : nullptr, dancer ? 1 : 0);
+        return f;
+    };
+    const Fog none = run(false), there = run(true);
+    const float a = massNear(none, 0.75f * 1.6f, -1.3f, 0.2f), b = massNear(there, 0.75f * 1.6f, -1.3f, 0.2f);
+    INFO("where the dancer stands: without " << a << ", with " << b);
+    CHECK(a > 0.3f);
+    CHECK(b < 0.6f * a);
+}
+
+// Not part of the suite: how a blast's smoke goes, a line a second (REFORCE_PUFF_STATS=1 to print).
+TEST_CASE("stagefx: CO2 linger stats" * doctest::skip()) {
+    Fog f;
+    double beat = 0.5;
+    f.fireCo2();
+    for (int s = 0; s < 60; ++s) {
+        runFog(f, beat, 1.0);
+        const PuffStats p = stats(f);
+        MESSAGE((s + 1) << " s: " << p.n << " puffs, mass " << p.mass << ", opacity " << p.opacity << ", y " << p.meanY
+                      << " (top " << p.topY << "), r " << p.meanR << ", spread x " << p.spreadX << " z " << p.spreadZ
+                      << ", low " << p.lowShare);
+    }
 }

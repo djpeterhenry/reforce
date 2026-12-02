@@ -25,7 +25,7 @@ jobs=$(sysctl -n hw.ncpu)
 build() {  # build DIR [cmake -D options...]
     dir=$1
     shift
-    cmake -S "$repo" -B "$repo/$dir" -DCMAKE_BUILD_TYPE=RelWithDebInfo "$@" >/dev/null
+    "$repo/scripts/configure.sh" "$repo/$dir" -DCMAKE_BUILD_TYPE=RelWithDebInfo "$@" >/dev/null
     cmake --build "$repo/$dir" -j "$jobs"
 }
 

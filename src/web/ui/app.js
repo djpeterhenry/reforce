@@ -1342,10 +1342,21 @@
   $('#boFlash').addEventListener('click', () => {
     const on = $('#boFlash').getAttribute('aria-pressed') !== 'true';
     $('#boFlash').setAttribute('aria-pressed', String(on));
+    $('#boAudioFlash').setAttribute('aria-pressed', 'false');
     vset('beatflash', on ? 'on' : 'off');
   });
+  // The audio sync test flash (on the kicks heard; not saved): one flash at a time.
+  $('#boAudioFlash').addEventListener('click', () => {
+    const on = $('#boAudioFlash').getAttribute('aria-pressed') !== 'true';
+    $('#boAudioFlash').setAttribute('aria-pressed', String(on));
+    $('#boFlash').setAttribute('aria-pressed', 'false');
+    vset('beatflash', on ? 'audio' : 'off');
+  });
   function updateBeatOffset(v) {
-    if (v && typeof v.beatFlash === 'boolean') $('#boFlash').setAttribute('aria-pressed', String(v.beatFlash));
+    if (v && typeof v.beatFlash === 'boolean') {
+      $('#boFlash').setAttribute('aria-pressed', String(v.beatFlash && !v.audioFlash));
+      $('#boAudioFlash').setAttribute('aria-pressed', String(v.beatFlash && !!v.audioFlash));
+    }
     if (!v || !Number.isFinite(Number(v.beatOffsetMs)) || Date.now() < boEditUntil) return;
     boValue = Math.round(Number(v.beatOffsetMs));
     boShow();
@@ -2143,7 +2154,7 @@
         <span>CO₂, sparks &amp; drops</span>
         <div class="dn-grid">
           <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
-          <button id="dnCo2Chase" title="The CO2 jets one after another, left to right, a sixteenth apart (beatset co2 chase)">CO₂ chase</button>
+          <button id="dnCo2Chase" title="Four sweeps of the CO2 jets, one every two beats from the next (each jet pauses between its blasts): each sweep the jets one after another, left to right, a sixteenth apart (beatset co2 chase)">CO₂ chase</button>
           <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
         </div>
         <div class="dn-grid">

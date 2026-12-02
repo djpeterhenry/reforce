@@ -69,7 +69,7 @@ if [ "$wait_mode" = waiter ]; then
     echo "==> $(date '+%H:%M:%S') reforce quit; installing the staged $version"
 else
     echo "==> Building reforce $version (Release) in $build"
-    cmake -S "$repo" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+    "$repo/scripts/configure.sh" "$build" -DCMAKE_BUILD_TYPE=Release \
         -DREFORCE_BUNDLE_ID="$BUNDLE_ID" -DREFORCE_BUNDLE_VERSION="$version" \
         -DREFORCE_BUILD_TESTS=OFF -DREFORCE_BUILD_PROBE=OFF >/dev/null
     cmake --build "$build" --target reforce -j "$(sysctl -n hw.ncpu)"

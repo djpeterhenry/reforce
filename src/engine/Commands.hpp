@@ -275,6 +275,7 @@ struct VideoState {
     double beatBpm = 0, beatLock = 0;
     double beatOffsetMs = 0;           // reforce.BeatClock.OffsetMs (videoset beatoffset): beats this much earlier
     bool beatFlash = false;            // sync test flash (videoset beatflash; not saved)
+    bool audioFlash = false;           // ... on the kicks heard (videoset beatflash audio)
     std::vector<std::string> beatSprites;  // per synced movie: "name: rate 1.10x, phase +0.01 beat"
     std::string lastError;
 };

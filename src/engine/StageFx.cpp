@@ -212,11 +212,27 @@ void Fog::fireCo2(bool chase, double seconds) {
     pendingSeconds_ = std::clamp(seconds, 0.2, 8.0);
 }
 
+void Fog::openSweep(double bps) {
+    // A chase's sweep: each jet left to right a sixteenth after the one before, open kJetChaseSeconds (in a free
+    // window: the oldest finished one when all are used; sweeps kChaseSweepBeats apart overlap only at fast tempos).
+    const double sixteenth = 0.25 / bps;
+    for (int j = 0; j < jetCount_; ++j) {
+        Jet& jt = jets_[std::size_t(j)];
+        Jet::Window* slot = &jt.win[0];
+        for (Jet::Window& w : jt.win)
+            if (w.on < 0 || w.off < slot->off) slot = &w;
+        slot->on = time_ + sixteenth * j;
+        slot->off = slot->on + kJetChaseSeconds;
+    }
+    bursts_ += jetCount_;
+}
+
 bool Fog::active() const {
-    if (density_ > 0.0f || linger_ > 0.002f || pending_) return true;
+    if (density_ > 0.0f || pending_ || puffsActive()) return true;
+    if (chaseLeft_ > 0) return true;
     for (int j = 0; j < jetCount_; ++j)
-        if (jets_[std::size_t(j)].on >= 0 && (jets_[std::size_t(j)].off < 0 || time_ - jets_[std::size_t(j)].off < 1.8))
-            return true;
+        for (const Jet::Window& w : jets_[std::size_t(j)].win)
+            if (w.on >= 0 && time_ - w.off < 1.8) return true;
     return false;
 }
 
@@ -242,6 +258,7 @@ void Fog::step(double dt, double beat, double beatsPerSecond, const Stage& st, c
     beatSeen_ = true;
     if (!active() && !want_) {
         pendingFresh_ = false;
+        blowCount_ = 0;
         return;
     }
     time_ += dt;
@@ -260,33 +277,358 @@ void Fog::step(double dt, double beat, double beatsPerSecond, const Stage& st, c
         const double ph = beat - std::floor(beat);
         if ((pendingFresh_ && ph < 1.0 / 6.0) || beatLine) {
             layoutJets(st);
-            const double sixteenth = 0.25 / bps;
             for (int j = 0; j < jetCount_; ++j) {
                 Jet& jt = jets_[std::size_t(j)];
-                jt.on = time_ + (pendingChase_ ? sixteenth * j : 0.0);
-                jt.off = jt.on + (pendingChase_ ? kJetChaseSeconds : pendingSeconds_);
+                jt.win = {};
+                jt.power = 0.84f + 0.3f * rand01();
+                jt.carry = 0;
+                jt.count = 0;
             }
-            bursts_ += jetCount_;
+            if (pendingChase_) {
+                openSweep(bps);
+                chaseLeft_ = kChaseSweeps - 1;
+                chaseBeats_ = kChaseSweepBeats;
+            } else {
+                for (int j = 0; j < jetCount_; ++j) jets_[std::size_t(j)].win[0] = {time_, time_ + pendingSeconds_};
+                bursts_ += jetCount_;
+                chaseLeft_ = 0;
+            }
             pending_ = false;
+            puffQuick_ = false;
         }
         pendingFresh_ = false;
+    } else if (chaseLeft_ > 0 && beatLine && --chaseBeats_ <= 0) {
+        // A chase's next sweep, on this beat (every kChaseSweepBeats: at 120 BPM each jet blows .55 s, pauses .45 s).
+        openSweep(bps);
+        --chaseLeft_;
+        chaseBeats_ = kChaseSweepBeats;
     }
-    // What the jets leave sinks to the floor (more the longer they blow), then fades.
-    int blowing = 0;
-    for (int j = 0; j < jetCount_; ++j) {
-        const Jet& jt = jets_[std::size_t(j)];
-        if (jt.on >= 0 && time_ >= jt.on && time_ < jt.off) ++blowing;
-    }
-    linger_ = std::min(1.0f, linger_ + float(dt) * 0.09f * float(blowing));
-    if (blowing == 0) linger_ *= float(std::exp(-dt / (quick_ ? 0.6 : 7.0)));
-    if (linger_ < 0.002f && blowing == 0) linger_ = 0;
-
     // The grid covers the floor in front of the wall.
     gx1_ = st.halfWidth * 1.6f;
     gx0_ = -gx1_;
     gz0_ = st.wallZ;
     gz1_ = st.zFront;
     stir(st, bodies, bodyCount, dt);
+
+    // The smoke puffs: stepped at most 1/60 s at a time.
+    bool feeding = chaseLeft_ > 0;
+    for (int j = 0; j < jetCount_; ++j)
+        for (const Jet::Window& w : jets_[std::size_t(j)].win) feeding |= w.on >= 0 && time_ - dt < w.off;
+    if (feeding || puffsActive()) {
+        const int n = std::max(1, int(std::ceil(dt * 60.0 - 1e-6)));
+        for (int i = 0; i < n; ++i) puffTick(float(dt / n), st, bodies, bodyCount, time_ - dt + dt * double(i + 1) / n);
+    }
+    blowCount_ = 0;
+}
+
+namespace {
+// The puffs' turbulence: a divergence-free flow, the curl of a few drifting plane waves A_m = e_m sin(k_m . x + w_m t
+// + p_m): v = sum a_m cos(k_m . x + w_m t + p_m) (k^_m x e_m). Big slow eddies (a dancer or two across) and smaller,
+// quicker ones, mostly level (the smoke rolls and drifts more than it rises).
+struct SwirlMode {
+    float kx, ky, kz;  // wave vector (rad per unit)
+    float ux, uy, uz;  // the flow's direction (unit, across k)
+    float amp, w, phase;
+};
+constexpr int kSwirlModes = 10;
+const std::array<SwirlMode, kSwirlModes>& swirlModes() {
+    static const std::array<SwirlMode, kSwirlModes> modes = [] {
+        std::array<SwirlMode, kSwirlModes> m{};
+        std::uint64_t h = 0x70756666ull;
+        auto rnd = [&h] {
+            h = mix64(h);
+            return float(h >> 40) / float(1u << 24);
+        };
+        for (int i = 0; i < kSwirlModes; ++i) {
+            const bool big = i < 5;
+            const float az = 2.0f * float(kPi) * rnd(), el = (rnd() - 0.5f) * 1.4f;
+            const V3 kd{std::cos(el) * std::cos(az), std::sin(el), std::cos(el) * std::sin(az)};
+            const float lambda = big ? 1.8f + 1.8f * rnd() : 0.7f + 0.6f * rnd();
+            const float kn = 2.0f * float(kPi) / lambda;
+            const V3 ref = std::fabs(kd.y) < 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
+            const V3 e1 = dance::normalize(dance::cross(kd, ref));
+            const V3 e2 = dance::normalize(dance::cross(kd, e1));
+            const float tw = (rnd() - 0.5f) * 1.2f + (rnd() < 0.5f ? 0.0f : float(kPi));
+            const V3 u = e1 * std::cos(tw) + e2 * std::sin(tw);
+            m[std::size_t(i)] = {kd.x * kn, kd.y * kn, kd.z * kn, u.x, u.y, u.z, big ? 0.12f : 0.07f,
+                                 2.0f * float(kPi) / (big ? 18.0f + 20.0f * rnd() : 6.0f + 6.0f * rnd()),
+                                 2.0f * float(kPi) * rnd()};
+        }
+        return m;
+    }();
+    return modes;
+}
+V3 swirl(V3 p, double t) {
+    V3 v{0, 0, 0};
+    for (const SwirlMode& m : swirlModes()) {
+        const double ph = double(m.kx * p.x + m.ky * p.y + m.kz * p.z) + std::fmod(double(m.w) * t, 2.0 * kPi) + m.phase;
+        const float c = m.amp * float(std::cos(ph));
+        v.x += c * m.ux;
+        v.y += c * m.uy;
+        v.z += c * m.uz;
+    }
+    return v;
+}
+}  // namespace
+
+float puffShare(const Puff& p) {
+    const float s = smoother((p.age - kPuffBrief0) / (kPuffBrief1 - kPuffBrief0));
+    return p.brief ? 0.5f * (1.0f - s) : 0.5f * (1.0f + s);
+}
+
+float puffOpacity(const Puff& p) {
+    const float k = kPuffRef / std::max(p.r, 1e-3f);
+    return std::clamp(p.mass * k * k, 0.0f, kPuffMaxOpacity) * puffShare(p) * smoother(p.age / kPuffFadeIn);
+}
+
+float Fog::rand01() {
+    rng_ = mix64(rng_);
+    return float(rng_ >> 40) / float(1u << 24);
+}
+
+void Fog::puffTick(float h, const Stage& st, const BodyOut* bodies, int bodyCount, double now) {
+    puffTime_ += h;
+    // ---- blown out: each linger jet while it blows, along its axis (a little spread), fast; placed along the step
+    // so they come out evenly, not in clumps a frame apart. (Every blast the same: with much smoke about, the old
+    // goes faster, below.)
+    for (int j = 0; j < jetCount_; ++j) {
+        Jet& jt = jets_[std::size_t(j)];
+        // How long it blew in this step: the union of its open windows here (a chase's sweeps overlap; a jet open
+        // twice at once blows once), and the stretch of the step that spans.
+        std::array<std::array<double, 2>, kChaseSweeps> iv{};
+        int n = 0;
+        for (const Jet::Window& w : jt.win)
+            if (w.on >= 0 && now > w.on && now - h < w.off) iv[std::size_t(n++)] = {std::max(now - h, w.on), std::min(now, w.off)};
+        if (n == 0) continue;
+        std::sort(iv.begin(), iv.begin() + n);
+        double open = 0, end = iv[0][0];
+        for (int i = 0; i < n; ++i) {
+            const double a = std::max(iv[std::size_t(i)][0], end), b = iv[std::size_t(i)][1];
+            if (b > a) open += b - a;
+            end = std::max(end, b);
+        }
+        const double from = iv[0][0], to = end;
+        if (!(open > 0)) continue;
+        jt.carry += open * double(2.0f * kPuffRate);  // every other one brief
+        const V3 axis = dance::normalize(V3{jt.tilt, 1.0f, 0.0f});
+        const V3 e1 = dance::normalize(dance::cross(axis, V3{0, 0, 1})), e2{0, 0, 1};
+        while (jt.carry >= 1.0 && int(puffs_.size()) < kMaxPuffs) {
+            jt.carry -= 1.0;
+            Puff p;
+            const float a = 2.0f * float(kPi) * rand01(), spread = 0.1f * std::sqrt(rand01());
+            const V3 dir = dance::normalize(axis + (e1 * std::cos(a) + e2 * std::sin(a)) * spread);
+            p.v = dir * (kPuffSpeed * jt.power * (0.88f + 0.24f * rand01()));
+            p.r = kPuffR0 * (0.8f + 0.4f * rand01());
+            p.brief = (jt.count++ & 1) != 0;
+            p.seed = rand01();
+            p.heavy = 0.55f + 0.9f * rand01();
+            p.mass = 0.65f + 0.7f * rand01();  // some thicker, some thinner
+            // When in this step it came out (the rest of the step it has already flown).
+            const float late = float(to - from) * rand01();
+            p.age = late;
+            p.p = V3{jt.x, 0.06f, jt.z} + p.v * late;
+            puffs_.push_back(p);
+        }
+        if (int(puffs_.size()) >= kMaxPuffs) jt.carry = 0;
+    }
+
+    // ---- the dancers (where they stand, how they move: they push the smoke aside and drag it along)
+    struct Body {
+        float x, z, r, top, vx, vz;
+    };
+    std::array<Body, 40> near{};
+    int nb = 0;
+    if (int(prevRoot_.size()) < bodyCount) prevRoot_.resize(std::size_t(bodyCount), V3{1e9f, 0, 0});
+    for (int b = 0; b < bodyCount && nb < int(near.size()); ++b) {
+        const BodyOut& body = bodies[b];
+        if (body.parts.empty()) continue;
+        const V3 c = body.rootFloor;
+        V3& prev = prevRoot_[std::size_t(b)];
+        float vx = 0, vz = 0;
+        if (prev.x < 1e8f && h > 1e-5f) {
+            vx = std::clamp((c.x - prev.x) / h, -3.0f, 3.0f);
+            vz = std::clamp((c.z - prev.z) / h, -3.0f, 3.0f);
+        }
+        prev = c;
+        near[std::size_t(nb++)] = {c.x, c.z, 0.2f * std::max(body.size, 0.3f) + 0.08f * body.ground,
+                                   std::max(body.headCenter.y + 0.15f, 0.3f), vx, vz};
+    }
+
+    // ---- crowding: puffs overlapping push each other apart (the cloud billows out instead of piling up: a jet's
+    // head mushrooms out and rolls over, a pile on the floor spreads). A hash of cells kPuffCell across.
+    const int np = int(puffs_.size());
+    crowd_.assign(std::size_t(np), V3{0, 0, 0});
+    texSum_.assign(std::size_t(np), V3{0, 0, 0});
+    texW_.assign(std::size_t(np), 0.0f);
+    if (np > 1) {
+        constexpr float cell = kPuffCell;
+        auto key = [&](const V3& q) {
+            const int cx = std::clamp(int(std::floor(q.x / cell)) + 64, 0, 127);
+            const int cy = std::clamp(int(std::floor(q.y / cell)), 0, 15);
+            const int cz = std::clamp(int(std::floor(q.z / cell)) + 32, 0, 63);
+            return (cz * 16 + cy) * 128 + cx;
+        };
+        cellOf_.resize(std::size_t(np));
+        order_.resize(std::size_t(np));
+        for (int i = 0; i < np; ++i) {
+            cellOf_[std::size_t(i)] = key(puffs_[std::size_t(i)].p);
+            order_[std::size_t(i)] = i;
+        }
+        std::sort(order_.begin(), order_.end(), [&](int a, int b) {
+            return cellOf_[std::size_t(a)] != cellOf_[std::size_t(b)] ? cellOf_[std::size_t(a)] < cellOf_[std::size_t(b)]
+                                                                      : a < b;
+        });
+        auto range = [&](int k, int& lo, int& hi) {
+            const auto lt = [&](int idx, int kk) { return cellOf_[std::size_t(idx)] < kk; };
+            lo = int(std::lower_bound(order_.begin(), order_.end(), k, lt) - order_.begin());
+            hi = lo;
+            while (hi < np && cellOf_[std::size_t(order_[std::size_t(hi)])] == k) ++hi;
+        };
+        for (int i = 0; i < np; ++i) {
+            const Puff& a = puffs_[std::size_t(i)];
+            const int k = cellOf_[std::size_t(i)];
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dy = -1; dy <= 1; ++dy) {
+                    const int cy = (k / 128) % 16 + dy;
+                    if (cy < 0 || cy > 15) continue;
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int cx = k % 128 + dx, cz = k / (128 * 16) + dz;
+                        if (cx < 0 || cx > 127 || cz < 0 || cz > 63) continue;
+                        int lo, hi;
+                        range((cz * 16 + cy) * 128 + cx, lo, hi);
+                        for (int m = lo; m < hi; ++m) {
+                            const int j = order_[std::size_t(m)];
+                            if (j <= i) continue;
+                            const Puff& b = puffs_[std::size_t(j)];
+                            const V3 d = a.p - b.p;
+                            const float reach = std::min(kPuffCrowdReach * (a.r + b.r), cell);
+                            const float d2 = d.x * d.x + d.y * d.y + d.z * d.z;
+                            if (d2 >= reach * reach) continue;
+                            const float dl = std::sqrt(d2);
+                            V3 u;
+                            if (dl > 1e-4f) {
+                                u = d * (1.0f / dl);
+                            } else {
+                                const float ang = float(i * 7 + j * 13) * 0.61803f * 2.0f * float(kPi);
+                                u = V3{std::cos(ang), 0.0f, std::sin(ang)};
+                            }
+                            const float f = kPuffCrowd * (1.0f - dl / reach) * std::min(a.mass + b.mass, 1.0f);
+                            // (each pushed as hard as the other holds smoke: a jet's puffs are half shares)
+                            crowd_[std::size_t(i)] = crowd_[std::size_t(i)] + u * (f * puffShare(b));
+                            crowd_[std::size_t(j)] = crowd_[std::size_t(j)] - u * (f * puffShare(a));
+                            // Their textures settle towards each other's (one texture where they overlap).
+                            const float w = 1.0f - dl / reach;
+                            texSum_[std::size_t(i)] = texSum_[std::size_t(i)] + b.tex * w;
+                            texSum_[std::size_t(j)] = texSum_[std::size_t(j)] + a.tex * w;
+                            texW_[std::size_t(i)] += w;
+                            texW_[std::size_t(j)] += w;
+                        }
+                    }
+                }
+        }
+    }
+
+    // ---- each puff: carried by the air (turbulence, the downwash, the dancers), taking it in (grows, slows), sinking
+    const float drag = std::exp(-h * 0.9f);
+    const float fade = std::exp(-h / (puffQuick_ ? 0.6f : kPuffFade));
+    // With much smoke about (near kPuffMaxMass, or near the most puffs there may be), the old goes faster: room for
+    // the next blast.
+    const float full = std::max(std::clamp((puffMass_ / kPuffMaxMass - 0.8f) / 0.5f, 0.0f, 1.5f),
+                                std::clamp((float(np) / float(kMaxPuffs) - 0.5f) / 0.4f, 0.0f, 1.5f));
+    const float warm = std::exp(-h / kPuffWarm);
+    float mass = 0;
+    for (int i = 0; i < np; ++i) {
+        Puff& p = puffs_[std::size_t(i)];
+        p.v = p.v + crowd_[std::size_t(i)] * h;
+        if (texW_[std::size_t(i)] > 0.0f) {
+            const float w = texW_[std::size_t(i)];
+            const V3 mean = texSum_[std::size_t(i)] * (1.0f / w);
+            p.tex = p.tex + (mean - p.tex) * (std::min(1.0f, h * 2.5f) * w / (w + 0.5f));
+        }
+        V3 air = swirl(p.p, puffTime_);
+        float pull = 0;  // how hard something blows it about (the dancers, the downwash)
+        V3 push{0, 0, 0};
+        for (int b = 0; b < blowCount_; ++b) {
+            const Blow& bl = blows_[std::size_t(b)];
+            const float dx = p.p.x - bl.x, dz = p.p.z - bl.z;
+            const float q2 = (dx * dx + dz * dz) / (bl.radius * bl.radius);
+            if (q2 >= 2.25f) continue;
+            const float f = q2 < 1.0f ? (1.0f - q2) * (1.0f - q2) : 0.0f;
+            const float q = std::sqrt(q2), rr = q * bl.radius + 1e-3f;
+            const float ring = q2 < 1.0f ? q : (2.25f - q2) / 1.25f;
+            const float out = bl.amount * 1.4f * std::max(0.0f, 1.0f - p.p.y / 1.0f) * ring;
+            push = push + V3{out * dx / rr, -bl.amount * 1.8f * f, out * dz / rr};
+            pull = std::max(pull, bl.amount * std::max(f, ring * 0.6f));
+            p.mass *= std::exp(-h * bl.amount * 0.35f * f);
+        }
+        for (int b = 0; b < nb; ++b) {
+            const Body& bd = near[std::size_t(b)];
+            const float dx = p.p.x - bd.x, dz = p.p.z - bd.z;
+            const float reach = bd.r + 0.55f * p.r;
+            const float d2 = dx * dx + dz * dz;
+            if (d2 >= reach * reach || p.p.y - 0.5f * p.r > bd.top) continue;
+            const float d = std::sqrt(d2) + 1e-4f, w = 1.0f - d / reach;
+            const float sp = 0.7f * w + 0.5f * std::sqrt(bd.vx * bd.vx + bd.vz * bd.vz) * w;
+            push = push + V3{bd.vx * w + dx / d * sp, 0.0f, bd.vz * w + dz / d * sp};
+            pull = std::max(pull, w);
+        }
+        air = air + push;
+        V3 rel = p.v - air;
+        const float sp = dance::length(rel);
+        // Taking in air: it grows with the way it goes through it (and a little anyway), and slows as it does.
+        if (p.r < kPuffMaxR) {
+            const float dr = std::min(h * (kPuffEntrain * sp + 0.004f), kPuffMaxR - p.r);
+            rel = rel * std::pow(p.r / (p.r + dr), kPuffKeep);
+            p.r += dr;
+        }
+        rel = rel * (drag * (1.0f - std::min(1.0f, pull * h * 8.0f)));
+        p.v = air + rel;
+        p.v.y -= kPuffSink * p.heavy * p.cold * h;  // cold, heavy: it sinks
+        p.p = p.p + p.v * h;
+        p.tex = p.tex + p.v * (h * kPuffTexFollow);
+        // The floor: it lands and spreads out along it (the way it was going, or its own way).
+        const float bottom = 0.42f * p.r;
+        if (p.p.y < bottom) {
+            p.p.y = bottom;
+            if (p.v.y < 0.0f) {
+                float hx = p.v.x, hz = p.v.z;
+                const float hl = std::sqrt(hx * hx + hz * hz);
+                if (hl < 0.05f) {
+                    const float a = p.seed * 2.0f * float(kPi) * 7.0f;
+                    hx = std::cos(a);
+                    hz = std::sin(a);
+                } else {
+                    hx /= hl;
+                    hz /= hl;
+                }
+                const float s = -p.v.y * 0.75f;
+                p.v.x += hx * s;
+                p.v.z += hz * s;
+                p.v.y = 0.0f;
+            }
+        }
+        // The wall of visuals holds it.
+        const float back = st.wallZ + 0.3f * p.r;
+        if (p.p.z < back) {
+            p.p.z = back;
+            if (p.v.z < 0.0f) p.v.z = 0.0f;
+        }
+        p.cold *= warm;
+        p.mass = p.mass * fade - h * kPuffThin * (0.6f + 0.8f * p.seed);  // (not all gone at once)
+        if (full > 0.0f && p.age > 3.0f) p.mass *= std::exp(-h * full * 0.5f);
+        p.age += h;
+        mass += std::max(p.mass, 0.0f) * puffShare(p);
+    }
+    // Gone: faded, or out past the sides or the front of the stage.
+    const float side = st.halfWidth * 2.2f, front = st.zFront + 1.5f;
+    puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(),
+                                [&](const Puff& p) {
+                                    return p.mass <= 0.0f || (p.brief && p.age >= kPuffBrief1) ||
+                                           (p.age > kPuffFadeIn && puffOpacity(p) < 0.002f) || std::fabs(p.p.x) > side ||
+                                           p.p.z > front;
+                                }),
+                 puffs_.end());
+    puffMass_ = mass;
 }
 
 void Fog::push(float px, float pz, float radius, float amount) {
@@ -306,6 +648,9 @@ void Fog::push(float px, float pz, float radius, float amount) {
 
 void Fog::blow(float x, float z, float radius, float amount) {
     if (radius > 0.0f) push(x, z, radius, std::clamp(amount, 0.0f, 1.0f));
+    // The smoke puffs take it on their next steps.
+    if (radius > 0.0f && amount > 0.0f && blowCount_ < int(blows_.size()))
+        blows_[std::size_t(blowCount_++)] = {x, z, radius, std::clamp(amount, 0.0f, 1.0f)};
 }
 
 void Fog::stir(const Stage& st, const BodyOut* bodies, int bodyCount, double dt) {
@@ -344,22 +689,6 @@ void Fog::stir(const Stage& st, const BodyOut* bodies, int bodyCount, double dt)
             push(body.rootFloor.x, body.rootFloor.z, 0.42f, std::min(1.0f, body.ground * 1.2f));
             if (body.headCenter.y < 0.45f) push(body.headCenter.x, body.headCenter.z, 0.3f, std::min(1.0f, body.ground));
         }
-    }
-}
-
-void Fog::jets(std::vector<JetView>& out) const {
-    out.clear();
-    for (int j = 0; j < jetCount_; ++j) {
-        const Jet& jt = jets_[std::size_t(j)];
-        if (jt.on < 0 || time_ < jt.on) continue;
-        if (jt.off >= 0 && time_ - jt.off >= 1.8) continue;
-        JetView v;
-        v.x = jt.x;
-        v.z = jt.z;
-        v.tilt = jt.tilt;
-        v.ageOn = float(time_ - jt.on);
-        v.ageOff = time_ >= jt.off ? float(time_ - jt.off) : -1.0f;
-        out.push_back(v);
     }
 }
 

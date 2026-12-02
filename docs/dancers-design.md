@@ -1412,11 +1412,98 @@ tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pa
   laid over the stage (and the Syphon alpha's opaque target).
 - **CO2 jets**: four along the back in front of the visuals and one at each front corner leaning in. A blast opens on
   the next beat (at once when pressed within a sixth of a beat after one) for 1.6 s; a chase opens them left to right a
-  sixteenth apart, .55 s each. A jet's front shoots up at 9 units a second to 3.4, the column widening as it goes,
-  ragged and churning (the noise rising through it), dense and cold white, lit a little by the room; closed, it lifts off
-  the floor, spreads and fades in about 1.5 s. Blowing leaves fog lying on the floor (more the longer they blow), which
-  fades over several seconds, with or without the fog machine. Marched per jet inside a cone round its axis (16 steps).
-  **CO₂ on drops** fires a blast on every drop the drop detector reports (SYNC_DROP; the drop is on a beat).
+  sixteenth apart, .55 s each, a sweep every two beats from the next, four of them (kChaseSweeps, kChaseSweepBeats;
+  Peter 2026-12-01: "Let's make CO2 chase do 4 blasts, each on beat, while keeping each blast what it is now", then
+  "starting every 2 beats": one sweep was a third of a blast's smoke, four are about 1.4 blasts; a sweep on every
+  beat kept each jet blowing (.55 s open, .5 s apart at 120 BPM), two beats apart each pauses .45 s between its
+  blasts, .14 s even at 174 BPM; a jet open in two sweeps at once, at faster tempos, blows once). They blow smoke
+  puffs (below). **CO₂ on drops** fires a blast on every drop the drop
+  detector reports (SYNC_DROP; the drop is on a beat). (Until 2026-12-01 the jets were also drawn another way, the
+  default then: a marched column that lifted off and was gone about 1.5 s after the jets closed, leaving a little fog
+  on the floor. Peter: "I want to switch the CO2 to always use linger, we can take away the control panel for
+  classic": the column, the fog it left, `beatset co2style` and the card's CO₂ pick are gone.)
+- **CO₂ linger** (Peter 2026-12-01: "some sort of sophisticated system where the fog it shoots out hangs around and
+  swirls in a realistic and subtle way before disappearing much more slowly"; "as an alternative, I might go back to
+  the CO2 the way it is now"): first an option beside the plume, then the only CO2 look (same day). Two density-grid
+  hazes came first and were turned down ("It
+  just looks like layers moving oddly up and down and doesn't look at all like it's coming from the CO2 streams");
+  Peter then asked for "the same plumes that come out of the CO2 blasters drift downwards and spread out in natural
+  looking puffy clouds of smoke machine haze. It's ok if it obscures the dancers some, the key is to make it look much
+  more organic and like plumes and actual smoke machine output" (Peter 2026-12-01). So linger is smoke puffs
+  (engine::stagefx::Puff, Fog::puffs), and the plume itself is made of the puffs that become the cloud:
+  - Blown out: each jet puts out 80 puffs a second along its axis (a little spread; each jet a little stronger or weaker every
+    blast), radius .05, 16 units a second, placed along the step so they come out evenly. Every other one is brief:
+    each shows half its smoke at first (and at most .3: many faint puffs overlapping, no single outline), and between
+    .6 and 1.2 s old the brief ones hand theirs over to the lasting ones and go (Puff::brief, puffShare); a new puff
+    fades in over .06 s. (Peter 2026-12-01: "I can see that it's separate spinning particle textures at the
+    beginning a bit.")
+  - Moving (stepped at most 1/60 s at a time): a puff takes in air as it goes (radius + .1 per unit through the air,
+    and a little anyway, to .75 at most) and slows as it does (speed x radius^.8 kept: a jet spreading), so a plume
+    rises to about 3.3 in a second and a half and its head billows out; puffs that overlap push apart (a hash of
+    .7-unit cells; the head mushrooms out and rolls over, a pile on the floor spreads); cold, heavy puffs sink (1.25
+    units/s² times its own heaviness, .55-1.45, times its cold, which warms off over 7 s), land and spread out along
+    the floor the way they were going; the wall of visuals holds them. Slow turbulence carries them (the curl of ten
+    seeded drifting plane waves: five big slow eddies, five smaller quicker ones; about .1-.2 unit a second). The
+    dancers push them aside and drag them along (a column round each, with its speed); the drone's downwash (Fog::blow)
+    blows them down and out from under it and thins them.
+  - Fading: opacity = mass x (.28 / radius)², at most 1 (dense in the jet, thinner as it spreads); mass e-folds over 26
+    s plus a slow linear thinning (each puff its own pace): about a fifth of the smoke left 20 s after a blast, under a tenth at 30 s, gone
+    by about 55 s. Cleared away with the dance floor in about 2 s (e-folding .6 s, until the next blast). Bounded: at most
+    2000 puffs, and with more smoke about than kPuffMaxMass (550; a blast is about 380) or the pool past half full,
+    puffs older than 3 s fade faster, so every new blast still looks full (a blast every 4 s for a minute stays under
+    650; 8 s blasts under 900).
+  - Drawn (render/DancerPipeline puff_vs, puff_fs): each puff a soft blob facing the camera, sorted back to front,
+    stretched along its motion over a 30th of a second (a fast puff out of the nozzle is a streak reaching the next
+    one), at half size into an RGBA16F target (premultiplied) and laid over the stage after the low fog (smoke_fs;
+    the Syphon alpha's opaque target too). Its billows come from one noise field in the room shared by every puff
+    (no texture of its own, nothing spinning; Peter 2026-12-01), looked up at the shaded point (on the puff's front,
+    as a ball seen from the eye) minus the puff's texture offset (Puff::tex: it follows the puff at .6 of its motion
+    and settles towards its overlapping neighbors' offsets, so overlapping puffs show one continuous texture that
+    moves with the smoke): two coarse octaves (lumps about .2 across) and a fine one that follows the smoke a little
+    faster and drifts with the clock (the detail evolves), sharpened, eating the edge away; the lumps lit from above
+    (the field's slope upwards). Soft where it meets the dancers and the floor (the stage's distance target: dancers stand inside the smoke,
+    some in front, some behind) and round the eye. Lit like stage smoke: the room (as the low fog: the wash, the
+    visuals, the studio light, the sparks; once a corner), the tiles under it from below, and what is right behind it
+    (the stage, or the visuals where the stage is empty; blurred more the thicker it is) through its thin parts, so
+    thin smoke glows over the wall of visuals and never dims what is behind it; thick cores a little shaded; fresh
+    puffs cold and white for a few seconds. The mirror ball's spots catch in thick smoke. The drone's view gets it
+    too. Not too bright on the floor (Peter 2026-12-01: "when this new CO2 descends on top of the disco floor ... it
+    gets quite bright"; measured then, three dancers, one blast, at 12 s: the floor's mean 52 -> 164 of 255, 13 %
+    blown out): a puff hides all it covers and passes what is behind it on through its thin parts (it hid .55-1 of it
+    while adding its own light, so stacked puffs settled at nearly twice their light); the tiles light it at
+    kSmokeUnder .8 (was 1.5, as the low fog), fading faster with height; the light it scatters levels off from a
+    luminance of .4 towards .75 (smokeShoulder); and the low fog is drawn over the smoke, not under it (the smoke
+    now hiding what it covers hid the fog's glow). Now: 52 -> 85, nothing blown out; with the fog machine too 112 ->
+    125 (the fog alone 112).
+  - Lasers light the smoke (Peter 2026-12-01: he wants the lasers to light up the CO2 smoke): the frame's laser beams
+    (at most 48; their ends, color times brightness, fading towards an end in the air) go to the puff pass; each puff
+    marks the beams passing within its reach (the vertex stage), and per pixel, for a beam within reach on screen
+    (projected per view on the CPU, clipped at the eye), the light it scatters into the smoke along the view ray
+    through the puff: the beam's closest approach to that stretch of the ray, a core 3 cm wide (1.6; 3.5 until Peter
+    2026-12-01: "ever so slightly too big") and a halo three times as wide (.2), in the beam's color, stronger in thick
+    smoke. In its own color however bright (Peter 2026-12-01: "the lasers through the smoke seem to blow out as white
+    when the lasers are green"; a fan crossing fresh white smoke was 37 % white): past .7 the glow levels off by its
+    strongest channel towards 1.5, where it is strong the smoke's own (room-lit, near white when fresh) color steps
+    back by up to .6 so the beam's color carries it, and a puff's color is held under white in every channel with its
+    hue kept. It is the smoke's own light, so a beam in
+    smoke reads as a glowing shaft or sheet, thicker smoke in front hides it (drawn back to front), and in clear air
+    the beam is the thin line it always was. The smoke pass also keeps how far the smoke is (an R16F target, its
+    distance times its alpha, blended the same way): the lines, sparks and dots drawn after it (streak_post_fs) are
+    hidden by smoke in front of them only (no longer brightened in screen space). Cost at 1080p: 33 beams (three fans)
+    through a blast's clouds coming down, .7-1.1 ms GPU on top of the smoke and the beams apart (the extreme); none
+    without smoke. Tests: a beam through a cloud adds its green near its line (+100) and nothing half a unit away; a
+    beam behind a cloud is hidden (none of its green through it); five bright green beams across fresh white smoke stay
+    green (none of it white); lasers without smoke render byte for
+    byte as before (offline PNGs, against the pre-linger build).
+  - Cost at 1080p, five dancers (tests/test_render_dancers.cpp): about .4-.6 ms GPU more on average over a blast's
+    life (jets .25, clouds coming down .8-.9, on the floor .55-.75), 1.6-1.7 ms with three blasts on top of each other
+    (measured back to back, the world-space detail costs the same as the per-puff one did; the GPU's timings vary
+    by a third from run to run here); about .2-.3 ms CPU a frame with a blast's puffs.
+  - Tests: tests/test_engine_stagefx.cpp (the puffs come out of the jets, small, fast and dense; they slow, grow, sink
+    and spread over the floor; last half a minute or more and are gone within about a minute; the same every run
+    and still moving; bounded under blast after blast; cleared away; the downwash and a dancer clear them; a blast on
+    the next beat, a chase staggered), tests/test_render_dancers.cpp (they show where they are, billowy; never darker over bright visuals;
+    hidden behind a dancer, over one in front; a real blast draws; none is exactly as before; the cost).
 - Cost at 1080p (offline, five dancers): the stage alone .57 ms GPU; with the ball 1.30; with the fog 1.10; both 1.97;
   both with CO2 blasting 2.2 (p99 3.5).
 - A pitfall found on the way: the noise volume's blur, built with -O2, was auto-vectorized across its wrap-around and

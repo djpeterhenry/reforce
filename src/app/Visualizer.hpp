@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "app/ConfigCache.hpp"
+#include "engine/AudioFlash.hpp"
 #include "engine/SceneLibrary.hpp"
 #include "engine/Blend.hpp"
 #include "engine/Commands.hpp"
@@ -362,7 +363,10 @@ public:
     // Sync test flash (videoset beatflash, this session only, never saved; docs/usage.md "Sync test flash"): the
     // whole frame, window and Syphon, opaque white for the first quarter of each beat and black otherwise (dark gray
     // while the beat clock is not locked), with the Beat offset applied, for measuring A/V sync in an OBS recording.
+    // `beatflash audio` (Peter 2026-12-01): white on each kick heard in the audio input instead (engine/AudioFlash),
+    // for measuring how late the audio-reactive visuals are on the stream.
     bool beatFlashOn() const { return beatFlash_; }
+    bool audioFlashOn() const { return beatFlash_ && audioFlash_; }
     float beatFlashLevel() const;  // 0..1 gray for this frame
     void encodeSyphonAlpha(MTL::CommandBuffer* cmd, MTL::Texture* frame, MTL::Texture* output);
     // Camera backdrop (docs/backdrop.md): `spec` under everything (nullopt = off; fades in / out over 0.4 s).
@@ -934,6 +938,8 @@ private:
     // Syphon alpha (reforce.Syphon.Alpha; videoset syphonalpha / keysimilarity / keysmoothness, OBS's units).
     bool syphonAlpha_ = true, syphonPremultiplied_ = false;
     bool beatFlash_ = false;  // videoset beatflash (beatFlashOn)
+    bool audioFlash_ = false;  // ... audio: on the kicks heard (audioFlashOn)
+    engine::AudioFlash audioKicks_;
     bool windowVisualsOnly_ = false;
     // Room lights: settings, the connection (its own thread) and the GPU readback (made at the first capture).
     engine::LightsSettings lights_;

@@ -574,6 +574,10 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     timings_ = {};
     if (!clocksStepped_) stepBeatClock(t, audio);  // first: SYNC_* for every config this step, movie beat sync
     clocksStepped_ = false;
+    // The audio sync test flash: this frame's new samples, as the waveforms get them (no new samples: peak 0).
+    if (beatFlash_ && audioFlash_) {
+        audioKicks_.step(t, audio ? audio->rms : 0.0f, audio && audio->peak > 0.0f);
+    }
     stepFlowField(t);
     stepWaveShape(t, audio);
     stepParticles(t, audio);

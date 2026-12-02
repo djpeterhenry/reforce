@@ -734,7 +734,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.key("sprites").stringArray(v.sprites);
         w.field("spritesHeld", v.spritesHeld);
         w.field("beatSync", v.beatSync).field("beatSource", v.beatSource).field("beatConfident", v.beatConfident);
-        w.field("beatOffsetMs", v.beatOffsetMs).field("beatFlash", v.beatFlash);
+        w.field("beatOffsetMs", v.beatOffsetMs).field("beatFlash", v.beatFlash).field("audioFlash", v.audioFlash);
         w.field("spriteColor", v.spriteColor);
         w.field("syphonAlpha", v.syphonAlpha).field("windowVisuals", v.windowVisuals).field("keySimilarity", v.keySimilarity);
         w.field("keySmoothness", v.keySmoothness);
@@ -925,8 +925,8 @@ std::string validateCommand(const Command& c, const Library* lib, int* status) {
                 if (!on && !off) return bad("video: syphonalpha: on | off");
                 break;
             }
-            if (key == "beatflash") {
-                if (!on && !off) return bad("video: beatflash: on | off");
+            if (key == "beatflash") {  // on (the beat), audio (the kicks heard), off
+                if (!on && !off && val != "audio" && val != "beat") return bad("video: beatflash: on | audio | off");
                 break;
             }
             if (key == "windowvisuals") {

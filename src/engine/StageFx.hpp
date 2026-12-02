@@ -12,8 +12,12 @@
 //     (a small grid of how much fog was pushed away, which slowly fills back in); floor work sweeps it aside. Off: it
 //     thins away (9 s).
 //   - CO2: cryo jets (four along the back, in front of the visuals, and one at each front corner, leaning in) blast
-//     up for 1.6 s from the next beat (all at once), or one after another a sixteenth apart (chase). What they leave
-//     sinks to the floor as a little fog for a while, with or without the fog machine.
+//     up for 1.6 s from the next beat (all at once), or one after another a sixteenth apart, a sweep every two beats,
+//     four of them (chase; since Peter 2026-12-01, about 1.4 blasts of smoke, each jet pausing between its blasts).
+//     They blow out
+//     smoke puffs that shoot up, slow, curl over, sink and spread over the floor in billowing clouds, thinning away
+//     over half a minute or so (below; Peter 2026-12-01; the plume that vanished about 1.5 s after the jets closed,
+//     leaving a little fog on the floor, was removed the same day: "always use linger").
 //   - Lasers and cold-spark fountains (below; Peter 2026-11-28).
 //
 // Stage units: the dancers' world (x right, y up, z towards the camera, the floor at y = 0, a dancer about 1 tall).
@@ -101,13 +105,54 @@ inline constexpr int kGridW = 64, kGridH = 32;  // how much fog was pushed away,
 inline constexpr int kMaxJets = 8;
 inline constexpr double kJetSeconds = 1.6;      // one blast (all jets at once)
 inline constexpr double kJetChaseSeconds = 0.55;
+inline constexpr int kChaseSweeps = 4;      // a chase: this many sweeps (Peter 2026-12-01) ...
+inline constexpr int kChaseSweepBeats = 2;  // ... one every this many beats (each jet then pauses between its blasts)
 
-struct JetView {
-    float x = 0, z = 0;
-    float tilt = 0;    // x per unit height (front jets lean in)
-    float ageOn = 0;   // seconds since it opened
-    float ageOff = -1; // seconds since it closed (< 0: still blowing)
+// A puff of CO2 smoke (drawn as a soft, turning, billowing blob: render/DancerPipeline). Each jet
+// blows them out fast along its axis; a puff takes in air as it goes (it grows and slows: its speed times its size is
+// kept, the way a jet spreads), turns over when its push is spent and, cold and heavy, sinks, lands and spreads out
+// along the floor; slow turbulence (curl noise) carries it, the dancers push it aside, the drone's downwash blows it
+// down and out. It thins as it grows (its opacity goes with mass / radius^2) and fades away (mass).
+struct Puff {
+    dance::V3 p, v;
+    float r = 0.05f;   // radius
+    float mass = 1;    // how much smoke it holds (1 when blown out)
+    float age = 0;     // seconds since it was blown out
+    float cold = 1;    // 1 fresh from the jet .. 0 warmed to the room: how heavy it is (it sinks) and how white
+    float seed = 0;    // 0..1: its own pace (fading, which way it spreads on the floor)
+    // Where its smoke's detail is in the shared world-space field: the field is looked up at (point - tex), so the
+    // detail moves with the smoke (tex follows it at kPuffTexFollow of its motion and settles towards its
+    // neighbors': overlapping puffs show one continuous texture).
+    dance::V3 tex;
+    bool brief = false;  // a jet puff that hands its smoke over to the lasting ones and goes (kPuffBrief)
+    float heavy = 1;   // how heavy it is next to the others (some sink faster, some hang)
 };
+inline constexpr int kMaxPuffs = 2000;
+inline constexpr float kPuffRate = 40.0f;      // lasting puffs a second from each jet while it blows (as many brief)
+inline constexpr float kPuffSpeed = 16.0f;     // units a second out of the nozzle
+inline constexpr float kPuffR0 = 0.05f;        // radius at the nozzle
+inline constexpr float kPuffEntrain = 0.10f;   // radius gained per unit travelled through the air
+inline constexpr float kPuffKeep = 0.8f;       // speed x radius^keep stays (1: a round jet's momentum; less: carries further)
+inline constexpr float kPuffSink = 1.25f;      // units / s^2: how heavy a fresh (cold) puff is
+inline constexpr float kPuffWarm = 7.0f;       // seconds: e-folding of its cold (it sinks slower and goes gray)
+inline constexpr float kPuffFade = 26.0f;      // seconds: e-folding of its mass (plus a slow linear thinning)
+inline constexpr float kPuffThin = 0.009f;     // mass a second (linear): the last of it goes within about a minute
+inline constexpr float kPuffMaxR = 0.75f;      // the biggest a puff grows
+inline constexpr float kPuffRef = 0.28f;       // opacity = mass x (kPuffRef / r)^2, at most 1
+inline constexpr float kPuffMaxMass = 550.0f; // more smoke than this about: the old fades faster (a blast is ~380)
+inline constexpr float kPuffCrowd = 0.7f;      // units / s^2: overlapping puffs push apart (the cloud billows out)
+inline constexpr float kPuffCrowdReach = 0.6f; // ... within this times the sum of their radii
+inline constexpr float kPuffCell = 0.7f;       // the crowding's hash cells (its reach at most)
+inline constexpr float kPuffMaxOpacity = 0.6f; // the most a single puff hides (more overlap, no outlines)
+inline constexpr float kPuffBrief0 = 0.6f;     // seconds: brief puffs hand over their smoke from this age ...
+inline constexpr float kPuffBrief1 = 1.2f;     // ... to this, and go (a jet blows twice as many, half as thick)
+inline constexpr float kPuffFadeIn = 0.06f;    // seconds: a new puff fades in
+inline constexpr float kPuffTexFollow = 0.6f;  // how much of its motion its texture follows
+// How much a puff shows (0 .. kPuffMaxOpacity): its smoke (mass x (kPuffRef / r)^2) times its share (a jet puff half
+// of it, its brief partner's half coming to it as that one goes) and its fade-in.
+float puffOpacity(const Puff& p);
+// Its share of the smoke (1 once settled; a jet puff 1/2, brief ones going to 0, lasting ones to 1).
+float puffShare(const Puff& p);
 
 class Fog {
 public:
@@ -121,10 +166,13 @@ public:
     void clearAway() {
         want_ = false;
         quick_ = true;
+        puffQuick_ = true;
         pending_ = false;
+        chaseLeft_ = 0;
     }
     // CO2 from the next beat (now when the last one was under a sixth of a beat ago): all jets for `seconds`, or a
-    // chase (left to right, a sixteenth apart, each kJetChaseSeconds).
+    // chase: kChaseSweeps sweeps (left to right, a sixteenth apart, each jet kJetChaseSeconds), one every
+    // kChaseSweepBeats beats from the next.
     void fireCo2(bool chase = false, double seconds = kJetSeconds);
 
     void step(double dt, double beat, double beatsPerSecond, const Stage& st, const dance::BodyOut* bodies,
@@ -136,7 +184,6 @@ public:
     bool active() const;          // anything to draw
     float cover() const { return cover_; }      // 0..1 how far it has rolled in from the sides
     float density() const { return density_; }  // 0..1 (thins away when turned off)
-    float linger() const { return linger_; }    // 0..1 what the CO2 left on the floor
     double time() const { return time_; }       // seconds the fog has been running (its drift)
     // The grid (kGridW x kGridH, row-major from the back, 0 = untouched .. 1 = pushed away) and its area.
     const std::vector<float>& cleared() const { return grid_; }
@@ -144,32 +191,66 @@ public:
     float gridX1() const { return gx1_; }
     float gridZ0() const { return gz0_; }
     float gridZ1() const { return gz1_; }
-    // The jets still showing (opened, or closed less than ~1.8 s ago).
-    void jets(std::vector<JetView>& out) const;
     int bursts() const { return bursts_; }  // jets opened so far (tests)
+
+    // The smoke puffs, how much smoke there is (the sum of their masses), and the clock of their
+    // turbulence.
+    const std::vector<Puff>& puffs() const { return puffs_; }
+    float puffMass() const { return puffMass_; }
+    bool puffsActive() const { return !puffs_.empty(); }
+    double puffTime() const { return puffTime_; }
 
 private:
     struct Jet {
         float x = 0, z = 0, tilt = 0;
-        double on = -1, off = -1;  // time_ when it opens / closes (< 0: never)
+        // When it opens and closes (time_; on < 0: not used): a blast once, a chase's sweeps overlapping (the next
+        // sweep's first jets open before the last one's last jets have closed).
+        struct Window {
+            double on = -1, off = -1;
+        };
+        std::array<Window, kChaseSweeps> win{};
+        float power = 1;           // ... this hard (each jet a little different, every blast)
+        double carry = 0;          // puffs owed (a fraction of one)
+        unsigned count = 0;        // puffs blown this blast (every other one brief)
     };
     void layoutJets(const Stage& st);
+    void openSweep(double bps);
     void stir(const Stage& st, const dance::BodyOut* bodies, int bodyCount, double dt);
     void push(float px, float pz, float radius, float amount);
+    void puffTick(float h, const Stage& st, const dance::BodyOut* bodies, int bodyCount, double now);
+    float rand01();
 
     bool want_ = false, quick_ = false;
-    float cover_ = 0, density_ = 0, linger_ = 0;
+    float cover_ = 0, density_ = 0;
     double time_ = 0;
     std::vector<float> grid_, scratch_;
     float gx0_ = -2.6f, gx1_ = 2.6f, gz0_ = -2.0f, gz1_ = 2.0f;
     std::array<Jet, kMaxJets> jets_{};
     int jetCount_ = 0;
     bool pending_ = false, pendingChase_ = false, pendingFresh_ = false;
+    int chaseLeft_ = 0;     // a chase's sweeps still to open ...
+    int chaseBeats_ = 0;    // ... the next after this many more beat lines
     double pendingSeconds_ = kJetSeconds;
     double lastBeat_ = -1;
     bool beatSeen_ = false;
     int bursts_ = 0;
     std::vector<std::array<dance::V3, 2>> prevFeet_;
+    // The smoke puffs.
+    struct Blow {
+        float x = 0, z = 0, radius = 0, amount = 0;
+    };
+    std::vector<Puff> puffs_;
+    float puffMass_ = 0;
+    double puffTime_ = 0;
+    bool puffQuick_ = false;  // cleared away with the dance floor (until the next blast)
+    std::uint64_t rng_ = 0x70756666ull;
+    std::vector<dance::V3> prevRoot_;
+    std::vector<dance::V3> crowd_;  // (scratch: the crowding's push on each puff, its hash)
+    std::vector<dance::V3> texSum_;  // (scratch: the neighbors' textures, weighted)
+    std::vector<float> texW_;
+    std::vector<int> cellOf_, order_;
+    std::array<Blow, 4> blows_{};
+    int blowCount_ = 0;
 };
 
 // ---- lasers and cold sparks (Peter 2026-11-28)

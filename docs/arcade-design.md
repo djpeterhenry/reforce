@@ -233,13 +233,25 @@ gently).
   split off ball 0 there, each hitting on the tick lines at the same speed and taking its share of the bricks, one per
   hit. Extra balls bounce off a faint shield along the bottom (one paddle cannot meet them all); near the line (or
   when nothing is left for them within the rules) the shield takes them, on a tick, so ball 0 alone breaks the last
-  brick on the line. They come back on the next cycle when the drop came in its last two bars.
+  brick on the line. They come back on the next cycle when the drop came in its last two bars. A knock keeps its
+  brick standing until then: the balls are planned in the order of their last bounce, so a ball planned later can hit
+  first, and it neither aims at that brick to break it nor breaks it as a neighbor before the knock (Peter
+  2026-12-01: "I think I saw the ball hit an 'invisible' brick and make it explode": a ball bounced off the empty spot
+  among the pieces of a brick another ball had just broken; 8 of 1660 hits at Brick Wall with a drop, 52 of 5197 at
+  Brick Storm, now none).
 - **Breakdown (SYNC_BUILD past .35):** the ticks get `Bld` times finer (beats → 8ths) from the next bounce on, until
   the next cycle line: hits land on 8ths and shorter volleys are preferred, at the same speed.
 - **Pieces.** A broken brick bursts into `Frag` spinning pieces (from a 3 x 2 grid over it) that fly up and out,
   fall and fade over `FLif` beats, shrinking: a pure function of the break time, so they survive into the next
   cycle and trail well in the FlowField. Rows take different intensities (a seeded scheme per wall: brighter up,
   down, alternating, waved), so the ColorMap colors them apart; a fresh wall lands bright.
+- **Readable on any ColorMap** (Peter 2026-12-01, the same report: under "Purple Attack" a row at .5 is near black,
+  its bricks invisible over a busy FlowField while their pieces, drawn brighter, burst in purple when hit). The
+  levels (rows, pieces, paddle, ball, walls) whose ColorMap color is within 15 L* (CIELAB lightness) of the
+  background's (intensity 0) move to the nearest level that is 15 apart with its neighbors (+-4 levels), within .3 .. 1,
+  eased over half a second when the map changes; a moved level stays while it is 10 apart, and goes back when its own
+  color reads again. Levels that read are drawn exactly as before; a map with nothing readable is left as it is.
+  Over the 249 PNG maps, a row at .5 is within 15 L* of the background on 28 %, at .95 on 11 % (bricks::Readable).
 - **Walls** (seeded per cycle unless `Lay`): 0 full, 1 narrowing downwards, 2 chequer of double bricks, 3 diamond,
   4 pillars under a beam, 5 a wave of column heights, 6 two blocks under a beam, 7 worn (a fifth missing).
 - **Budget:** at the defaults at most ~1800 segments at 1920 x 1080 (filled rects are strokes ~2 px apart), mean

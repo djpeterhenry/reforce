@@ -8,6 +8,7 @@
 // Drawing is a pure function of the plan and the time. A drop (multiball) or a breakdown (finer ticks) re-plans from
 // the next bounce on.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,6 +39,31 @@ Params paramsFrom(const scene::OrganicInstance& in);
 
 enum class Hit : std::uint8_t { Paddle, Shield, Brick, Wall, Ceiling };
 
+// Keeps the board's intensities readable under the current ColorMap (Peter 2026-12-01: "I think I saw the ball hit an
+// 'invisible' brick and make it explode"): a level whose color is too close in lightness to the background's
+// (intensity 0), such as .5 under "Purple Attack" (near black), is moved to the nearest level that stands out (with
+// its neighbors), eased over `ease` seconds; a moved level stays while it still reads (hysteresis), and goes back when
+// its own color reads again.
+class Readable {
+public:
+    static constexpr float kGood = 15;  // CIELAB lightness (L*) apart from the background's that reads
+    static constexpr float kKeep = 10;  // a moved level is kept while it is at least this far
+    static constexpr int kLowest = 77;  // levels are moved within .3 .. 1
+    explicit Readable(double ease = 0.5) : ease_(ease) {}
+    // `version` changes whenever `lab` does (OrganicColors::version).
+    void update(const LabTable& lab, std::uint64_t version, double t);
+    // The level (0..1) to draw for `v` (0..1) at the last update's time; v itself before the first update.
+    double operator()(double v) const;
+
+private:
+    double ease_, t_ = 0;
+    bool have_ = false;
+    std::uint64_t version_ = 0;
+    std::array<float, kPaletteSize> from_{};
+    std::array<int, kPaletteSize> to_{};
+    std::array<double, kPaletteSize> since_{};
+};
+
 // One straight flight of a ball, from (x0, y0) at beat t0 to the bounce (x1, y1) at t1. A leg (paddle to target, or
 // back down) is one segment, or more when it goes off the side walls; `legEnd` marks a leg's last segment (a paddle or
 // brick hit, on a tick line).
@@ -56,8 +82,9 @@ public:
 
     // Moves to `bar` (the phrase-aligned bar count; beats = 4 x bars) with SYNC_DROP / SYNC_BUILD (0..1).
     void update(double bar, double drop, double build);
-    // The board at the current time, through the canvas (tree units), intensities x `pen`.
-    void draw(OrganicCanvas& c, double pen) const;
+    // The board at the current time, through the canvas (tree units), intensities x `pen`; `readable` (optional)
+    // moves the levels the current ColorMap would hide.
+    void draw(OrganicCanvas& c, double pen, const Readable* readable = nullptr) const;
 
     // ---- inspection (tests, summary)
     const Params& params() const { return p_; }
@@ -137,6 +164,7 @@ private:
     struct Snapshot {
         std::vector<double> broken;
         std::vector<int> claim;
+        std::vector<double> knock;
         std::size_t segs = 0, keys = 0;
         std::vector<BallState> st;
         double legBeats = 0;
@@ -161,7 +189,7 @@ private:
     double fromFinale(int b) const;  // distance from the finale brick (field widths)
     bool clear(double ax, double ay, double bx, double by, const std::vector<int>& low) const;
     double rnd();
-    void drawFrags(OrganicCanvas& c, double pen, double x, double y, double w, double h, float bpen, double tb,
+    void drawFrags(OrganicCanvas& c, double pen, double x, double y, double w, double h, double bpen, double tb,
                    std::uint32_t id) const;
 
     Params p_;
@@ -187,6 +215,7 @@ private:
     std::vector<Brick> bricks_;
     std::vector<int> col_, row_;     // per brick
     std::vector<int> claimBall_;     // per brick: the ball whose hit breaks it
+    std::vector<double> knock_;      // per brick: the last beat a ball knocks on it (it stands until then)
     int finale_ = 0;                 // the brick the last ones gather around
     std::vector<Seg> segs_;
     std::vector<BallState> st_;

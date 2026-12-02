@@ -3,8 +3,8 @@
 #
 # To build offline, or to try a different version, point FetchContent at a
 # local checkout, e.g.
-#   cmake -B build -DFETCHCONTENT_SOURCE_DIR_METAL_CPP=/path/to/metal-cpp
-#   cmake -B build -DFETCHCONTENT_SOURCE_DIR_SYPHON=/path/to/Syphon-Framework
+#   scripts/configure.sh build -DFETCHCONTENT_SOURCE_DIR_METAL_CPP=/path/to/metal-cpp
+#   scripts/configure.sh build -DFETCHCONTENT_SOURCE_DIR_SYPHON=/path/to/Syphon-Framework
 
 include(FetchContent)
 

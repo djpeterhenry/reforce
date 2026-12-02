@@ -230,6 +230,15 @@ with sharp beats, record a few seconds in OBS with the stream's sources, and com
 with the beat in the recorded audio. Visuals early on the stream: a *Render Delay* filter on OBS's Syphon Client
 source; visuals late: the audio source's *Sync Offset*. The local Beat offset stays as it is.
 
+**Audio sync test flash** (top bar **Audio flash**, or `videoset beatflash audio`; not saved; Peter 2026-12-01): the
+same white/black frame, but white for .12 s from each kick reforce *hears* in its audio input (engine/AudioFlash: a
+frame's new samples well above their running average, at most one per .3 s), the frame its waveforms first show it,
+instead of on the beat clock; dark gray without audio. Recorded in OBS (`scripts/av-sync-check.py`), it gives how late
+reforce's audio-reactive visuals are against the audio OBS records. To line everything up for the stream rather than
+the room: with OBS's Render Delay at 0, record the Audio flash (visuals late by L) and the Flash (visuals early by E);
+then OBS's audio Sync Offset +L, and the Beat offset lowered by E + L. Waveforms react first; spectrum bars and
+smoothed levels a little later.
+
 ## Video (movie sprites, color video layer, cameras, Syphon input)
 
 One video-source layer (`src/video/`, architecture §5c) feeds two places:
@@ -613,8 +622,10 @@ bar before until the bust ends; `beatset dronebust on|off`, on to start, not sav
 someone on stage turns its camera to the heart and them for a few seconds, the guests' soap hearts showing in its picture too; `beatset droneheart on|off`, on to start, not saved) and **Swap drone view** (while it flies, its camera fills the frame and
 the usual view goes in the corner picture; `beatset droneswap on|off`, not saved), **CO₂ Blast** and
 **Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
-one after another a sixteenth apart; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
-hears fires them; `beatset co2drops on|off`, on to start, not saved; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
+one after another a sixteenth apart, four such sweeps, one every two beats from the next; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
+hears fires them; `beatset co2drops on|off`, on to start, not saved). The jets blow out puffs of smoke, and the same
+smoke slows, curls over, sinks and spreads out over the floor in billowing clouds around the dancers, thinning away
+over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
 **♥** on each dancer in the list (a soap-bubble heart floats up from over them, as when a guest taps "Send a
 heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):

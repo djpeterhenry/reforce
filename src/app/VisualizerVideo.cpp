@@ -422,11 +422,12 @@ std::string Visualizer::setVideoParam(const std::string& key, const std::string&
         rlog("[reforce] Syphon alpha %s\n", syphonAlpha_ ? "on" : "off");
         return {};
     }
-    if (k == "beatflash") {  // sync test flash (beatFlashOn): not saved
-        if (v == "1" || v == "on" || v == "true" || v == "yes") beatFlash_ = true;
-        else if (v == "0" || v == "off" || v == "false" || v == "no") beatFlash_ = false;
-        else return "beatflash: on | off";
-        rlog("[reforce] sync test flash %s\n", beatFlash_ ? "on" : "off");
+    if (k == "beatflash") {  // sync test flash (beatFlashOn): not saved; audio: on the kicks heard (audioFlashOn)
+        if (v == "1" || v == "on" || v == "true" || v == "yes" || v == "beat") beatFlash_ = true, audioFlash_ = false;
+        else if (v == "audio") beatFlash_ = true, audioFlash_ = true, audioKicks_.reset();
+        else if (v == "0" || v == "off" || v == "false" || v == "no") beatFlash_ = false, audioFlash_ = false;
+        else return "beatflash: on | audio | off";
+        rlog("[reforce] sync test flash %s\n", !beatFlash_ ? "off" : audioFlash_ ? "on the kicks heard (audio)" : "on the beat");
         return {};
     }
     if (k == "lightspair") {  // room lights: pair with the panels (start | cancel)
@@ -673,6 +674,7 @@ void Visualizer::videoState(engine::VideoState& v, double t) const {
     v.spriteColor = movieColorOver_ ? "over" : "off";
     v.syphonAlpha = syphonAlpha_;
     v.beatFlash = beatFlash_;
+    v.audioFlash = beatFlash_ && audioFlash_;
     v.windowVisuals = windowVisualsOnly_;
     v.lightsAvailable = lightsOut_ != nullptr;
     v.lightsOn = lights_.enabled;

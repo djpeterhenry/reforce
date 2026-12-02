@@ -23,9 +23,10 @@ For larger changes, open an issue first to talk the idea through.
 ## Build, test, preview
 
 ```sh
-cmake -S . -B build && cmake --build build -j
+brew install ninja       # the build uses Ninja (Apple's make 3.81 misses edits made in the same second as a compile)
+scripts/configure.sh build && cmake --build build
 ctest --test-dir build
-scripts/test.sh          # the same, 8 at a time, with a record of each run (below)
+scripts/test.sh          # builds, then the same 8 at a time, with a record of each run (below)
 ```
 
 `scripts/test.sh` keeps every run's output and what the machine was doing in `~/Library/Logs/reforce/tests/` (outside

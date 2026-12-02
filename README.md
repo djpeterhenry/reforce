@@ -13,15 +13,16 @@ content: it reads the scene files of a G-Force you have installed yourself (see 
 
 - macOS 14+ (Apple Silicon or Intel with Metal)
 - Apple Command Line Tools (Apple clang with C++20). **Xcode is not required**: shaders are compiled at runtime.
-- CMake ≥ 3.25
+- CMake ≥ 3.25 and Ninja (`brew install ninja`)
 - Network access on the first configure (CMake fetches pinned dependencies)
 
 ## Build and run
 
 ```sh
-cmake -S . -B build                 # fetches pinned deps into build/_deps
-cmake --build build -j
-scripts/test.sh                     # unit tests (ctest -j 8, doctest); logs every run, reruns failures alone
+brew install ninja                  # the build uses Ninja (Apple's make 3.81 misses quick edits)
+scripts/configure.sh build          # cmake -G Ninja; fetches pinned deps into build/_deps
+cmake --build build
+scripts/test.sh                     # builds, then the unit tests (ctest -j 8, doctest); logs every run, reruns failures alone
 open build/reforce.app
 ```
 

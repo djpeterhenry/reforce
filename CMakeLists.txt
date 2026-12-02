@@ -12,6 +12,18 @@ if(NOT APPLE)
     message(FATAL_ERROR "reforce currently targets macOS only (Metal + Syphon).")
 endif()
 
+# Not with Apple's make 3.81: it compares file times in whole seconds, so a file changed in the same second as its
+# last compile is never rebuilt and the build quietly keeps the old code (Peter 2026-12-01). Use Ninja
+# (brew install ninja; scripts/configure.sh DIR sets it up, or cmake -G Ninja).
+if(CMAKE_GENERATOR MATCHES "Makefiles")
+    execute_process(COMMAND "${CMAKE_MAKE_PROGRAM}" --version OUTPUT_VARIABLE _reforce_make ERROR_QUIET)
+    if(_reforce_make MATCHES "GNU Make 3\\.")
+        message(FATAL_ERROR "reforce does not build with GNU Make 3.x (whole-second file times miss quick edits). "
+                            "Configure with Ninja instead: scripts/configure.sh build (or cmake -G Ninja -S . -B build; "
+                            "a folder made with Makefiles needs its CMakeCache.txt and CMakeFiles removed first).")
+    endif()
+endif()
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()

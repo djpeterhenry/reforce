@@ -311,7 +311,7 @@ def main() -> int:
         else:
             print("Building and testing...")
             build = ROOT / "build"
-            for cmd in (["cmake", "-S", str(ROOT), "-B", str(build)],
+            for cmd in ([str(ROOT / "scripts" / "configure.sh"), str(build)],
                         ["cmake", "--build", str(build), "-j", str(os.cpu_count() or 4)],
                         ["ctest", "--test-dir", str(build), "-j", "4", "--output-on-failure"]):
                 r = subprocess.run(cmd, capture_output=True, text=True)

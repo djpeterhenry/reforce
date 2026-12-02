@@ -58,11 +58,9 @@ struct StageU {
     float4 ballK;            // spot half-angle (rad), spot rows, haze, -
     float4 ballC[2];         // each pin spot's color, and how much it takes of the visuals' colors instead
     float4 ballW;            // wall spots, look rows, beams, glints
-    float4 fogA;             // low fog: cover, density, CO2 linger, time (s)
+    float4 fogA;             // low fog: cover, density, -, time (s)
     float4 fogG;             // the stir grid's area: x0, x1, z0, z1
-    float4 fogB;             // fog top, CO2 jets showing, grid present, -
-    float4 jets[8];          // x, z, age on, age off (s; < 0: still blowing)
-    float4 jets2[8];         // tilt (x per unit height), -, -, -
+    float4 fogB;             // fog top, -, grid present, -
     float4 lights[8];        // the spark fountains' warm light: position, level
     float4 lightsN;          // how many, -, -, -
     // The view being drawn: the stage camera's (0), or the camera drone's (1; the picture in picture). The frame of
@@ -70,6 +68,8 @@ struct StageU {
     float4x4 frameViewProj;
     float4 view;             // drone view (0 / 1), the stage camera's z, the room's half width, the room's top
     float4 room;             // the room's front z, -, -, -
+    float4 smoke;            // the CO2 smoke full-size pixels per smoke pixel (x, y), the smoke
+                             // view's share of its texture (x, y); 0: none
     float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
 };
 
@@ -542,10 +542,10 @@ static float fogGrid(float2 xz, constant StageU& U, const device float* g) {
     return mix(mix(g[z0 * 64 + x0], g[z0 * 64 + x1], f.x), mix(g[z1 * 64 + x0], g[z1 * 64 + x1], f.x), f.y);
 }
 // How thick the low fog is at P (0 .. about 1.6): a layer a little under knee height with a rolling top, drifting
-// slowly, rolled in from the edges (cover), what the CO2 left lying low, less where the dancers stir it.
+// slowly, rolled in from the edges (cover), less where the dancers stir it.
 static float fogDensity(float3 P, constant StageU& U, texture3d<float> noise, const device float* g) {
     const float top = U.fogB.x;
-    if (P.y > top * 1.6f || P.y < 0.0f || (U.fogA.y <= 0.0f && U.fogA.z <= 0.0f)) return 0.0f;
+    if (P.y > top * 1.6f || P.y < 0.0f || U.fogA.y <= 0.0f) return 0.0f;
     constexpr sampler s3(filter::linear, address::repeat);
     const float t = U.fogA.w;
     // Drifting slowly across (the fine detail a different way: it churns as it goes).
@@ -559,7 +559,6 @@ static float fogDensity(float3 P, constant StageU& U, texture3d<float> noise, co
     const float reach = saturate(abs(P.x) / hw);  // 0 the middle .. 1 the edges
     const float edge = 1.0f - U.fogA.x * 1.3f + (n - 0.5f) * 0.35f;
     d *= smoothstep(edge - 0.08f, edge + 0.2f, reach) * U.fogA.y;
-    d += U.fogA.z * (1.0f - smoothstep(0.0f, top * 0.7f, P.y)) * smoothstep(0.4f, 0.8f, n) * 0.8f;
     return d * (1.0f - 0.92f * fogGrid(P.xz, U, g));
 }
 
@@ -1189,72 +1188,6 @@ static float3 fogLight(float3 P, float3 vis, float3 amb, constant StageU& U, tex
            (U.lightsN.x > 0.5f ? sparkLight(P, float3(0.0f), U) * 1.4f : float3(0.0f));
 }
 
-// A CO2 jet (J: x, z, age on, age off): a column blasting up along its axis (tilt), its front rising fast, wider
-// as it goes, ragged and churning; once closed it lifts off the floor, spreads and fades. s: how far up its axis.
-static float jetDensity(float3 P, float4 J, float tilt, texture3d<float> noise) {
-    constexpr sampler s3(filter::linear, address::repeat);
-    const float3 a = normalize(float3(tilt, 1.0f, 0.0f));
-    const float3 o = P - float3(J.x, 0.0f, J.y);
-    const float s = dot(o, a);
-    const float on = J.z, off = J.w;
-    const float H = min(3.4f, on * 9.0f);
-    const float bottom = off >= 0.0f ? off * (2.2f + 1.2f * off) : 0.0f;
-    if (s < bottom || s > H + 0.3f) return 0.0f;
-    const float expand = off >= 0.0f ? 1.0f + 1.4f * off : 1.0f;
-    const float r = (0.025f + 0.09f * s) * expand;
-    const float rho = length(o - a * s);
-    if (rho > r * 2.2f) return 0.0f;
-    const float3 q = (o - a * (on * 5.0f)) * float3(3.0f, 1.4f, 3.0f);
-    const float n = noise.sample(s3, q * 0.5f).r * 0.6f + noise.sample(s3, q * 1.4f + 0.21f).r * 0.4f;
-    const float rr = rho / (r * (0.7f + 0.7f * n));
-    const float fade = off >= 0.0f ? exp(-off / 0.5f) : 1.0f;
-    return exp(-rr * rr * 2.0f) * (0.5f + n) * (1.0f - smoothstep(H - 0.25f, H + 0.3f, s)) *
-           smoothstep(bottom, bottom + 0.35f, s) * fade * 4.0f / (1.0f + 0.6f * s);
-}
-// Where the ray E + t dir passes through jet J's bounds: a cone round its axis as wide as the jet gets at each
-// height (so the march spends its steps where the jet is), from its bottom to its front.
-static bool jetSpan(float3 E, float3 dir, float4 J, float tilt, float tEnd, thread float& t0, thread float& t1) {
-    const float3 a = normalize(float3(tilt, 1.0f, 0.0f));
-    const float on = J.z, off = J.w;
-    const float H = min(3.4f, on * 9.0f) + 0.3f;
-    const float bottom = off >= 0.0f ? off * (2.2f + 1.2f * off) : 0.0f;
-    const float expand = off >= 0.0f ? 1.0f + 1.4f * off : 1.0f;
-    const float c0 = 0.025f * expand * 2.2f, c1 = 0.09f * expand * 2.2f;  // bound radius c0 + c1 s
-    const float3 o = E - float3(J.x, 0.0f, J.y);
-    const float sd = dot(dir, a), so = dot(o, a);
-    const float3 dp = dir - a * sd, op = o - a * so;
-    const float k = c0 + c1 * so;
-    const float A = dot(dp, dp) - c1 * c1 * sd * sd;
-    const float B = 2.0f * (dot(dp, op) - c1 * sd * k);
-    const float C = dot(op, op) - k * k;
-    if (A > 1e-6f) {
-        const float disc = B * B - 4.0f * A * C;
-        if (disc < 0.0f) return false;
-        const float sq = sqrt(disc);
-        t0 = (-B - sq) / (2.0f * A);
-        t1 = (-B + sq) / (2.0f * A);
-    } else {
-        // Looking along the cone (steeper than its side): its widest circle as a cylinder.
-        const float R = c0 + c1 * H;
-        const float A2 = dot(dp, dp), B2 = 2.0f * dot(dp, op), C2 = dot(op, op) - R * R;
-        const float disc = B2 * B2 - 4.0f * A2 * C2;
-        if (disc < 0.0f || A2 < 1e-8f) return false;
-        const float sq = sqrt(disc);
-        t0 = (-B2 - sq) / (2.0f * A2);
-        t1 = (-B2 + sq) / (2.0f * A2);
-    }
-    if (abs(sd) > 1e-5f) {
-        float ta = (bottom - so) / sd, tb = (H - so) / sd;
-        if (ta > tb) { const float x = ta; ta = tb; tb = x; }
-        t0 = max(t0, ta);
-        t1 = min(t1, tb);
-    } else if (so < bottom || so > H) {
-        return false;
-    }
-    t0 = max(t0, 0.0f);
-    t1 = min(t1, tEnd);
-    return t1 > t0;
-}
 
 // Laid over the stage (premultiplied color, alpha = how much it hides; the Syphon alpha's opaque target too).
 struct FogOver { float4 color [[color(0)]]; float opaque [[color(1)]]; };
@@ -1285,7 +1218,7 @@ fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]
     bool surfHit = false;  // where the ray first meets thick fog: the spots land there (once a pixel: crisp, no grain)
     float3 surf = float3(0.0f);
     float surfT = 1.0f;
-    if (dir.y < -1e-5f && (U.fogA.y > 0.0f || U.fogA.z > 0.0f)) {
+    if (dir.y < -1e-5f && U.fogA.y > 0.0f) {
         const float t0 = max(0.0f, (top - E.y) / dir.y);
         if (tEnd > t0) {
             const int N = 20;
@@ -1317,24 +1250,256 @@ fragment FogOver fog_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]
         float3 tb;
         C += surfT * (1.0f - T) * ballSpots(surf, U, ballColor(0, light, U), ballColor(1, light, U), tb) * 0.8f;
     }
-    const int jn = int(U.fogB.y + 0.5f);
-    for (int j = 0; j < jn; ++j) {
-        float t0, t1;
-        if (!jetSpan(E, dir, U.jets[j], U.jets2[j].x, tEnd, t0, t1)) continue;
-        const int N = 16;
-        const float dt = (t1 - t0) / float(N);
-        for (int i = 0; i < N; ++i) {
-            const float3 P = E + dir * (t0 + (float(i) + jitter) * dt);
-            const float dens = jetDensity(P, U.jets[j], U.jets2[j].x, noise);
-            if (dens <= 1e-4f) continue;
-            const float a = 1.0f - exp(-dens * 9.0f * dt);
-            // Cold and white, lit a little by the room; the churning shows as light and shade.
-            C += T * a * (fogLight(P, vis, amb, U, floorLight) * 0.3f + float3(0.82f)) * (0.7f + 0.35f * min(dens, 1.0f));
-            T *= 1.0f - a;
-        }
-    }
     const float a = saturate(1.0f - T);
     return FogOver{float4(max(C, float3(0.0f)), a), a};
+}
+
+// The smoke's own light (Peter 2026-12-01: "when this new CO2 descends on top of the disco floor ... it gets quite
+// bright"; measured: the floor went from 52 to 164 of 255, 13 % blown out): the tiles' light from below at this
+// strength, and all the light it scatters (room, tiles, sparks) leveling off softly towards kSmokeCeiling.
+constant float kSmokeUnder = 0.8f;
+constant float kLaserGlowKnee = 0.7f;     // a laser's glow in a puff (its strongest channel) passes unchanged to here
+constant float kLaserGlowCeiling = 1.5f;  // ... and levels off towards this
+constant float kSmokeKnee = 0.4f;      // scattered light (luminance) passes unchanged up to here ...
+constant float kSmokeCeiling = 0.75f;  // ... and levels off towards this
+static float3 smokeShoulder(float3 c) {
+    const float l = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    if (l <= kSmokeKnee) return c;
+    const float over = l - kSmokeKnee, room = kSmokeCeiling - kSmokeKnee;
+    return c * ((kSmokeKnee + over / (1.0f + over / room)) / l);
+}
+
+// ---- CO2 smoke puffs (engine/StageFx Puff): soft billowing blobs facing the camera, back to front,
+// drawn at half size into their own target (premultiplied) and laid over the stage after the fog.
+struct PuffIn { float4 a; float4 b; float4 c; float4 d; };  // a: center, radius; b: opacity, -, -, age; c: velocity,
+                                                           // cold; d: texture offset, the smoke's clock
+// The lasers lighting the smoke (engine/StageFx Lasers::streaks, kind Laser; at most kSmokeLasers): each beam's start
+// (xyz) and how wide its glow is, its end (xyz) and whether it fades out towards it (ends in the air), its color times
+// its brightness, and where it lies in the smoke's target (pixels: start xy, end xy; set per view).
+constant int kSmokeLasers = 48;
+struct SmokeLasers { float4 n; float4 seg[kSmokeLasers * 4]; };
+
+struct PuffOut {
+    float4 position [[position]];
+    uint2 lasers [[flat]];  // the beams passing near this puff (bits)
+    float2 ab;       // across the puff in radii: along its motion on screen (stretched: -(1 + l) .. 1 + l), across it
+    float2 up;       // the screen's up in those terms (its light from above, the floor's from below)
+    float3 world;    // this corner's point on the puff's plane (the ball's spots)
+    float3 lit;      // the room's light on it (the wash, the visuals, the studio, the sparks)
+    float3 under;    // the floor's tiles under it
+    float3 back;     // the visuals right behind it (light through its thin edges)
+    float3 tex;      // its texture offset in the shared field
+    float4 p0;       // stretch l (radii), opacity, the smoke's clock, -
+    float4 p1;       // age, cold, distance from the eye, radius
+};
+
+vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                       const device PuffIn* puffs [[buffer(3)]], constant SmokeLasers& L [[buffer(4)]],
+                       texture2d<float> light [[texture(0)]], texture2d<float> floorLight [[texture(1)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const PuffIn P = puffs[iid];
+    PuffOut o;
+    o.position = float4(0.0f, 0.0f, 2.0f, 1.0f);
+    o.ab = o.up = float2(0.0f);
+    o.world = o.lit = o.under = o.back = o.tex = float3(0.0f);
+    o.lasers = uint2(0u);
+    o.p0 = o.p1 = float4(0.0f);
+    const float3 C = P.a.xyz;
+    const float r = P.a.w;
+    const float4 c = U.viewProj * float4(C, 1.0f);
+    // (none where it would all fade out: round the eye; the drone in a cloud)
+    if (c.w < 0.05f || length(C - U.eye.xyz) < r * 0.6f + 0.1f) return o;
+    const float2 hv = U.viewport.xy * 0.5f;
+    const float R = max(r * U.eye.w * hv.y / c.w, 1.0f);  // pixels
+    // Stretched along its motion over a 30th of a second (a fast puff out of the jet is a streak reaching the next
+    // one, not a bead).
+    const float4 c2 = U.viewProj * float4(C + P.c.xyz * (1.0f / 30.0f), 1.0f);
+    float2 d = c2.w > 0.05f ? (c2.xy / c2.w - c.xy / c.w) * hv : float2(0.0f);
+    const float len = length(d);
+    const float2 e = len > 1e-3f ? d / len : float2(1.0f, 0.0f), f = float2(-e.y, e.x);
+    const float l = 0.5f * len / R;
+    const float2 k = float2((vid & 2u) != 0u ? 1.0f : -1.0f, (vid & 1u) != 0u ? 1.0f : -1.0f);
+    const float2 ab = float2(k.x * (1.0f + l), k.y);
+    const float2 off = e * ab.x * R + f * ab.y * R;  // pixels, y up
+    o.position = c + float4(off / hv * c.w, 0.0f, 0.0f);
+    o.ab = ab;
+    o.up = float2(e.y, f.y);
+    const float3 fwd = normalize(C - U.eye.xyz);
+    const float3 right = normalize(cross(fwd, float3(0.0f, 1.0f, 0.0f)));
+    const float3 upW = cross(right, fwd);
+    o.world = C + (right * off.x + upW * off.y) / R * r;
+    // Its light, once a corner (it changes little across a puff): as the low fog's.
+    const float2 suv = float2(c.x / c.w * 0.5f + 0.5f, 0.5f - c.y / c.w * 0.5f);
+    const float2 vuv = U.view.x > 0.5f ? saturate(frameUV(C, U)) : saturate(suv);
+    const float3 vis = light.sample(smp, float2(vuv.x, min(vuv.y, 0.6f)), level(5.0f)).rgb;
+    const float3 amb = light.sample(smp, float2(0.5f), level(9.0f)).rgb;
+    o.back = U.view.x > 0.5f ? vis : light.sample(smp, vuv, level(4.0f)).rgb;
+    const float y = max(C.y - r * 0.5f, 0.0f);
+    const float2 fu = (C.xz - float2(U.fogG.x, U.fogG.z)) / float2(U.fogG.y - U.fogG.x, U.fogG.w - U.fogG.z);
+    // (Weaker than the low fog's 1.5 and gone sooner with height: over a lit floor the settled smoke went white,
+    // Peter 2026-12-01; kSmokeUnder, and capped with the rest of its light in puff_fs.)
+    o.under = kSmokeUnder * floorLight.sample(smp, fu, level(1.5f + y * 6.0f)).rgb * exp(-y * 3.0f);
+    const float3 wash = float3(0.26f, 0.28f, 0.36f) * (0.4f + 0.3f * saturate(C.y / 0.4f));
+    const float3 studio = float3(0.42f, 0.43f, 0.5f) * (0.6f + 0.5f * saturate(C.y));
+    o.lit = wash + mix(studio, 0.03f + 0.5f * vis + 0.25f * amb, U.viewport.w) +
+            (U.lightsN.x > 0.5f ? sparkLight(C, float3(0.0f), U) * 1.4f : float3(0.0f));
+    o.tex = P.d.xyz;
+    o.p0 = float4(l, P.b.x, P.d.w, 0.0f);
+    o.p1 = float4(P.b.w, P.c.w, length(C - U.eye.xyz), r);
+    // The beams that pass through it (or its halo).
+    const int ln = min(int(L.n.x + 0.5f), kSmokeLasers);
+    for (int k = 0; k < ln; ++k) {
+        const float3 a = L.seg[4 * k].xyz, ab = L.seg[4 * k + 1].xyz - a;
+        const float s = saturate(dot(C - a, ab) / max(dot(ab, ab), 1e-6f));
+        if (length(C - (a + ab * s)) < 0.9f * r + 4.0f * L.seg[4 * k].w) o.lasers[k >> 5] |= 1u << (k & 31);
+    }
+    return o;
+}
+
+// The smoke's detail: one noise field shared by every puff, in the room (world units), looked up at X = the point -
+// the puff's texture offset (it moves with the smoke): two coarse octaves (its lumps) ...
+static float smokeCoarse(float3 X, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    return 0.5f * noise.sample(s3, X * 0.55f).r;
+}
+static float smokeLumps(float3 X, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    return smokeCoarse(X, noise) + 0.32f * noise.sample(s3, X * 1.2f + 0.37f).r;
+}
+// ... and a fine one, following the smoke a little faster and drifting with the clock (the detail evolves).
+static float smokeFine(float3 P, float3 tex, float clock, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    return 0.18f * noise.sample(s3, (P - tex * 1.25f) * 2.6f + float3(0.013f, -0.021f, 0.017f) * clock).r;
+}
+
+// The smoke's color (premultiplied) and how far from the eye it is, weighted by how much it hides (smokeDepth_: the
+// lasers, sparks and dots drawn after it are hidden only by smoke in front of them).
+struct PuffOver { float4 color [[color(0)]]; float4 depth [[color(1)]]; };
+
+// The light a laser beam scatters in the smoke along the view ray through a puff (from the eye E along dir, the
+// puff's chord t0 .. t1): the beam's closest approach to that stretch of the ray: a bright core a few centimeters wide
+// and a soft halo.
+static float3 laserGlow(constant SmokeLasers& L, int k, float3 E, float3 dir, float t0, float t1) {
+    const float3 a = L.seg[4 * k].xyz, ab = L.seg[4 * k + 1].xyz - a;
+    // Closest points of the ray E + t dir and the line a + s ab, then held to the chord and the beam.
+    const float aa = dot(ab, ab), bd = dot(ab, dir);
+    const float3 w0 = E - a;
+    const float den = max(aa - bd * bd, 1e-6f);
+    float s = saturate((dot(ab, w0) - bd * dot(dir, w0)) / den);
+    const float t = clamp(dot(a + ab * s - E, dir), t0, t1);
+    s = saturate(dot(E + dir * t - a, ab) / max(aa, 1e-6f));
+    const float3 d = E + dir * t - (a + ab * s);
+    const float d2 = dot(d, d), w = L.seg[4 * k].w;
+    if (d2 > 16.0f * w * w) return float3(0.0f);
+    const float end = L.seg[4 * k + 1].w > 0.5f ? 1.0f - smoothstep(0.45f, 1.0f, s) : 1.0f;
+    return L.seg[4 * k + 2].rgb * end * (exp(-d2 / (w * w)) * 1.6f + exp(-d2 / (9.0f * w * w)) * 0.2f);
+}
+
+// How far the pixel q is from beam k on screen (the smoke's target's pixels).
+static float laserPixels(constant SmokeLasers& L, int k, float2 q) {
+    const float4 e = L.seg[4 * k + 3];
+    const float2 ab = e.zw - e.xy;
+    const float s = saturate(dot(q - e.xy, ab) / max(dot(ab, ab), 1e-6f));
+    return length(q - (e.xy + ab * s));
+}
+
+fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant SmokeLasers& L [[buffer(2)]],
+                          texture2d<float> dist [[texture(0)]], texture3d<float> noise [[texture(1)]],
+                          texture2d<float> light [[texture(2)]], texture2d<float> stage [[texture(3)]]) {
+    const float l = in.p0.x, opac = in.p0.y, clock = in.p0.z;
+    const float age = in.p1.x, cold = in.p1.y, dc = in.p1.z, r = in.p1.w;
+    const float rad = length(float2(max(abs(in.ab.x) - l, 0.0f), in.ab.y));
+    if (rad >= 0.915f) discard_fragment();  // (none there whatever the billows: dens below)
+    // Billows from the shared field at this point of the puff (its front, as a ball seen from the eye): puffs that
+    // overlap show one texture, moving with the smoke; sharpened into lumps, lit from above (the field's slope up).
+    const float edge = 1.0f - rad * rad;
+    const float3 P = in.world - normalize(in.world - U.eye.xyz) * (r * sqrt(max(edge, 0.0f)) * 0.35f);
+    const float3 X = P - in.tex;
+    const float lumpsHere = smokeLumps(X, noise);
+    const float slope = smokeCoarse(X, noise) - smokeCoarse(X + float3(0.0f, 0.07f, 0.0f), noise);
+    const float billow = saturate((lumpsHere + smokeFine(P, in.tex, clock, noise) - 0.5f) * 4.2f + 0.5f);
+    // Round lumps with eaten-away edges: the noise pushes the edge in and out.
+    const float dens = saturate((0.3f + billow) * edge * 1.7f - 0.36f);
+    if (dens <= 0.0f) discard_fragment();
+    // Soft where it meets the dancers and the floor (the stage's distance), and near the eye (the drone in it).
+    const uint2 full = uint2(in.position.xy * U.smoke.xy);
+    const float scene = dist.read(full).r;
+    const float df = dc - r * sqrt(max(edge, 0.0f)) * 0.8f;
+    const float soft = saturate((scene - df) / (r * 0.7f + 0.03f)) * saturate((dc - r * 0.6f - 0.1f) / 0.5f);
+    const float a = (1.0f - exp(-dens * opac * 2.6f)) * soft;
+    if (a <= 1e-4f) discard_fragment();
+    // Lit like stage smoke: the room from above and around, the tiles from below, the visuals through its thin edges;
+    // its thick cores a little shadowed, never darker than what lights it.
+    const float sup = dot(in.ab / float2(1.0f + l, 1.0f), in.up);  // -1 bottom .. 1 top
+    const float lump = saturate(0.5f + slope * 12.0f);              // a lump's lit top .. its shaded underside
+    const float thick = saturate(dens * opac * 1.6f);
+    // What is right behind it (the stage, or the visuals where the stage is empty; from the drone: the visuals
+    // behind the puff), blurred by the smoke, shines through its thin parts: thin smoke never dims what is behind it.
+    float3 behind = in.back;
+    if (U.view.x < 0.5f) {
+        constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        const float2 uv = in.position.xy / U.viewport.xy, px = (3.0f + 6.0f * thick) / float2(stage.get_width(), stage.get_height());
+        const float4 st = 0.5f * (stage.sample(smp, uv + px * float2(1.0f, 0.6f)) + stage.sample(smp, uv - px * float2(1.0f, 0.6f)));
+        behind = st.rgb + (1.0f - st.a) * light.sample(smp, uv, level(1.5f + 1.5f * thick)).rgb;
+    }
+    // A puff hides all it covers (a) and passes what is behind it on, blurred, through its thin parts: stacked
+    // puffs settle at their own light instead of adding up past it (it hid only .55-1 of what it added over before:
+    // dozens of puffs over a lit tile summed to nearly twice their light, Peter 2026-12-01). What it scatters
+    // itself (the room, the tiles) levels off softly (smokeShoulder), so bright tiles color it without blowing out.
+    const float3 scatter = smokeShoulder(in.lit * (0.42f + 0.5f * lump + 0.15f * sup) * (1.0f - 0.3f * thick) +
+                                         in.under * (0.2f + 0.7f * saturate(-sup) + 0.25f * (1.0f - lump)));
+    float3 col = scatter * (0.5f + 0.5f * thick) + behind * (1.0f - thick) * 0.95f;
+    // Fresh out of the jet: cold and white, as the classic plume (for a few seconds).
+    const float fresh = cold * exp(-age * 0.45f);
+    col = mix(col, (float3(0.8f) + in.lit * 0.3f) * (0.72f + 0.38f * lump), fresh);
+    // The mirror ball's spots catch in it.
+    if (U.ballP.w > 0.0f && (U.ballL[0].w > 0.0f || U.ballL[1].w > 0.0f)) {
+        float3 tb;
+        col += ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb) * (0.45f * thick * thick);
+    }
+    // Thin smoke glows more than it hides (light scattered towards the eye); thick smoke hides what is behind it.
+    // The lasers going through it light it in their colors (the more, the thicker it is: it is drawn times a).
+    if ((in.lasers.x | in.lasers.y) != 0u && a > 0.02f) {
+        const float3 dir = normalize(in.world - U.eye.xyz);
+        const float chord = r * sqrt(max(edge, 0.0f));
+        const float tc = dot(in.world - U.eye.xyz, dir);
+        // (only beams within reach on screen: their glow's reach at the puff's distance, in pixels)
+        const float reach = 4.0f * L.seg[0].w * U.eye.w * U.viewport.y * 0.5f / max(dc - r, 0.1f);
+        float3 glow = float3(0.0f);
+        for (int h = 0; h < 2; ++h) {
+            uint bits = in.lasers[h];
+            while (bits != 0u) {
+                const int k = ctz(bits);
+                bits &= bits - 1u;
+                if (laserPixels(L, h * 32 + k, in.position.xy) < reach)
+                    glow += laserGlow(L, h * 32 + k, U.eye.xyz, dir, tc - chord, tc + chord);
+            }
+        }
+        // In its own color however bright (Peter 2026-12-01: green beams went white): past kLaserGlowKnee the glow
+        // levels off by its strongest channel towards kLaserGlowCeiling, so a green beam saturates green instead of
+        // all three channels climbing.
+        glow *= 0.6f + 1.4f * thick;
+        const float gm = max(glow.r, max(glow.g, glow.b));
+        if (gm > kLaserGlowKnee) {
+            const float over = gm - kLaserGlowKnee, room = kLaserGlowCeiling - kLaserGlowKnee;
+            glow *= (kLaserGlowKnee + over / (1.0f + over / room)) / gm;
+        }
+        // ... and where the beam is strong it outshines the room's light on the smoke: white smoke plus green light
+        // read as white, so the smoke's own color steps back there and the beam's color carries it.
+        const float strong = saturate(max(glow.r, max(glow.g, glow.b)) * 1.2f);
+        col = col * (1.0f - 0.6f * strong) + glow;
+    }
+    // Never past white in any channel, the hue kept (stacked puffs settle at this color).
+    col /= max(1.0f, max(col.r, max(col.g, col.b)));
+    const float aOut = a;
+    return PuffOver{float4(col * a, aOut), float4(df * aOut, 0.0f, 0.0f, aOut)};
+}
+
+// The smoke laid over the stage (premultiplied; the Syphon alpha's opaque target too).
+fragment FogOver smoke_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], texture2d<float> smoke [[texture(0)]]) {
+    constexpr sampler sl(filter::linear, address::clamp_to_edge);
+    const float4 c = smoke.sample(sl, in.uv * U.smoke.zw);
+    return FogOver{c, c.a};
 }
 
 
@@ -1425,10 +1590,22 @@ struct StreakOver { float4 color [[color(0)]]; float opaque [[color(1)]]; };
 
 fragment StreakOver streak_post_fs(StreakOut in [[stage_in]], constant StageU& U [[buffer(1)]],
                                    const device float* grid [[buffer(2)]], texture3d<float> noise [[texture(1)]],
-                                   texture2d<float> dist [[texture(2)]]) {
+                                   texture2d<float> dist [[texture(2)]], texture2d<float> smoke [[texture(3)]],
+                                   texture2d<float> smokeDepth [[texture(4)]]) {
     const float d = dist.read(uint2(in.position.xy)).r;
     if (d < length(in.world - U.eye.xyz) - 0.04f) discard_fragment();
-    return StreakOver{float4(streakColor(in, U, grid, noise), 0.0f), 0.0f};
+    float3 col = streakColor(in, U, grid, noise);
+    if (U.smoke.z > 0.0f) {
+        // Hidden by the CO2 smoke in front of it (a beam's glow in the smoke is the smoke's own light).
+        constexpr sampler sl(filter::linear, address::clamp_to_edge);
+        const float2 uv = in.position.xy / U.viewport.xy * U.smoke.zw;
+        const float sa = smoke.sample(sl, uv).a;
+        if (sa > 1e-3f) {
+            const float sd = smokeDepth.sample(sl, uv).r / sa;
+            col *= 1.0f - sa * saturate((length(in.world - U.eye.xyz) - sd) / 0.4f + 0.5f);
+        }
+    }
+    return StreakOver{float4(col, 0.0f), 0.0f};
 }
 // ---- the camera drone's view (engine/Drone; docs/dancers-design.md "Camera drone")
 // The room round the stage, seen only from the drone: a dark box (instance: the floor under the disco floor, the
@@ -1629,13 +1806,12 @@ struct StageU {
     float fogA[4];
     float fogG[4];
     float fogB[4];
-    float jets[8][4];
-    float jets2[8][4];
     float lights[8][4];
     float lightsN[4];
     float frameViewProj[16];
     float view[4];
     float room[4];
+    float smoke[4];
     float shadows[kMaxShadows][4];
 };
 static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
@@ -1762,6 +1938,9 @@ constexpr float kWallSpots = 0.5f;    // spots on the wall of visuals
 constexpr float kBeams = 0.05f;       // beam brightness
 constexpr float kGlints = 1.0f;       // stars on the ball
 constexpr float kFogTop = 0.34f;
+constexpr int kSmokeLasers = 48;            // laser beams lighting the CO2 smoke (= kSmokeLasers in the MSL)
+constexpr float kLaserGlowWidth = 0.030f;   // a beam's glow in the smoke: its core (the halo three times as wide;
+                                             // .035 until Peter 2026-12-01: "ever so slightly too big")
 constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + 256;  // sparks, laser beams and dots      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
 
 // A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
@@ -1789,7 +1968,7 @@ bool invert4(const float m[16], float out[16]) {
     return true;
 }
 
-// A tiling 32^3 value-noise volume (smoothed random voxels, stretched to 0..1): the fog's and the haze's texture.
+// A tiling 32^3 value-noise volume (smoothed random voxels, stretched to 0..1): the fog's and the smoke's texture.
 // n: a power of two (the wrap is a mask).
 std::vector<std::uint8_t> noiseVolume(int n) {
     const std::size_t N = std::size_t(n) * std::size_t(n) * std::size_t(n);
@@ -1919,6 +2098,36 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                              "dancer lasers and sparks (after the fog)", 2);
     floorLightPso_ = makePso(device_, lib, "quad_vs", "floorlight_fs", 1, false, false, "dancer floor light");
     fogPso_ = makePso(device_, lib, "quad_vs", "fog_fs", 1, false, true, "dancer fog", 2);
+    smokePso_ = makePso(device_, lib, "quad_vs", "smoke_fs", 1, false, true, "dancer CO2 smoke", 2);
+    {
+        // The smoke puffs into their own half-size target (half floats, premultiplied, back to front).
+        MTL::Function* vs = loadFunction(lib, "puff_vs");
+        MTL::Function* fs = loadFunction(lib, "puff_fs");
+        MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
+        d->setLabel(NS::String::string("dancer CO2 puffs", NS::UTF8StringEncoding));
+        d->setVertexFunction(vs);
+        d->setFragmentFunction(fs);
+        for (int k = 0; k < 2; ++k) {
+            // 0: the smoke (premultiplied); 1: its distance, weighted the same way.
+            auto* ca = d->colorAttachments()->object(NS::UInteger(k));
+            ca->setPixelFormat(k == 0 ? MTL::PixelFormatRGBA16Float : MTL::PixelFormatR16Float);
+            ca->setBlendingEnabled(true);
+            ca->setRgbBlendOperation(MTL::BlendOperationAdd);
+            ca->setAlphaBlendOperation(MTL::BlendOperationAdd);
+            ca->setSourceRGBBlendFactor(MTL::BlendFactorOne);
+            ca->setSourceAlphaBlendFactor(MTL::BlendFactorOne);
+            ca->setDestinationRGBBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
+            ca->setDestinationAlphaBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
+        }
+        NS::Error* err = nullptr;
+        puffPso_ = device_->newRenderPipelineState(d, &err);
+        d->release();
+        vs->release();
+        fs->release();
+        if (!puffPso_)
+            throw std::runtime_error(std::string("pipeline 'dancer CO2 puffs' failed: ") +
+                                     (err ? err->localizedDescription()->utf8String() : "?"));
+    }
     spotFacets_ = ballFacetCount(kSpotRows);
     lookFacets_ = ballFacetCount(kLookRows);
     lightPso_ = makePso(device_, lib, "quad_vs", "light_fs", 1, false, false, "dancer light");
@@ -1986,6 +2195,9 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     dist_ = tex(MTL::PixelFormatR16Float, width_, height_, false, false, "dancer distance");
     if (msaa_ > 1) msaaDist_ = tex(MTL::PixelFormatR16Float, width_, height_, true, false, "dancer MSAA distance");
     floorLight_ = tex(MTL::PixelFormatBGRA8Unorm, 128, 64, false, true, "dancer floor light");
+    smoke_ = tex(MTL::PixelFormatRGBA16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, false, "dancer CO2 smoke");
+    smokeDepth_ = tex(MTL::PixelFormatR16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, false,
+                      "dancer CO2 smoke distance");
     // The camera drone's view: a quarter of the frame's width, 16:9.
     droneW_ = std::max(64u, uint32_t(std::lround(double(width_) * 0.25)));
     droneH_ = std::max(36u, uint32_t(std::lround(double(droneW_) * 9.0 / 16.0)));
@@ -2037,21 +2249,30 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         if (!sb) throw std::runtime_error("dancer streak allocation failed");
         sb->setLabel(NS::String::string("dancer lasers and sparks", NS::UTF8StringEncoding));
         streakRing_.push_back(sb);
+        // The smoke puffs' instances: the stage camera's view, then the drone's.
+        MTL::Buffer* pb = makeBuffer(device_, NS::UInteger(2 * engine::stagefx::kMaxPuffs) * 16 * sizeof(float),
+                                     MTL::ResourceStorageModeShared);
+        if (!pb) throw std::runtime_error("dancer CO2 puff allocation failed");
+        pb->setLabel(NS::String::string("dancer CO2 puffs", NS::UTF8StringEncoding));
+        puffRing_.push_back(pb);
     }
+    puffOrder_.reserve(std::size_t(engine::stagefx::kMaxPuffs));
 }
 
 DancerPipeline::~DancerPipeline() {
     for (auto* b : ring_) b->release();
     for (auto* b : gridRing_) b->release();
     for (auto* b : streakRing_) b->release();
+    for (auto* b : puffRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
-                    floorLight_, noise_, droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
+                    floorLight_, noise_, smoke_, smokeDepth_, droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
                     droneMsaaDist_, frameCopy_})
         if (t) t->release();
     for (auto* t : droneFull_)
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
-                    beamPso_, glintPso_, floorLightPso_, fogPso_, streakPso_, streakPostPso_, roomPso_, pipPso_,
+                    beamPso_, glintPso_, floorLightPso_, fogPso_, smokePso_, puffPso_, streakPso_, streakPostPso_,
+                    roomPso_, pipPso_,
                     pipAlphaPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
@@ -2074,6 +2295,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     MTL::Buffer* buf = ring_[ringNext_];
     MTL::Buffer* gridBuf = gridRing_[ringNext_];
     MTL::Buffer* streakBuf = streakRing_[ringNext_];
+    MTL::Buffer* puffBuf = puffRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
     Inst* inst = static_cast<Inst*>(buf->contents());
     int n = 0;
@@ -2221,18 +2443,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     if (fog) {
         U.fogA[0] = std::clamp(fx.fogCover, 0.0f, 1.0f);
         U.fogA[1] = std::clamp(fx.fogDensity, 0.0f, 1.0f);
-        U.fogA[2] = std::clamp(fx.fogLinger, 0.0f, 1.0f);
         U.fogA[3] = float(std::fmod(double(fx.fogTime), 3600.0));
-        const int jn = std::min<int>(int(fx.jets.size()), 8);
-        for (int j = 0; j < jn; ++j) {
-            const auto& jt = fx.jets[std::size_t(j)];
-            U.jets[j][0] = jt.x;
-            U.jets[j][1] = jt.z;
-            U.jets[j][2] = jt.ageOn;
-            U.jets[j][3] = jt.ageOff;
-            U.jets2[j][0] = jt.tilt;
-        }
-        U.fogB[1] = float(jn);
     }
     U.fogB[0] = kFogTop;
     {
@@ -2476,7 +2687,118 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             blit->endEncoding();
         }
     }
-    auto fogPass = [&](const ViewTargets& T, const StageU& U) {
+    // ---- 2b'. the CO2 smoke puffs: sorted back to front from this view's eye, drawn at half size
+    // into smoke_ (laid over the stage by the fog pass). `first`: where this view's instances go in the frame's buffer.
+    const bool puffs = !fx.puffs.empty();
+    // The lasers lighting it (SmokeLasers in the MSL).
+    struct {
+        float n[4];
+        float seg[kSmokeLasers * 4][4];
+    } smokeLasers{};
+    if (puffs) {
+        int ln = 0;
+        for (const auto& s : fx.streaks) {
+            if (s.kind != engine::stagefx::Streak::Laser || ln >= kSmokeLasers) continue;
+            put3(smokeLasers.seg[4 * ln], s.a, kLaserGlowWidth);
+            put3(smokeLasers.seg[4 * ln + 1], s.b, s.fadeEnd ? 1.0f : 0.0f);
+            const engine::dance::V3 c{s.color.r * s.bright, s.color.g * s.bright, s.color.b * s.bright};
+            put3(smokeLasers.seg[4 * ln + 2], c, 0.0f);
+            ++ln;
+        }
+        smokeLasers.n[0] = float(ln);
+    }
+    auto smokePass = [&](const ViewTargets& T, StageU& V, uint32_t vw, uint32_t vh, int first) {
+        const engine::dance::V3 E{V.eye[0], V.eye[1], V.eye[2]};
+        puffOrder_.clear();
+        for (std::size_t i = 0; i < fx.puffs.size() && puffOrder_.size() < std::size_t(engine::stagefx::kMaxPuffs); ++i) {
+            const auto& p = fx.puffs[i];
+            const engine::dance::V3 d = p.p - E;
+            puffOrder_.emplace_back(-(d.x * d.x + d.y * d.y + d.z * d.z), int(i));
+        }
+        std::sort(puffOrder_.begin(), puffOrder_.end());
+        float* o = static_cast<float*>(puffBuf->contents()) + std::size_t(first) * 16;
+        const float clock = std::fmod(fx.puffTime, 1000.0f);
+        for (const auto& [key, i] : puffOrder_) {
+            (void)key;
+            const auto& p = fx.puffs[std::size_t(i)];
+            put3(o, p.p, p.r);
+            o[4] = engine::stagefx::puffOpacity(p);
+            o[5] = o[6] = 0.0f;
+            o[7] = std::min(p.age, 3000.0f);
+            put3(o + 8, p.v, p.cold);
+            put3(o + 12, p.tex, clock);
+            o += 16;
+        }
+        const uint32_t hw = std::max(1u, (vw + 1) / 2), hh = std::max(1u, (vh + 1) / 2);
+        V.smoke[0] = float(vw) / float(hw);
+        V.smoke[1] = float(vh) / float(hh);
+        V.smoke[2] = float(hw) / float(smoke_->width());
+        V.smoke[3] = float(hh) / float(smoke_->height());
+        StageU H = V;
+        H.viewport[0] = float(hw);
+        H.viewport[1] = float(hh);
+        MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+        auto* att = pass->colorAttachments()->object(0);
+        att->setTexture(smoke_);
+        att->setLoadAction(MTL::LoadActionClear);
+        att->setClearColor(MTL::ClearColor(0, 0, 0, 0));
+        att->setStoreAction(MTL::StoreActionStore);
+        auto* da = pass->colorAttachments()->object(1);
+        da->setTexture(smokeDepth_);
+        da->setLoadAction(MTL::LoadActionClear);
+        da->setClearColor(MTL::ClearColor(0, 0, 0, 0));
+        da->setStoreAction(MTL::StoreActionStore);
+        MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
+        enc->setLabel(NS::String::string("dancer CO2 puffs", NS::UTF8StringEncoding));
+        enc->setViewport(MTL::Viewport{0.0, 0.0, double(hw), double(hh), 0.0, 1.0});
+        enc->setRenderPipelineState(puffPso_);
+        enc->setVertexBytes(&H, sizeof(H), 2);
+        enc->setVertexBuffer(puffBuf, NS::UInteger(first) * 16 * sizeof(float), 3);
+        // Where the beams lie in this view's smoke target (pixels; the part in front of the eye).
+        for (int k = 0; k < int(smokeLasers.n[0]); ++k) {
+            const engine::dance::V3 a{smokeLasers.seg[4 * k][0], smokeLasers.seg[4 * k][1], smokeLasers.seg[4 * k][2]};
+            const engine::dance::V3 b{smokeLasers.seg[4 * k + 1][0], smokeLasers.seg[4 * k + 1][1],
+                                      smokeLasers.seg[4 * k + 1][2]};
+            auto clip = [&](engine::dance::V3 w, float c[4]) {
+                for (int i = 0; i < 4; ++i)
+                    c[i] = H.viewProj[i] * w.x + H.viewProj[4 + i] * w.y + H.viewProj[8 + i] * w.z + H.viewProj[12 + i];
+            };
+            float ca[4], cb[4];
+            clip(a, ca);
+            clip(b, cb);
+            constexpr float kNear = 0.05f;
+            float* e = smokeLasers.seg[4 * k + 3];
+            if (ca[3] < kNear && cb[3] < kNear) {
+                e[0] = e[1] = e[2] = e[3] = -1e6f;  // all behind the eye
+                continue;
+            }
+            auto toNear = [&](float* p, const float* q) {
+                const float t = (kNear - p[3]) / (q[3] - p[3]);
+                for (int i = 0; i < 4; ++i) p[i] += (q[i] - p[i]) * t;
+            };
+            if (ca[3] < kNear) toNear(ca, cb);
+            if (cb[3] < kNear) toNear(cb, ca);
+            auto px = [&](const float* c, float* o) {
+                o[0] = (c[0] / c[3] * 0.5f + 0.5f) * H.viewport[0];
+                o[1] = (0.5f - c[1] / c[3] * 0.5f) * H.viewport[1];
+            };
+            px(ca, e);
+            px(cb, e + 2);
+        }
+        enc->setVertexBytes(&smokeLasers, sizeof(smokeLasers), 4);
+        enc->setFragmentBytes(&smokeLasers, sizeof(smokeLasers), 2);
+        enc->setVertexTexture(light_, 0);
+        enc->setVertexTexture(floorLight_, 1);
+        enc->setFragmentBytes(&H, sizeof(H), 1);
+        enc->setFragmentTexture(T.dist, 0);
+        enc->setFragmentTexture(noise_, 1);
+        enc->setFragmentTexture(light_, 2);
+        enc->setFragmentTexture(T.color, 3);
+        enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                            NS::UInteger(puffOrder_.size()));
+        enc->endEncoding();
+    };
+    auto fogPass = [&](const ViewTargets& T, const StageU& U, bool smoked) {
         {
             MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
             auto* c0 = pass->colorAttachments()->object(0);
@@ -2489,14 +2811,24 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             c1->setStoreAction(MTL::StoreActionStore);
             MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
             enc->setLabel(NS::String::string("dancer fog", NS::UTF8StringEncoding));
-            enc->setRenderPipelineState(fogPso_);
-            enc->setFragmentBytes(&U, sizeof(U), 0);
-            enc->setFragmentBuffer(gridBuf, 0, 1);
-            enc->setFragmentTexture(T.dist, 0);
-            enc->setFragmentTexture(light_, 1);
-            enc->setFragmentTexture(floorLight_, 2);
-            enc->setFragmentTexture(noise_, 3);
-            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            if (smoked) {
+                // The CO2 smoke first, the low fog over it (the lower layer, glowing over the smoke's foot: drawn
+                // under it, the smoke, which now hides what it covers, hid the fog's glow; Peter 2026-12-01).
+                enc->setRenderPipelineState(smokePso_);
+                enc->setFragmentBytes(&U, sizeof(U), 0);
+                enc->setFragmentTexture(smoke_, 0);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            }
+            if (fx.fogMarch()) {
+                enc->setRenderPipelineState(fogPso_);
+                enc->setFragmentBytes(&U, sizeof(U), 0);
+                enc->setFragmentBuffer(gridBuf, 0, 1);
+                enc->setFragmentTexture(T.dist, 0);
+                enc->setFragmentTexture(light_, 1);
+                enc->setFragmentTexture(floorLight_, 2);
+                enc->setFragmentTexture(noise_, 3);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            }
             if (streaks > 0) {
                 // Lasers, sparks and glow dots over the fog.
                 enc->setRenderPipelineState(streakPostPso_);
@@ -2506,13 +2838,19 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setFragmentBuffer(gridBuf, 0, 2);
                 enc->setFragmentTexture(noise_, 1);
                 enc->setFragmentTexture(T.dist, 2);
+                enc->setFragmentTexture(smoke_, 3);  // (read only with the smoke: U.smoke)
+                enc->setFragmentTexture(smokeDepth_, 4);
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
                                     NS::UInteger(streaks));
             }
             enc->endEncoding();
         }
     };
-    if (fog) fogPass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U);
+    if (fog) {
+        const ViewTargets T{target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_};
+        if (puffs) smokePass(T, U, width_, height_, 0);
+        fogPass(T, U, puffs);
+    }
 
 
     // ---- 2c. the camera drone's view (its picture in picture, composited after the stage, below): the same stage
@@ -2541,7 +2879,10 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         D.floor2[2] = 0;  // no reflections of the dancers
         D.view[0] = 1;
         stagePass(T, D, true);
-        if (fog) fogPass(T, D);
+        if (fog) {
+            if (puffs) smokePass(T, D, vw, vh, engine::stagefx::kMaxPuffs);
+            fogPass(T, D, puffs);
+        }
         // What goes over its view (the guests' soap hearts), before it goes into the picture.
         if (st.droneOverlay) st.droneOverlay(cmd, T.color);
         lastDroneView_ = true;

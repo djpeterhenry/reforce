@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <array>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include "engine/DancerRig.hpp"
@@ -42,18 +43,21 @@ struct StageFxView {
     // SpotColors; reforce.Dancer.BallColor).
     engine::dance::Rgb ballColor[2] = {{1.0f, 0.96f, 0.9f}, {1.0f, 0.96f, 0.9f}};
     float ballVisuals[2] = {0.25f, 0.25f};
-    // Low fog: how far it has rolled in and how thick it is (0: none), what the CO2 left, its running time (drift);
-    // the grid of fog the dancers pushed away (engine::stagefx::kGridW x kGridH, empty: none) and its area; the CO2
-    // jets showing.
-    float fogCover = 0, fogDensity = 0, fogLinger = 0, fogTime = 0;
+    // Low fog: how far it has rolled in and how thick it is (0: none), its running time (drift); the grid of fog the
+    // dancers pushed away (engine::stagefx::kGridW x kGridH, empty: none) and its area.
+    float fogCover = 0, fogDensity = 0, fogTime = 0;
     float gridX0 = 0, gridX1 = 0, gridZ0 = 0, gridZ1 = 0;
     std::vector<float> grid;
-    std::vector<engine::stagefx::JetView> jets;
+    // The CO2 smoke puffs (at most engine::stagefx::kMaxPuffs) and their clock (s).
+    std::vector<engine::stagefx::Puff> puffs;
+    float puffTime = 0;
     // Lasers, sparks and glow dots (the streak pass), and the spark fountains' warm light (at most 8).
     std::vector<engine::stagefx::Streak> streaks;
     std::vector<engine::stagefx::SparkLight> lights;
     bool ball() const { return ballRadius > 0; }
-    bool fog() const { return fogDensity > 0.001f || fogLinger > 0.002f || !jets.empty(); }
+    // The low fog's pass; and that or the CO2 smoke puffs.
+    bool fogMarch() const { return fogDensity > 0.001f; }
+    bool fog() const { return fogMarch() || !puffs.empty(); }
     bool any() const { return ball() || fog() || !streaks.empty() || !lights.empty(); }
 };
 
@@ -183,6 +187,14 @@ private:
     MTL::Texture* floorLight_ = nullptr;
     MTL::Texture* noise_ = nullptr;
     std::vector<MTL::Buffer*> gridRing_;
+    // The CO2 smoke puffs: their instances (the stage camera's, then the drone's; per frame), drawn
+    // at half size into smoke_ (premultiplied) and laid over the stage; the sort's scratch.
+    std::vector<MTL::Buffer*> puffRing_;
+    MTL::Texture* smoke_ = nullptr;
+    MTL::Texture* smokeDepth_ = nullptr;  // (R16F: its distance from the eye times its alpha, summed the same way)
+    std::vector<std::pair<float, int>> puffOrder_;
+    MTL::RenderPipelineState* puffPso_ = nullptr;
+    MTL::RenderPipelineState* smokePso_ = nullptr;
     std::vector<MTL::Buffer*> streakRing_;  // lasers, sparks, dots (engine::stagefx::Streak), per frame
     int spotFacets_ = 0, lookFacets_ = 0;
     MTL::RenderPipelineState* wallPso_ = nullptr;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the unit tests (ctest, 8 at a time) and keeps a record of every run, so a flaky failure can be explained later.
+# Builds, then runs the unit tests (ctest, 8 at a time) and keeps a record of every run, so a flaky failure can be explained later.
 #
 #   scripts/test.sh [ctest arguments...]        e.g. scripts/test.sh -R sync     scripts/test.sh -j 1
 #
@@ -44,6 +44,14 @@ machine() {
     machine
     echo
 } > "$log"
+
+# Build first, so the tests always run what the sources say (Peter 2026-12-01: never an older binary).
+echo "building $build ..."
+if ! { "$repo/scripts/configure.sh" "$build" && cmake --build "$build"; } >> "$log" 2>&1; then
+    tail -40 "$log"
+    echo "build failed: nothing tested (log: $log)"
+    exit 1
+fi
 
 rc=$logs/.rc-$stamp
 { ctest --test-dir "$build" --output-on-failure "$@"; echo $? > "$rc"; } 2>&1 | tee -a "$log"

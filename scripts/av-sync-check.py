@@ -2,6 +2,7 @@
 """Measure audio/video sync from a video of reforce's sync test flash (top bar Flash, docs/usage.md).
 
     scripts/av-sync-check.py OBS_RECORDING.mov                          what stream viewers get
+    scripts/av-sync-check.py --bpm 122 OBS_RECORDING.mov                the track's exact tempo, when known
     scripts/av-sync-check.py --local PHONE.MOV --reference OBS_RECORDING.mov   what you see and hear in the room
 
 The flash is white for the first quarter of each beat. From the video this finds the flash grid (tempo and phase, to
@@ -31,8 +32,9 @@ def ffmpeg(args):
     return subprocess.run(["ffmpeg", "-v", "error", *args], check=True, capture_output=True).stdout
 
 
-def flash_grid(path):
-    """(period s, time of the flash onset at beat 0 s, description)."""
+def flash_grid(path, bpm=None):
+    """(period s, time of the flash onset at beat 0 s, description). `bpm`: the track's known tempo (only the phase
+    is fitted then: the audio flash's onsets jitter by an audio chunk, enough to tilt a fitted tempo)."""
     # Real frame times (phones record a variable frame rate; OBS drops frames), one per decoded frame.
     pts = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "frame=best_effort_timestamp_time", "-of", "csv=p=0", path],
@@ -66,9 +68,14 @@ def flash_grid(path):
     k = np.concatenate([[0], np.cumsum(np.round(np.diff(rises) / gap))])  # beat numbers, counted gap by gap
     if np.diff(k).max() > 1:
         print(f"{path}: warning: missed flashes (skipped beats or a tempo change)")
-    p, t0 = np.polyfit(k, rises, 1)
+    if bpm:
+        p = 60.0 / bpm
+        t0 = float(np.mean(rises - k * p))
+    else:
+        p, t0 = np.polyfit(k, rises, 1)
     sd = np.std(rises - (t0 + k * p))
-    desc = (f"{len(rises)} flashes at {1 / f:.3g} fps ({'camera' if camera else 'screen grab'}), {60 / p:.2f} BPM, "
+    desc = (f"{len(rises)} flashes at {1 / f:.3g} fps ({'camera' if camera else 'screen grab'}), {60 / p:.2f} BPM"
+            f"{' (given)' if bpm else ''}, "
             f"onset +/- {sd / np.sqrt(len(rises)) * 1e3:.1f} ms")
     return p, t0, desc
 
@@ -102,16 +109,17 @@ def main():
     ap.add_argument("video")
     ap.add_argument("--local", action="store_true", help="the video is a phone filming the screen in the room")
     ap.add_argument("--reference", help="an OBS recording of the same track (needed with --local)")
+    ap.add_argument("--bpm", type=float, help="the track's exact tempo (else fitted from the flashes)")
     args = ap.parse_args()
     if args.local and not args.reference:
         sys.exit("--local needs --reference OBS_RECORDING (room bass is too smeared to find the kick on its own)")
 
-    p, t0, desc = flash_grid(args.video)
+    p, t0, desc = flash_grid(args.video, args.bpm)
     print(f"video: {desc}")
     if not args.reference:
         kick = kick_ms(args.video, p, t0)
     else:
-        rp, rt0, rdesc = flash_grid(args.reference)
+        rp, rt0, rdesc = flash_grid(args.reference, args.bpm)
         rkick = kick_ms(args.reference, rp, rt0)
         print(f"reference: {rdesc}; its kick {rkick:+.0f} ms from the flash")
         # The same music in both: the shift that best lines up the two sound patterns (summed over the bands).

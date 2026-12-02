@@ -98,6 +98,63 @@ double Game::snapUp(double t) const {
     return ts_ + std::ceil((t - ts_) / g - 1e-6) * g;
 }
 
+// ------------------------------------------------------------------ readable levels
+
+void Readable::update(const LabTable& lab, std::uint64_t version, double t) {
+    t_ = t;
+    if (have_ && version == version_) return;
+    version_ = version;
+    const Lab& bg = lab[0];
+    // Lightness apart from the background: a saturated color near black (a dark purple) differs from it in CIELAB by
+    // far more than shows over a busy FlowField.
+    auto far = [&](int k) { return std::abs(lab[std::size_t(k)].l - bg.l); };
+    // A level to move to reads with its neighbors too (trails and anti-aliased edges show the levels around it).
+    auto solid = [&](int j) {
+        for (int m = std::max(0, j - 4); m <= std::min(kPaletteSize - 1, j + 4); ++m)
+            if (far(m) < kGood) return false;
+        return true;
+    };
+    for (int k = 0; k < kPaletteSize; ++k) {
+        int target = k;
+        if (k > 0 && far(k) < kGood) {
+            const int cur = to_[std::size_t(k)];
+            if (have_ && cur != k && far(cur) >= kKeep) {
+                target = cur;
+            } else {
+                // The nearest level that reads, with its neighbors (the brighter one first); none (no ColorMap
+                // yet): as it is.
+                for (int d = 1; d < kPaletteSize && target == k; ++d)
+                    for (int j : {k + d, k - d})
+                        if (j >= kLowest && j < kPaletteSize && solid(j)) {
+                            target = j;
+                            break;
+                        }
+            }
+        }
+        const std::size_t i = std::size_t(k);
+        if (!have_) {
+            from_[i] = float(target);
+            to_[i] = target;
+            since_[i] = -1e30;
+        } else if (target != to_[i]) {
+            const double a = smooth((t - since_[i]) / std::max(1e-9, ease_));
+            from_[i] = float(from_[i] + (to_[i] - from_[i]) * a);
+            to_[i] = target;
+            since_[i] = t;
+        }
+    }
+    have_ = true;
+}
+
+double Readable::operator()(double v) const {
+    if (!have_ || !std::isfinite(v)) return v;
+    const int k = int(std::lround(std::clamp(v, 0.0, 1.0) * (kPaletteSize - 1)));
+    const std::size_t i = std::size_t(k);
+    const double a = smooth((t_ - since_[i]) / std::max(1e-9, ease_));
+    const double shown = from_[i] + (to_[i] - from_[i]) * a;
+    return std::clamp(v + (shown - k) / (kPaletteSize - 1), 0.0, 1.0);
+}
+
 // ------------------------------------------------------------------ the wall
 
 void Game::layoutWall(long k) {
@@ -151,6 +208,7 @@ void Game::layoutWall(long k) {
         pattern = 0;
     }
     claimBall_.assign(bricks_.size(), -1);
+    knock_.assign(bricks_.size(), -kInf);
     // The brick the wall is eaten away towards: hits steer clear of it, so the last few left on the line are
     // neighbors (one burst there, not scattered ones), high in the wall.
     finale_ = 0;
@@ -292,14 +350,16 @@ void Game::bestUp(double px, double tp, int nMin, int nMax, const Relax& rx, con
         if (lo > hi) continue;
         const double ty = br.y - 0.5 * br.h - r, dy = ty - padContact_;
         if (dy <= 0) continue;
-        const bool isFree = claimBall_[std::size_t(k)] < 0 || (final && br.broken >= te_ - kEps);
+        const bool unclaimed = claimBall_[std::size_t(k)] < 0, lineBrick = final && br.broken >= te_ - kEps;
         // Only durations whose path is neither too short nor too flat at about the base speed.
         const double tolV = std::min(rx.tol, 0.9), steep = std::hypot(1.0, std::min(rx.flat, 50.0));
         const int n0 = std::max(nMin, int(std::ceil(dy * (1 - tolV) / (vb * g) - 1e-9)));
         const int n1 = std::min(nMax, int(std::floor(dy * steep * (1 + std::min(rx.tol, 10.0)) / (vb * g) + 1e-9)));
         const int stride = std::max(1, (n1 - n0 + 1) / 24);
         for (int n = std::max(1, n0); n <= n1; n += stride) {
-            if (br.broken <= tp + n * g + kEps && !(final && br.broken >= te_ - kEps)) continue;  // gone by then
+            if (br.broken <= tp + n * g + kEps && !lineBrick) continue;  // gone by then
+            // Free to break then: unclaimed, and no ball knocks on it later (it must still be there for that knock).
+            const bool isFree = (unclaimed && knock_[std::size_t(k)] <= tp + n * g + kEps) || lineBrick;
             const double L = vb * n * g;
             for (int s = -1; s <= 1; s += 2) {
                 const double D0 = std::sqrt(std::max(0.0, L * L - dy * dy));
@@ -378,7 +438,8 @@ double Game::fastVolley() const {
 // leaning upwards (a tunnel into the wall). n = 0: the ball just knocks on it. Returns the bricks broken.
 int Game::claim(int i, int target, double t1, int n, bool final) {
     if (n <= 0 || target < 0) return 0;
-    const bool own = claimBall_[std::size_t(target)] < 0;
+    // (A brick another ball knocks on later stays until then: neither the target nor a neighbor breaks it now.)
+    const bool own = claimBall_[std::size_t(target)] < 0 && knock_[std::size_t(target)] <= t1 + kEps;
     if (own) {
         claimBall_[std::size_t(target)] = i;
         bricks_[std::size_t(target)].broken = t1;
@@ -387,7 +448,7 @@ int Game::claim(int i, int target, double t1, int n, bool final) {
     if (n - (own ? 1 : 0) > 0) {
         std::vector<std::pair<double, int>> near;
         for (std::size_t k = 0; k < bricks_.size(); ++k) {
-            if (claimBall_[k] >= 0) continue;
+            if (claimBall_[k] >= 0 || knock_[k] > t1 + kEps) continue;
             const int dc = std::abs(col_[k] - col_[std::size_t(target)]);
             const int dr = row_[std::size_t(target)] - row_[k];  // > 0: above the target
             near.push_back({2.5 * dc + (dr >= 0 ? 0.7 * dr : 1.5 * -dr) + 0.3 * rnd() +
@@ -530,6 +591,8 @@ void Game::commitUp(int i, double px, double tp, const UpPick& up, int n, bool f
     const int np = trace(px, padContact_, up.X, up.ty, xs, ys, kMaxPts);
     if (i == 0) paddleKey(tp, px, xs[1], ys[1]);
     const int broke = claim(i, up.target, t1, n, final);
+    // A knock keeps its brick standing until then (another ball planned later may hit earlier).
+    if (broke == 0) knock_[std::size_t(up.target)] = std::max(knock_[std::size_t(up.target)], t1);
     pushPath(i, tp, t1, xs, ys, np, Hit::Brick, broke, up.target);
     st_[std::size_t(i)] = {t1, xs[np - 1], ys[np - 1], false, final, up.v};
 }
@@ -795,6 +858,7 @@ Game::Snapshot Game::snapshot() const {
     sn.broken.reserve(bricks_.size());
     for (const Brick& br : bricks_) sn.broken.push_back(br.broken);
     sn.claim = claimBall_;
+    sn.knock = knock_;
     sn.segs = segs_.size();
     sn.keys = padKeys_.size();
     sn.st = st_;
@@ -807,6 +871,7 @@ Game::Snapshot Game::snapshot() const {
 void Game::restore(const Snapshot& sn) {
     for (std::size_t k = 0; k < bricks_.size(); ++k) bricks_[k].broken = sn.broken[k];
     claimBall_ = sn.claim;
+    knock_ = sn.knock;
     segs_.resize(sn.segs);
     padKeys_.resize(sn.keys);
     st_ = sn.st;
@@ -916,6 +981,11 @@ void Game::replan(double u) {
             bricks_[b].broken = kInf;
         }
     }
+    // The knocks still planned (on the legs kept).
+    knock_.assign(bricks_.size(), -kInf);
+    for (const Seg& s : segs_)
+        if (s.end == Hit::Brick && s.bricks == 0 && s.brick >= 0 && s.brick < int(knock_.size()))
+            knock_[std::size_t(s.brick)] = std::max(knock_[std::size_t(s.brick)], s.t1);
     if (keep[0] >= 0)
         std::erase_if(padKeys_, [&](const std::pair<double, double>& k) { return k.first > keep[0] - kEps; });
     // New balls split off ball 0 at its next bounce.
@@ -993,7 +1063,7 @@ std::string Game::summary() const {
 
 // ------------------------------------------------------------------ drawing
 
-void Game::drawFrags(OrganicCanvas& c, double pen, double x, double y, double w, double h, float bpen, double tb,
+void Game::drawFrags(OrganicCanvas& c, double pen, double x, double y, double w, double h, double bpen, double tb,
                      std::uint32_t id) const {
     const double tau = u_ - tb;
     if (tau < 0 || tau >= p_.fragLife || p_.frags <= 0) return;
@@ -1019,13 +1089,15 @@ void Game::drawFrags(OrganicCanvas& c, double pen, double x, double y, double w,
     }
 }
 
-void Game::draw(OrganicCanvas& c, double pen) const {
+void Game::draw(OrganicCanvas& c, double pen, const Readable* readable) const {
     if (!started_) return;
+    // Levels as the ColorMap shows them (moved off the ones it would hide).
+    auto lv = [&](double v) { return readable ? (*readable)(v) : v; };
     const double u = u_, W = p_.halfW, H = p_.halfH, r = 0.5 * p_.ball;
     const double since = std::max(0.0, u - ts_);
     // The walls, flashing on the cycle line.
     const double flash = std::exp(-2.5 * since);
-    const double wp = pen * std::clamp(p_.wallPen + (1 - p_.wallPen) * flash, 0.0, 1.0);
+    const double wp = pen * lv(std::clamp(p_.wallPen + (1 - p_.wallPen) * flash, 0.0, 1.0));
     c.line(-W, -H, -W, H, 2, wp);
     c.line(W, -H, W, H, 2, wp);
     c.line(-W, H, W, H, 2, wp);
@@ -1042,15 +1114,15 @@ void Game::draw(OrganicCanvas& c, double pen) const {
             knock[std::size_t(s.brick)] = std::max(knock[std::size_t(s.brick)], float(std::exp(-5 * (u - s.t1))));
     for (std::size_t k = 0; k < bricks_.size(); ++k) {
         const Brick& b = bricks_[k];
-        const double lift = std::max(0.7 * fresh, double(knock[k]));
-        if (b.broken > u) c.rect(b.x, b.y + off, b.w, b.h, pen * (b.pen + (1 - b.pen) * lift));
+        const double lift = std::max(0.7 * fresh, double(knock[k])), base = lv(b.pen);
+        if (b.broken > u) c.rect(b.x, b.y + off, b.w, b.h, pen * (base + (1 - base) * lift));
     }
     for (std::size_t b = 0; b < bricks_.size(); ++b) {
         const Brick& br = bricks_[b];
         if (br.broken <= u)
-            drawFrags(c, pen, br.x, br.y, br.w, br.h, br.pen, br.broken, std::uint32_t(cyc_ * 4099 + long(b)));
+            drawFrags(c, pen, br.x, br.y, br.w, br.h, lv(br.pen), br.broken, std::uint32_t(cyc_ * 4099 + long(b)));
     }
-    for (const Frag& f : prevFrags_) drawFrags(c, pen, f.x, f.y, f.w, f.h, f.pen, f.t, f.id);
+    for (const Frag& f : prevFrags_) drawFrags(c, pen, f.x, f.y, f.w, f.h, lv(f.pen), f.t, f.id);
     // The paddle, brighter for a moment when it hits.
     double glow = 0;
     for (auto it = padKeys_.rbegin(); it != padKeys_.rend(); ++it)
@@ -1058,14 +1130,15 @@ void Game::draw(OrganicCanvas& c, double pen) const {
             glow = std::exp(-6 * (u - it->first));
             break;
         }
-    c.rect(paddleX(u), padY_, p_.paddle, padH_, pen * (0.8 + 0.2 * glow));
+    const double padLv = lv(0.8);
+    c.rect(paddleX(u), padY_, p_.paddle, padH_, pen * (padLv + (1 - padLv) * glow));
     // The balls; extra balls bounce off a shield along the bottom.
     bool shield = false;
     for (int i = 0; i < balls_; ++i) {
         double x, y;
         if (!ballAt(i, u, x, y)) continue;
         shield = shield || i > 0;
-        c.dotUnits(x, y, p_.ball, pen);
+        c.dotUnits(x, y, p_.ball, pen * lv(1.0));
     }
     if (shield) c.line(-W, padContact_ - r, W, padContact_ - r, 1.2, pen * (0.3 + 0.15 * std::cos(6.283185307 * u)));
 }
@@ -1092,7 +1165,8 @@ public:
             }
         }
         game_->update(s.bar, dropOf(s), buildOf(s));
-        game_->draw(c, s.pen);
+        if (s.colors) readable_.update(s.colors->lab, s.colors->version, s.t);
+        game_->draw(c, s.pen, s.colors ? &readable_ : nullptr);
     }
     std::string summary() const override { return game_->summary(); }
 
@@ -1101,6 +1175,7 @@ private:
     bool fieldSet_, fitted_ = false;
     std::uint64_t seed_;
     std::optional<bricks::Game> game_;
+    bricks::Readable readable_;
 };
 
 }  // namespace

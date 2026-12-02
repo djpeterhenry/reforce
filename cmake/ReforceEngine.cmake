@@ -157,6 +157,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_floorvibes.cpp
         tests/test_engine_party.cpp
         tests/test_engine_stagefx.cpp
+        tests/test_engine_audioflash.cpp
         tests/test_engine_drone.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp

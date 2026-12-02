@@ -439,4 +439,193 @@ TEST_CASE("arcade bricks: a big beat jump catches up with at most two plans") {
     PERF_BUDGET(ms < 200);
 }
 
+namespace {
+
+// What the ball touches, cycle by cycle (call just before the line): every brick hit lands on a brick that is there
+// and drawn in place then, and no ball flies through a brick that is there.
+struct Touch {
+    int hits = 0, gone = 0, miss = 0, below = 0, dropping = 0, elsewhere = 0, through = 0;
+    std::string first;
+    void note(const char* what, double t, int ball, int brick) {
+        if (!first.empty()) return;
+        char b[160];
+        std::snprintf(b, sizeof b, "%s at beat %.4f (ball %d, brick %d)", what, t, ball, brick);
+        first = b;
+    }
+};
+
+void checkTouch(const bricks::Game& g, Touch& tc) {
+    const auto& br = g.bricks();
+    const double r = g.ballRadius(), ts = g.cycleStart();
+    const double dropDur = std::min(1.0, 2 * g.tick());
+    for (const auto& s : g.segs()) {
+        if (s.end != bricks::Hit::Brick) continue;
+        ++tc.hits;
+        REQUIRE(s.brick >= 0);
+        const auto& b = br[std::size_t(s.brick)];
+        // There until this hit (broken by it, or later).
+        if (b.broken < s.t1 - 1e-9) {
+            ++tc.gone;
+            tc.note("hit a brick already broken", s.t1, s.ball, s.brick);
+        }
+        // The ball touches it: under its bottom, within its width.
+        if (std::abs(s.x1 - b.x) > 0.5 * b.w + r + 1e-9 || std::abs(s.y1 - (b.y - 0.5 * b.h - r)) > 1e-6) {
+            ++tc.miss;
+            tc.note("hit away from the brick", s.t1, s.ball, s.brick);
+        }
+        // Nothing in its column below it still standing.
+        for (std::size_t j = 0; j < br.size(); ++j)
+            if (int(j) != s.brick && std::abs(br[j].x - b.x) < 1e-9 && br[j].y < b.y && br[j].broken > s.t1 - 1e-9) {
+                ++tc.below;
+                tc.note("hit a brick above one still standing", s.t1, s.ball, s.brick);
+            }
+        // The wall in place (not still dropping in).
+        if (s.t1 < ts + dropDur - 1e-9) {
+            ++tc.dropping;
+            tc.note("hit while the wall drops in", s.t1, s.ball, s.brick);
+        }
+        // A breaking hit breaks the brick it hits.
+        if (s.bricks > 0 && std::abs(b.broken - s.t1) > 1e-9) {
+            ++tc.elsewhere;
+            tc.note("broke bricks other than the one hit", s.t1, s.ball, s.brick);
+        }
+    }
+    // No ball passes through a standing brick (a little overlap at the edges is allowed for).
+    for (int i = 0; i < g.balls(); ++i)
+        for (double u = ts + dropDur; u < g.cycleEnd(); u += 1.0 / 128) {
+            double x, y;
+            if (!g.ballAt(i, u, x, y)) continue;
+            for (std::size_t j = 0; j < br.size(); ++j) {
+                const auto& b = br[j];
+                if (b.broken <= u + 1.0 / 128) continue;
+                const double dx = std::max(0.0, std::abs(x - b.x) - 0.5 * b.w);
+                const double dy = std::max(0.0, std::abs(y - b.y) - 0.5 * b.h);
+                if (std::hypot(dx, dy) < 0.5 * r) {
+                    ++tc.through;
+                    tc.note("flew through a standing brick", u, i, int(j));
+                    break;
+                }
+            }
+        }
+}
+
+}  // namespace
+
+// Peter 2026-12-01: "I think I saw the ball hit an 'invisible' brick and make it explode". With multiball, a ball
+// knocked on a brick (a hit that breaks nothing) that another ball, planned later but hitting first, had already
+// broken: it bounced off the empty spot among that brick's pieces (Brick Wall 8 of 1660 hits with a drop, Brick Storm
+// 52 of 5197). A knock now keeps its brick standing until then.
+TEST_CASE("arcade bricks: the ball only ever hits bricks that are there") {
+    for (const std::string name : {"Brick Wall", "Brick Storm"}) {
+        CAPTURE(name);
+        std::ifstream in(std::filesystem::path(REFORCE_SOURCE_DIR) / "content/Packages/reforce.Organic.package" /
+                         (name + ".txt"));
+        std::stringstream text;
+        text << in.rdbuf();
+        const auto cfg = arcade_test::compile(text.str());
+        reforce::scene::Environment env;
+        reforce::scene::OrganicInstance inst(*cfg, env);
+        const bricks::Params p = bricks::paramsFrom(inst);
+        for (int mode = 0; mode < 3; ++mode) {
+            CAPTURE(mode);  // plain, a drop, a breakdown
+            Touch tc;
+            for (std::uint64_t seed = 1; seed <= 16; ++seed) {
+                bricks::Game g(p, seed);
+                const int cyc = p.cycBars;
+                double bar = 0;
+                for (int k = 0; k < 3; ++k) {
+                    const double end = (k + 1.0) * cyc;
+                    for (; bar < end - 1e-9; bar += 1.0 / 64) {
+                        const double into = bar - k * cyc;
+                        const double drop = mode == 1 && into > 0.3 * cyc && into < 0.3 * cyc + 0.5 ? 1 : 0;
+                        const double build = mode == 2 && into > 0.4 * cyc && into < 0.7 * cyc ? 0.8 : 0;
+                        g.update(bar, drop, build);
+                    }
+                    g.update(end - 1e-6, 0, 0);
+                    checkTouch(g, tc);
+                    bar = end;
+                }
+            }
+            MESSAGE(name, " mode ", mode, ": hits ", tc.hits, ", gone ", tc.gone, ", miss ", tc.miss, ", below ",
+                    tc.below, ", dropping ", tc.dropping, ", elsewhere ", tc.elsewhere, ", through ", tc.through,
+                    "; first: ", tc.first);
+            CHECK(tc.hits > 1000);
+            CHECK(tc.gone == 0);
+            CHECK(tc.miss == 0);
+            CHECK(tc.below == 0);
+            CHECK(tc.dropping == 0);
+            CHECK(tc.elsewhere == 0);
+            CHECK(tc.through == 0);
+        }
+    }
+}
+
+TEST_CASE("arcade bricks: levels the ColorMap would hide are moved to ones that read") {
+    using namespace reforce::engine;
+    // A gray ramp with a black band over .4 .. .6 (as "Purple Attack" is near black at .5).
+    auto ramp = [](bool band) {
+        Palette pal{};
+        MapLut lut{};
+        for (int k = 0; k < kPaletteSize; ++k) {
+            const float v = band && k >= 102 && k <= 153 ? 0.0f : float(k) / 255.0f;
+            pal[std::size_t(k)] = {v, v, v, 1.0f};
+            lut[std::size_t(k)] = float(k) / 255.0f;
+        }
+        OrganicColors c;
+        effectiveColors(pal, lut, c.lab);
+        return c;
+    };
+    const OrganicColors banded = ramp(true), plain = ramp(false);
+    auto reads = [&](const OrganicColors& c, double v) {
+        return std::abs(c.lab[std::size_t(std::lround(v * 255))].l - c.lab[0].l);
+    };
+    bricks::Readable r;
+    CHECK(r(0.5) == 0.5);  // before any ColorMap: as it is
+    r.update(banded.lab, 1, 0.0);
+    // A hidden level moves (at once on the first map) to the nearest that reads; readable ones stay exactly.
+    for (double v : {0.42, 0.5, 0.55, 0.58}) {
+        CAPTURE(v);
+        CHECK(reads(banded, v) < bricks::Readable::kGood);
+        CHECK(reads(banded, r(v)) >= bricks::Readable::kGood);
+        CHECK(std::abs(r(v) - v) < 0.25);
+    }
+    for (double v : {0.0, 0.7, 0.725, 0.8, 0.92, 0.95, 1.0}) CHECK(r(v) == v);
+    // The map changes (the band gone): the level eases back over half a second.
+    const double moved = r(0.5);
+    r.update(plain.lab, 2, 10.0);
+    CHECK(r(0.5) == doctest::Approx(moved));
+    r.update(plain.lab, 2, 10.25);
+    CHECK(r(0.5) == doctest::Approx(0.5 + 0.5 * (moved - 0.5)));
+    r.update(plain.lab, 2, 10.5);
+    CHECK(r(0.5) == 0.5);
+    // No ColorMap colors yet (all black): nothing moves.
+    bricks::Readable none;
+    none.update(OrganicColors{}.lab, 1, 0.0);
+    CHECK(none(0.5) == 0.5);
+
+    // Drawn: under the banded map, the bricks stay out of the band (no pieces, which fade through every level; late in
+    // each wall's bar, when the fresh wall's glow is gone).
+    auto inBand = [](const std::vector<LineSegment>& segs) {
+        int n = 0;
+        for (const auto& s : segs) n += s.penA > 0.399 && s.penA < 0.601;
+        return n;
+    };
+    // A new wall (a new scheme of row levels) every bar.
+    const char* text = "Kind=\"bricks\"\nCyc=\"1\"\nFrag=\"0\"\n";
+    arcade_test::Run a(text), b(text);
+    OrganicColors bandedV = banded;
+    bandedV.version = 1;
+    b.colors = &bandedV;
+    int na = 0, nb = 0;
+    for (double beat = 0; beat < 64; beat += 0.25) {
+        const auto sa = a.at(beat), sb = b.at(beat);
+        if (std::fmod(beat, 4.0) < 2) continue;
+        na += inBand(sa);
+        nb += inBand(sb);
+    }
+    MESSAGE("bricks: strokes in a ColorMap's black band, plain ", na, ", readable ", nb);
+    CHECK(na > 2000);
+    CHECK(nb == 0);
+}
+
 

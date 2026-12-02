@@ -5,6 +5,7 @@
 //   - the mirror ball's spots on the floor and the wall; the low fog lies on the floor, textured, the air above clear;
 //     a CO2 jet shows (engine/StageFx)
 //   - the camera drone draws on the stage and its view in a picture in picture in the bottom right (engine/Drone)
+//   - CO2 smoke puffs (co2style linger) show where they are, soft against the dancers, never darker; their cost
 #include <doctest/doctest.h>
 
 #include "PerfBudget.hpp"
@@ -23,6 +24,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/Drone.hpp"
 #include "engine/Perf.hpp"
+#include "engine/StageFx.hpp"
 #include "engine/Bubbles.hpp"
 #include "render/BubblePipeline.hpp"
 #include "render/DancerPipeline.hpp"
@@ -231,7 +233,7 @@ TEST_CASE("dancers: the Syphon alpha: bodies and floor opaque, shadows partly, t
     q->release();
 }
 
-TEST_CASE("dancers: mirror ball spots on the floor and the wall; low fog on the floor, textured; a CO2 jet") {
+TEST_CASE("dancers: mirror ball spots on the floor and the wall; low fog on the floor, textured") {
     if (!device()) return;
     const int W = 640, H = 360;
     render::DancerPipeline p(device(), W, H, {});
@@ -295,16 +297,6 @@ TEST_CASE("dancers: mirror ball spots on the floor and the wall; low fog on the 
     CHECK(mean > 60);
     CHECK(sd > 6);
     CHECK(brighter(plain, foggy, 0, wallY, 6) == 0);
-
-    // A CO2 jet behind the dancer, blowing: a white column up the wall's middle.
-    render::DancerStage co2 = base;
-    co2.fx.jets.push_back({0.0f, -1.8f, 0.0f, 0.6f, -1.0f});
-    const auto jet = renderWith(co2);
-    const V3 mid = engine::projectStage(base.cam, {0.0f, 1.2f, -1.8f});
-    const int jx = std::clamp(int(mid.x * W), 0, W - 1), jy = std::clamp(int(mid.y * H), 0, H - 1);
-    INFO("jet " << lum(jet, jx, jy) << " vs " << lum(plain, jx, jy));
-    CHECK(lum(jet, jx, jy) > lum(plain, jx, jy) + 300);
-    CHECK(lum(jet, W / 20, jy) - lum(plain, W / 20, jy) < 10);  // only there
 
     out->release();
     q->release();
@@ -1025,6 +1017,382 @@ TEST_CASE("dancers: drone views" * doctest::skip()) {
         CHECK(render::writePngBgra8(name + "_view.png", views.data(), VW * 2, VH * 2, std::size_t(VW) * 2 * 4));
     }
     view->release();
+    out->release();
+    q->release();
+}
+
+namespace {
+// A cloud of CO2 smoke puffs (co2style linger): `n` puffs of radius `r` scattered in the box [x0, x1] x [y0, y1] x
+// [z0, z1] (seeded), `mass` each, settled (warm, a while old).
+void addPuffs(render::DancerStage& st, int n, float r, float mass, float x0, float x1, float y0, float y1, float z0,
+              float z1) {
+    std::uint32_t h = 12345u;
+    auto rnd = [&h] {
+        h = h * 1664525u + 1013904223u;
+        return float(h >> 8) / float(1u << 24);
+    };
+    for (int i = 0; i < n; ++i) {
+        engine::stagefx::Puff p;
+        p.p = {x0 + (x1 - x0) * rnd(), y0 + (y1 - y0) * rnd(), z0 + (z1 - z0) * rnd()};
+        p.r = r;
+        p.mass = mass;
+        p.age = 10.0f;
+        p.cold = 0.2f;
+        p.seed = rnd();
+        st.fx.puffs.push_back(p);
+    }
+    st.fx.grid.assign(std::size_t(engine::stagefx::kGridW * engine::stagefx::kGridH), 0.0f);
+    st.fx.gridX0 = -float(st.cam.halfWidth) * 1.6f;
+    st.fx.gridX1 = float(st.cam.halfWidth) * 1.6f;
+    st.fx.gridZ0 = -2.0f;
+    st.fx.gridZ1 = 2.0f;
+}
+// The smoke a CO2 blast leaves `seconds` after it fired (engine::stagefx::Fog, the stage of `st`).
+std::vector<engine::stagefx::Puff> blastPuffs(const render::DancerStage& st, double seconds, int blasts = 1) {
+    engine::stagefx::Fog f;
+    engine::stagefx::Stage s;
+    s.halfWidth = float(st.cam.halfWidth);
+    s.eyeZ = st.cam.eye.z;
+    double beat = 0.5;
+    for (int b = 0; b < blasts; ++b) {
+        f.fireCo2();
+        const double gap = b + 1 < blasts ? 6.0 : seconds;
+        for (int i = 0; i < int(std::lround(gap * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            f.step(1.0 / 60.0, beat, 2.0, s, st.bodies.data(), st.bodyCount);
+        }
+    }
+    return f.puffs();
+}
+}  // namespace
+
+TEST_CASE("dancers: CO2 smoke puffs show where they are, soft, never darken; off exactly as before") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(1, W, H, 1.0f);
+    std::uint8_t bg = 12;
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, bg, bg, bg);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto lumAt = [&](const std::vector<std::uint8_t>& v, int x, int y) {
+        const std::size_t i = std::size_t((std::clamp(y, 0, H - 1) * W + std::clamp(x, 0, W - 1)) * 4);
+        return int(v[i]) + int(v[i + 1]) + int(v[i + 2]);
+    };
+    auto lum = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        return lumAt(v, int(s.x * W), int(s.y * H));
+    };
+    // The mean change over the cloud's middle (a grid of points at z -1.2).
+    auto gain = [&](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+        double g = 0;
+        int n = 0;
+        for (float x = -1.3f; x <= -0.5f; x += 0.1f)
+            for (float y = 1.7f; y <= 2.7f; y += 0.1f, ++n) g += lum(b, {x, y, -1.2f}) - lum(a, {x, y, -1.2f});
+        return g / n;
+    };
+    const auto plain = renderWith(base);
+    render::DancerStage st = base;
+    addPuffs(st, 60, 0.45f, 0.6f, -1.6f, -0.2f, 1.4f, 3.0f, -1.6f, -0.8f);
+    const auto smoky = renderWith(st);
+    // Over the cloud (dark visuals behind): lighter.
+    const double over = gain(plain, smoky);
+    INFO("smoke over dark visuals: +" << over);
+    CHECK(over > 40);
+    // Elsewhere: as it was.
+    CHECK(std::abs(lum(smoky, {1.2f, 2.2f, -1.2f}) - lum(plain, {1.2f, 2.2f, -1.2f})) < 4);
+    CHECK(std::abs(lum(smoky, {0.8f, 0.3f, 0.5f}) - lum(plain, {0.8f, 0.3f, 0.5f})) < 4);
+    // Soft, billowy: not one flat color over the cloud.
+    {
+        double s = 0, s2 = 0;
+        int n = 0;
+        for (float x = -1.2f; x <= -0.6f; x += 0.02f, ++n) {
+            const double d = lum(smoky, {x, 2.2f, -1.2f});
+            s += d;
+            s2 += d * d;
+        }
+        const double sd = std::sqrt(std::max(0.0, s2 / n - (s / n) * (s / n)));
+        INFO("spread across the cloud " << sd);
+        CHECK(sd > 4);
+    }
+    // Never a dark smear: over bright visuals it is not darker (thin smoke glows with the light behind it).
+    bg = 200;
+    const auto brightPlain = renderWith(base);
+    const auto brightSmoky = renderWith(st);
+    const double overBright = gain(brightPlain, brightSmoky);
+    INFO("smoke over bright visuals: " << overBright);
+    CHECK(overBright > -12);
+    bg = 12;
+    // Behind the dancer: hidden by the dancer (soft particles: the stage's distance), not drawn over it.
+    {
+        const auto& body = base.bodies[0];
+        const V3 chest{body.rootFloor.x, 0.75f, body.rootFloor.z};
+        render::DancerStage behind = base;
+        addPuffs(behind, 6, 0.3f, 1.0f, chest.x - 0.05f, chest.x + 0.05f, 0.7f, 0.8f, chest.z - 1.0f, chest.z - 0.9f);
+        render::DancerStage before = base;
+        addPuffs(before, 6, 0.3f, 1.0f, chest.x - 0.05f, chest.x + 0.05f, 0.7f, 0.8f, chest.z + 0.9f, chest.z + 1.0f);
+        const auto b = renderWith(behind), f = renderWith(before);
+        const V3 s = engine::projectStage(base.cam, chest);
+        const int cx = int(s.x * W), cy = int(s.y * H);
+        int changedBehind = 0, changedBefore = 0;
+        for (int dy = -3; dy <= 3; ++dy)
+            for (int dx = -3; dx <= 3; ++dx) {
+                changedBehind += std::abs(lumAt(b, cx + dx, cy + dy) - lumAt(plain, cx + dx, cy + dy)) > 6;
+                changedBefore += std::abs(lumAt(f, cx + dx, cy + dy) - lumAt(plain, cx + dx, cy + dy)) > 6;
+            }
+        INFO("the dancer's chest changed: smoke behind " << changedBehind << ", in front " << changedBefore);
+        CHECK(changedBehind <= 2);
+        CHECK(changedBefore > 30);
+    }
+    // A real blast, a second in (the jets blowing), three (the heads up high) and twelve (on the floor): drawn.
+    for (double t : {1.0, 3.0, 12.0}) {
+        render::DancerStage blast = base;
+        blast.fx.puffs = blastPuffs(base, t);
+        addPuffs(blast, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        REQUIRE(!blast.fx.puffs.empty());
+        const auto v = renderWith(blast);
+        long long sum = 0, sum0 = 0;
+        for (int y = 0; y < H; y += 2)
+            for (int x = 0; x < W; x += 2) {
+                sum += lumAt(v, x, y);
+                sum0 += lumAt(plain, x, y);
+            }
+        INFO(t << " s after a blast: mean " << double(sum) / (W * H / 4) << " vs " << double(sum0) / (W * H / 4));
+        CHECK(sum > sum0 + (W * H / 4) * 10);
+    }
+    // Off (no puffs): exactly as before.
+    st.fx.puffs.clear();
+    st.fx.grid.clear();
+    CHECK(renderWith(st) == plain);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: CO2 smoke settled on the lit disco floor colors it without blowing it out") {
+    // Peter 2026-12-01: "when this new CO2 descends on top of the disco floor ... it gets quite bright". Measured live
+    // then: the floor's mean went from 52 to 164 of 255 with 13 % of it blown out (stacked puffs added up to nearly
+    // twice their light, and the tiles lit them at 1.5).
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);  // the disco floor fully lit, nobody on it
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    const auto plain = renderWith(base);
+    render::DancerStage st = base;
+    // A dense, settled bank on the floor: many overlapping puffs low over it.
+    addPuffs(st, 260, 0.4f, 0.8f, -2.2f, 2.2f, 0.05f, 0.7f, -1.6f, 0.4f);
+    const auto smoky = renderWith(st);
+    // The floor's part of the frame (below the floor's back edge).
+    const int y0 = int(engine::projectStage(base.cam, {0.0f, 0.0f, -1.6f}).y * H) + 4;
+    double meanPlain = 0, meanSmoky = 0;
+    int n = 0, blown = 0, blownPlain = 0;
+    for (int y = std::max(0, y0); y < H; ++y)
+        for (int x = 0; x < W; ++x, ++n) {
+            const std::size_t i = std::size_t((y * W + x) * 4);
+            meanPlain += (plain[i] + plain[i + 1] + plain[i + 2]) / 3.0;
+            meanSmoky += (smoky[i] + smoky[i + 1] + smoky[i + 2]) / 3.0;
+            blown += std::max({smoky[i], smoky[i + 1], smoky[i + 2]}) >= 250;
+            blownPlain += std::max({plain[i], plain[i + 1], plain[i + 2]}) >= 250;
+        }
+    REQUIRE(n > 0);
+    meanPlain /= n;
+    meanSmoky /= n;
+    INFO("floor mean " << meanPlain << " -> " << meanSmoky << ", blown " << blownPlain << " -> " << blown << " of " << n);
+    CHECK(meanSmoky > meanPlain + 5);           // it shows, lit
+    CHECK(meanSmoky < meanPlain * 1.8 + 20);    // ... without piling up past its own light
+    CHECK(blown <= blownPlain + n / 200);       // nothing more blown out (half a percent at most)
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: CO2 smoke puffs cost at 1920x1080 (five dancers)") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    fill(out, 40, 80, 120);
+    render::DancerStage st = stageWith(5, W, H, 1);
+    auto measure = [&](const render::DancerStage& s, double* worst = nullptr) {
+        double sum = 0, most = 0;
+        int n = 0;
+        for (int f = 0; f < 40; ++f) {
+            NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+            const double ms = encodeOnce(p, q, out, s);
+            if (f >= 8) {
+                sum += ms;
+                most = std::max(most, ms);
+                ++n;
+            }
+            pool->release();
+        }
+        if (worst) *worst = most;
+        return sum / n;
+    };
+    const double without = measure(st);
+    // Through a blast's life (the jets, the clouds coming down, on the floor) and blast after blast.
+    double total = 0, worstExtra = 0;
+    int n = 0;
+    std::string where;
+    for (auto [t, blasts] : {std::pair{1.0, 1}, {3.0, 1}, {6.0, 1}, {9.0, 1}, {14.0, 1}, {25.0, 1}, {3.0, 3}, {9.0, 3}}) {
+        render::DancerStage s = st;
+        s.fx.puffs = blastPuffs(st, t, blasts);
+        addPuffs(s, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        double worst = 0;
+        const double ms = measure(s, &worst);
+        MESSAGE("  " << blasts << " blast(s), " << t << " s on: " << s.fx.puffs.size() << " puffs, " << ms - without
+                     << " ms more (worst frame " << worst << ")");
+        if (blasts == 1) {
+            total += ms - without;
+            ++n;
+        }
+        worstExtra = std::max(worstExtra, ms - without);
+    }
+    MESSAGE("1920x1080, 5 dancers: " << without << " ms GPU; the CO2 smoke " << total / n << " ms more on average over a "
+                                     << "blast's life, at most " << worstExtra);
+    // Lasers lighting it: 33 beams (three fans of 11, as Fan) through a blast's clouds coming down.
+    {
+        render::DancerStage s = st;
+        s.fx.puffs = blastPuffs(st, 9.0, 1);
+        addPuffs(s, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        const double smokeOnly = measure(s);
+        for (int pr = 0; pr < 3; ++pr)
+            for (int i = 0; i < 11; ++i) {
+                engine::stagefx::Streak l;
+                l.kind = engine::stagefx::Streak::Laser;
+                l.a = {-1.2f + 1.2f * float(pr), 2.4f, -1.9f};
+                l.b = {-3.0f + 0.6f * float(i) + 0.3f * float(pr), 0.0f, 2.0f};
+                l.widthA = l.widthB = 0.006f;
+                l.color = {0.1f, 1.0f, 0.2f};
+                l.bright = 1.0f;
+                s.fx.streaks.push_back(l);
+            }
+        double worst = 0;
+        const double withLasers = measure(s, &worst);
+        render::DancerStage noSmoke = st;
+        noSmoke.fx.streaks = s.fx.streaks;
+        const double lasersOnly = measure(noSmoke);
+        MESSAGE("  33 laser beams in the smoke: " << withLasers - smokeOnly - (lasersOnly - without)
+                                                 << " ms more than the smoke and the beams apart (worst frame " << worst << ")");
+        PERF_BUDGET(withLasers - smokeOnly - (lasersOnly - without) < 1.5);  // about .8 here; loose (shared GPU)
+    }
+    PERF_BUDGET(total / n < 1.5);  // loose (shared GPU)
+    PERF_BUDGET(worstExtra < 3.0);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: lasers light the CO2 smoke in their color along their line; smoke in front hides a beam") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto px = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{v[i + 2], v[i + 1], v[i]};  // r, g, b
+    };
+    auto beam = [](V3 a, V3 b) {
+        engine::stagefx::Streak l;
+        l.kind = engine::stagefx::Streak::Laser;
+        l.a = a;
+        l.b = b;
+        l.widthA = l.widthB = 0.006f;
+        l.color = {0.1f, 1.0f, 0.2f};
+        l.bright = 1.0f;
+        return l;
+    };
+    // A green beam straight through a cloud (z -1.2, the cloud -1.6 .. -.8).
+    render::DancerStage smoke = base;
+    addPuffs(smoke, 60, 0.45f, 0.6f, -1.6f, -0.2f, 1.4f, 3.0f, -1.6f, -0.8f);
+    render::DancerStage lit = smoke;
+    lit.fx.streaks.push_back(beam({-2.2f, 2.2f, -1.2f}, {1.8f, 2.2f, -1.2f}));
+    const auto s0 = renderWith(smoke), s1 = renderWith(lit);
+    // Near its line in the cloud: the smoke glows green (more green than red or blue added), over a band, not a hairline.
+    int near = 0, nearRB = 0;
+    for (float x = -1.2f; x <= -0.6f; x += 0.1f)
+        for (float dy : {-0.05f, 0.0f, 0.05f}) {
+            const auto a = px(s0, {x, 2.2f + dy, -1.2f}), b = px(s1, {x, 2.2f + dy, -1.2f});
+            near += b[1] - a[1];
+            nearRB += (b[0] - a[0]) + (b[2] - a[2]);
+        }
+    near /= 21;
+    nearRB /= 42;
+    // Far from it (half a unit below, still in the cloud): hardly any.
+    int far = 0;
+    for (float x = -1.2f; x <= -0.6f; x += 0.1f) {
+        const auto a = px(s0, {x, 1.7f, -1.2f}), b = px(s1, {x, 1.7f, -1.2f});
+        far += std::abs(b[1] - a[1]);
+    }
+    far /= 7;
+    INFO("green added near the beam in the smoke " << near << " (red / blue " << nearRB << "), far from it " << far);
+    CHECK(near > 40);
+    CHECK(near > 3 * nearRB);
+    CHECK(far < 6);
+    // A beam behind a cloud (z -1.9, the cloud -.6 .. .2 in front of it): hidden by it, not brightened.
+    render::DancerStage behind = base;
+    behind.fx.streaks.push_back(beam({-2.2f, 1.6f, -1.9f}, {1.8f, 1.6f, -1.9f}));
+    render::DancerStage behindSmoke = behind;
+    addPuffs(behindSmoke, 60, 0.4f, 1.0f, -1.4f, -0.2f, 1.2f, 2.0f, -0.6f, 0.2f);
+    render::DancerStage cloudOnly = base;
+    addPuffs(cloudOnly, 60, 0.4f, 1.0f, -1.4f, -0.2f, 1.2f, 2.0f, -0.6f, 0.2f);
+    const auto b0 = renderWith(behind), b1 = renderWith(behindSmoke), c1 = renderWith(cloudOnly);
+    int clear = 0, hidden = 0;
+    for (float x = -1.0f; x <= -0.6f; x += 0.05f) {
+        clear += px(b0, {x, 1.6f, -1.9f})[1] - 12;
+        hidden += px(b1, {x, 1.6f, -1.9f})[1] - px(c1, {x, 1.6f, -1.9f})[1];
+    }
+    INFO("the beam's green: in clear air " << clear << ", behind the cloud " << hidden);
+    CHECK(clear > 300);
+    CHECK(hidden < clear / 3);
+    // Green beams through fresh white smoke stay green (Peter 2026-12-01: "the lasers through the smoke seem to blow
+    // out as white when the lasers are green"): a fan of five bright beams crossing a fresh, thick, white cloud.
+    render::DancerStage fresh = base;
+    addPuffs(fresh, 80, 0.45f, 1.2f, -1.6f, -0.2f, 1.4f, 3.0f, -1.6f, -0.8f);
+    for (auto& pf : fresh.fx.puffs) {
+        pf.cold = 1.0f;
+        pf.age = 0.5f;
+    }
+    render::DancerStage fan = fresh;
+    for (int k = 0; k < 5; ++k) {
+        auto l = beam({-2.4f, 2.6f, -1.2f}, {1.8f, 1.9f + 0.04f * float(k), -1.2f});
+        l.bright = 2.5f;
+        fan.fx.streaks.push_back(l);
+    }
+    const auto f0 = renderWith(fresh), f1 = renderWith(fan);
+    int litPx = 0, white = 0, greenest = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const std::size_t i = std::size_t((y * W + x) * 4);
+            const int r = f1[i + 2], g = f1[i + 1], b = f1[i];
+            if (int(g) - int(f0[i + 1]) < 40) continue;  // where the beams light it
+            ++litPx;
+            white += std::min({r, g, b}) >= 225;
+            greenest = std::max(greenest, g - std::max(r, b));
+        }
+    INFO("green beams in white smoke: " << litPx << " pixels lit, " << white << " white, most green over red / blue "
+                                        << greenest);
+    REQUIRE(litPx > 200);
+    CHECK(white * 100 <= litPx);  // 1 % at most
+    CHECK(greenest > 80);
     out->release();
     q->release();
 }

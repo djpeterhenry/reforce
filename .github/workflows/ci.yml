@@ -27,8 +27,12 @@ jobs:
           path: build/_deps/*-src
           key: deps-${{ runner.os }}-${{ hashFiles('cmake/*.cmake', 'CMakeLists.txt') }}
 
+      - name: Install Ninja
+        # (The build refuses Apple's make 3.81: it misses edits made in the same second as a compile.)
+        run: command -v ninja >/dev/null || brew install ninja
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: scripts/configure.sh build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
       - name: Build
         run: cmake --build build -j "$(sysctl -n hw.ncpu)"

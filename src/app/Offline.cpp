@@ -59,6 +59,16 @@ int runOffline(MTL::Device* device, unsigned width, unsigned height, const Offli
         if (f == 0 && opts.seedNoise) vis.seedNoise(cmd);
         director.step(cmd, t, af);
         director.colorize(cmd, target);
+        if (vis.beatFlashOn()) {  // the sync test flash (beat or audio), as the live frame has it (App.cpp)
+            const double g = vis.beatFlashLevel();
+            MTL::RenderPassDescriptor* rp = MTL::RenderPassDescriptor::renderPassDescriptor();
+            MTL::RenderPassColorAttachmentDescriptor* att = rp->colorAttachments()->object(0);
+            att->setTexture(target);
+            att->setLoadAction(MTL::LoadActionClear);
+            att->setStoreAction(MTL::StoreActionStore);
+            att->setClearColor(MTL::ClearColor(g, g, g, 1.0));
+            render::makeRenderEncoder(cmd, rp)->endEncoding();
+        }
         const bool save = !opts.outDir.empty() &&
                           (opts.saveFrames.count(f) || (opts.saveEvery > 0 && (f + 1) % opts.saveEvery == 0) ||
                            (opts.saveFrames.empty() && opts.saveEvery <= 0 && f == opts.frames - 1));

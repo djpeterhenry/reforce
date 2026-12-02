@@ -978,8 +978,8 @@ void Visualizer::stepStageFx(double t) {
     }
     render::StageFxView& fx = stage_.fx;
     fx.ballRadius = 0;
-    fx.fogDensity = fx.fogLinger = 0;
-    fx.jets.clear();
+    fx.fogDensity = 0;
+    fx.puffs.clear();
     fx.streaks.clear();
     fx.lights.clear();
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() &&
@@ -1072,14 +1072,17 @@ void Visualizer::stepStageFx(double t) {
     if (fog_.active()) {
         fx.fogCover = fog_.cover();
         fx.fogDensity = fog_.density();
-        fx.fogLinger = fog_.linger();
         fx.fogTime = float(fog_.time());
         fx.grid = fog_.cleared();
         fx.gridX0 = fog_.gridX0();
         fx.gridX1 = fog_.gridX1();
         fx.gridZ0 = fog_.gridZ0();
         fx.gridZ1 = fog_.gridZ1();
-        fog_.jets(fx.jets);
+        // The CO2 smoke puffs.
+        if (fog_.puffsActive()) {
+            fx.puffs = fog_.puffs();
+            fx.puffTime = float(std::fmod(fog_.puffTime(), 3600.0));
+        }
     }
 }
 
