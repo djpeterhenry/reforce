@@ -287,17 +287,18 @@ void Visualizer::startGuests(double t) {
         guestsMinutesSent_ = guestsMinutes_;
     }
     web::GuestFeed::Batch batch = guestFeed_->take();
+    const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::system_clock::now().time_since_epoch()).count();
     for (const web::GuestArrival& a : batch.arrivals) {
         if (!guestsOn_) continue;
         guestNames_[a.id] = a.name;
+        guestTagged_[a.id] = nowMs;
         if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), a.id) != guestsBlocked_.end()) {
             rlog("[reforce] guest \"%s\" checked in (blocked: not shown)\n", a.name.c_str());
             continue;
         }
         if (guestBook_ && !guestsTest_) {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::system_clock::now().time_since_epoch()).count();
-            const std::string err = guestBook_->save(a.id, a.name, a.sceneText, std::int64_t(now));
+            const std::string err = guestBook_->save(a.id, a.name, a.sceneText, nowMs);
             if (!err.empty()) rlog("[reforce] guest \"%s\" not saved: %s\n", a.name.c_str(), err.c_str());
         }
         const scene::SceneFile file = scene::parseSceneText(a.sceneText);
@@ -330,13 +331,24 @@ void Visualizer::startGuests(double t) {
         startDancerSpec(std::move(spec), t, stay);
     }
     // Social settings: the latest for everyone on the floor (the service sends them all with every poll).
+    // A change from the last list is that guest's tap (the first list after a start is only what was set before).
     if (batch.hasSocial) {
-        guestSocial_.clear();
-        for (const auto& s : batch.social) guestSocial_[s.id] = s;
+        std::map<std::string, web::GuestSocial> next;
+        for (const auto& s : batch.social) {
+            if (guestSocialSeen_) {
+                auto was = guestSocial_.find(s.id);
+                if (was == guestSocial_.end() || was->second.vibe != s.vibe || was->second.with != s.with)
+                    guestTagged_[s.id] = nowMs;
+            }
+            next[s.id] = s;
+        }
+        guestSocial_ = std::move(next);
+        guestSocialSeen_ = true;
     }
     // Messages: a speech bubble over the guest's dancer (who arrives in this batch or is on stage already).
     for (const web::GuestMessage& m : batch.messages) {
         if (!guestsOn_) continue;
+        guestTagged_[m.id] = nowMs;
         if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), m.id) != guestsBlocked_.end()) continue;
         auto run = std::find_if(liveDancers_.begin(), liveDancers_.end(),
                                 [&](const auto& d) { return !d->leaving() && d->spec().guestId == m.id; });
@@ -352,15 +364,24 @@ void Visualizer::startGuests(double t) {
         guestBubbles_.push_back({r, m.text, t});
     }
     // Requests (docs/guests.md): "bust" ("Bust a move") gives the guest's dancer two break routines with floor
-    // work), ignored for a guest not on the floor; "heart" floats a bubble heart up (stepGuestHearts). Other kinds are
-    // ignored.
+    // work), ignored for a guest not on the floor; "heart" floats a bubble heart up (stepGuestHearts); "leave" sends
+    // their dancer off, waving (as Send off). Other kinds are ignored.
     for (const web::GuestRequest& q : batch.requests) {
+        if (guestsOn_) guestTagged_[q.id] = nowMs;
+        if (guestsOn_ && q.kind == "leave") {
+            for (auto& d : liveDancers_)
+                if (!d->leaving() && d->spec().guestId == q.id) {
+                    rlog("[reforce] guest \"%s\" leaves the floor (from the page)\n", d->name().c_str());
+                    d->leave(std::max(0.0, lastDanceT_), stage_.beat, 2.0);
+                }
+            continue;
+        }
         if (guestsOn_ && q.kind == "heart") {
             // A heart, from anyone signed up (on stage or not): over their dancer if they are on, else the corner.
             if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), q.id) != guestsBlocked_.end()) continue;
             auto on = std::find_if(liveDancers_.begin(), liveDancers_.end(),
                                    [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
-            heartQueue_.push_back(on == liveDancers_.end() ? nullptr : on->get());
+            queueHearts(on == liveDancers_.end() ? nullptr : on->get());
             rlog("[reforce] guest heart (%s)\n", on == liveDancers_.end() ? "from the corner" : (*on)->name().c_str());
             continue;
         }
@@ -818,7 +839,19 @@ void Visualizer::stepGuestHearts(double t) {
     // 3D space (Peter 2026-11-28: "in the same 3D space as the dancers"): a heart is its dancer's size on screen (one
     // at the back smaller, rising slower) and keeps that dancer's stage depth (Bubble::tag), so it goes behind the
     // dancers nearer the camera and in front of the others (colorize: two passes). From the corner: front of stage.
-    for (const engine::DancerRun* run : heartQueue_) {
+    // Due now: the first of a send at once, the others kHeartGap apart (their dancer looked up again when they blow:
+    // gone from the stage by then, from the corner).
+    std::vector<std::pair<const engine::DancerRun*, bool>> due;  // (its dancer, the first of its send)
+    for (HeartDue& h : heartQueue_) {
+        if (h.at < 0) h.at = t + h.nth * kHeartGap;
+        if (h.at > t) continue;
+        const bool here = h.run && std::any_of(liveDancers_.begin(), liveDancers_.end(),
+                                               [&](const auto& d) { return d.get() == h.run; });
+        due.emplace_back(here ? h.run : nullptr, h.nth == 0);
+    }
+    heartQueue_.erase(std::remove_if(heartQueue_.begin(), heartQueue_.end(), [&](const HeartDue& h) { return h.at <= t; }),
+                      heartQueue_.end());
+    for (const auto& [run, first] : due) {
         ++heartCount_;
         const double j = std::fmod(double(heartCount_) * 0.618034, 1.0);
         double x = A * (0.84 + 0.1 * j), y = 1.06;
@@ -846,15 +879,14 @@ void Visualizer::stepGuestHearts(double t) {
         }
         const double r = (38.0 + 14.0 * j) / 1080.0 * size;
         const std::uint32_t id = guestHearts_->blowHeart(x, y, r, (j - 0.5) * 0.1 * size, -(0.1 + 0.05 * j) * size, depth);
-        // The drone turns to look (droneheart): at the newest heart from someone on stage, and them.
-        if (droneHearts_ && run && id && drone_.active() && drone_.phase() != engine::drone::Drone::Phase::Leaving) {
+        // The drone turns to look (droneheart): at the newest send from someone on stage (its first heart), and them.
+        if (droneHearts_ && first && run && id && drone_.active() && drone_.phase() != engine::drone::Drone::Phase::Leaving) {
             droneGlanceRun_ = run;
             droneGlanceHeart_ = id;
             drone_.glance();
             rlog("[reforce] drone: a look at %s (heart)\n", run->name().c_str());
         }
     }
-    heartQueue_.clear();
     const engine::bubbles::Controls& c = preset.controls;
     const scene::SyncInput s = syncInput();
     engine::bubbles::Clock k;
@@ -1067,19 +1099,18 @@ void Visualizer::stepStageFx(double t) {
     }
     fxDrop_ = s.drop;
     laserDropBeat_ = beat;
-    if ((laserByDrop_ || sheetByDrop_) && beat >= laserDropUntil_) {
-        // Fading out in the drop's color.
-        if (laserByDrop_) {
-            laserByDrop_ = false;
-            laserDropFade_ = true;
-            lasers_.set(false);
-        }
-        if (sheetByDrop_) {
-            sheetByDrop_ = false;
-            sheetDropFade_ = true;
-            sheets_.set(false);
-        }
+    // Off at the end of their run, fading out in the drop's color.
+    if (laserByDrop_ && beat >= laserDropUntil_) {
+        laserByDrop_ = false;
+        laserDropFade_ = true;
+        lasers_.set(false);
         rlog("[reforce] lasers off: %d bars after the drop\n", kLaserDropBars);
+    }
+    if (sheetByDrop_ && beat >= laserDropUntil_) {
+        sheetByDrop_ = false;
+        sheetDropFade_ = true;
+        sheets_.set(false);
+        rlog("[reforce] laser sheets off: %d bars after the drop\n", kLaserDropBars);
     }
 
     ball_.step(dt, beat, bps, st);

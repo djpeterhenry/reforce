@@ -13,6 +13,7 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, do
 
 const DropState& DropDetector::update(double dt, const BeatClockState& clock, const DropInput& in) {
     fired_ = false;
+    firedByHand_ = false;
     const double low = std::isfinite(in.low) && in.low > 0 ? in.low : 0.0;
     if (!(dt >= 0) || !std::isfinite(dt)) dt = 0;
     // The beat count: the clock's when it has a source, else our own at 120 BPM. A new source restarts the
@@ -32,6 +33,7 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
     state_.drop *= std::exp(-dt / std::max(0.1, 4.0 * 60.0 / bpm_));
 
     const long long b = (long long)std::floor(beat_);
+    bool newBeat = false;
     if (!have_) {
         curBeat_ = b;
         have_ = true;
@@ -39,6 +41,7 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
         count_ = 0;
     }
     if (b != curBeat_) {
+        newBeat = true;
         if (count_ > 0 && b > curBeat_ && b - curBeat_ <= 8) endBeat(sum_ / count_, kick_);
         curBeat_ = b;
         sum_ = kick_ = 0;
@@ -61,6 +64,14 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
         haveBands_ = true;
     }
     ema_ += (1.0 - std::exp(-2.0 * dt * bpm_ / 60.0)) * (low - ema_);  // time constant: half a beat
+
+    // A drop by hand (trigger): on the beat line.
+    if (triggerPending_ && newBeat) {
+        triggerPending_ = false;
+        firedByHand_ = true;
+        fire();
+        return state_;
+    }
 
     // With bar lines (Link) a drop lands on a downbeat (the first barGate beats of a bar) and, with phrase lines, on
     // every phraseBars-th bar of the phrase.

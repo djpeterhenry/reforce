@@ -116,6 +116,10 @@ public:
     const DropState& state() const { return state_; }
     // True on the step a drop fired.
     bool dropped() const { return fired_; }
+    // A drop by hand (Peter 2026-12-03: the control panel's Drop button): fires on the next beat line, as if heard
+    // (the pulse, the count, the rest after it). byHand(): the drop that just fired was one.
+    void trigger() { triggerPending_ = true; }
+    bool byHand() const { return fired_ && firedByHand_; }
 
 private:
     static constexpr int kRecent = 16;  // beats of history (4 bars)
@@ -135,6 +139,7 @@ private:
     long long curBeat_ = 0;
     bool have_ = false;
     bool fired_ = false;
+    bool triggerPending_ = false, firedByHand_ = false;
     // This beat.
     double sum_ = 0, kick_ = 0, prevLow_ = 0;  // low end sum, kick (the low end's rises)
     int count_ = 0;

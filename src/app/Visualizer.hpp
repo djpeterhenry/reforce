@@ -489,7 +489,18 @@ private:
     static constexpr double kHeartToward = 0.2;  // stage units a second a heart comes towards the camera
     static constexpr float kHeartFront = 2.2f;    // ... up to this stage depth (the floor's front is kFloorZMax, .3)
     std::shared_ptr<engine::bubbles::Sim> guestHearts_;
-    std::vector<const engine::DancerRun*> heartQueue_;  // to blow in this step (nullptr: from the corner)
+    // A heart sent is kHeartsPerSend of them (Peter 2026-12-03: "3 heart bubbles"), kHeartGap s apart.
+    static constexpr int kHeartsPerSend = 3;
+    static constexpr double kHeartGap = 0.3;
+    struct HeartDue {
+        const engine::DancerRun* run = nullptr;  // over this dancer (nullptr: from the corner; checked still on stage)
+        int nth = 0;                             // its place in the send (0 blows at once)
+        double at = -1;                          // when it blows (-1: set on the next step, t + nth x kHeartGap)
+    };
+    std::vector<HeartDue> heartQueue_;
+    void queueHearts(const engine::DancerRun* run) {
+        for (int i = 0; i < kHeartsPerSend; ++i) heartQueue_.push_back({run, i, -1});
+    }
     std::uint64_t heartCount_ = 0;
     bool heartsShow_ = false;
     std::vector<std::array<float, 2>> heartsAt_;  // per bubble of guestHearts_: render::BubbleOcclusion::at
@@ -741,6 +752,11 @@ private:
     std::map<std::string, std::string> guestNames_; // guest id -> name, as seen this session (the panel)
     // Social settings from the guest page (web::GuestSocial: Solo / Mingle / Crew, who to dance with), by guest id.
     std::map<std::string, web::GuestSocial> guestSocial_;
+    bool guestSocialSeen_ = false;                  // a social list came in already (later ones' changes are taps)
+    // When each guest last did something from the page (Peter 2026-12-02: "how long ago each dancer actually 'tagged'
+    // themselves in by any means or interaction"): a check-in, a message, a request (bust, heart, leave) or a change of
+    // Solo / Mingle / Crew or who with; ms since 1970, this session (else their last check-in in the guest book).
+    std::map<std::string, std::int64_t> guestTagged_;
     std::vector<std::string> guestFloorSent_;       // the guests on stage as last told to the feed
     std::string guestBustSent_;                     // their busts as last told (web::bustParam)
     bool guestsTest_ = false;                       // --guests-url: nothing saved

@@ -200,7 +200,7 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         return !value.empty() && end && !*end && std::isfinite(out) && out >= lo && out <= hi;
     };
     double v = 0;
-    if (key == "phrasenow") return {};
+    if (key == "phrasenow" || key == "drop") return {};
     if (key == "dropverdict") {
         const auto eq = value.find('=');
         const std::string id = value.substr(0, eq), v = eq == std::string::npos ? std::string() : value.substr(eq + 1);

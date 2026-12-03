@@ -604,7 +604,9 @@ and if there's no room yet it starts on the next 4- or 8-bar point; docs/dancers
 moves held still, room to go down"), **Bust a move** on each dancer in the list (from their next 8-bar point two
 whole break routines with floor work, 32 bars, whatever their style, then their own moves again; the ones they were
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
-page), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
+page; each row shows the dancer's name and style, a stream guest's how long ago they last tagged in from the guest
+page (a check-in, a change of their dancer, stay, style or Solo / Mingle / Crew, a message, a heart, a bust), and what
+they are doing under it; stream guests can also leave the floor themselves from the page), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
 confetti lands on the floor and stays, feet kick it up; balloons float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
 sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
 **Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a
@@ -619,7 +621,8 @@ beat; `beatset sheets on|off`, not saved), **Sparks** (cold-spark fountains, fiv
 from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
 drops** (`beatset sparkdrops on|off`, on to start, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
 random color, a different one each drop, fading out in it: the beams, the sheets or both, a different pick each drop;
-lasers or sheets turned on by hand stay as they are;
+lasers or sheets turned on by hand stay as they are; during a run its Lasers / Sheets button is lit with a dashed
+edge, and pressing it turns them off;
 `beatset laserdrops on|off`, on to start, not saved),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
@@ -640,8 +643,8 @@ one after another a sixteenth apart, four such sweeps, one every two beats from 
 hears fires them; `beatset co2drops on|off`, on to start, not saved). The jets blow out puffs of smoke, and the same
 smoke slows, curls over, sinks and spreads out over the floor in billowing clouds around the dancers, thinning away
 over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
-**♥** on each dancer in the list (a soap-bubble heart floats up from over them, as when a guest taps "Send a
-heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
+**♥** on each dancer in the list (three soap-bubble hearts float up from over them, 0.3 s apart, as when a guest taps
+"Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);
 Hide dancers (beatset `dancehide`, not saved) fades the stage out while it keeps going;
@@ -734,6 +737,10 @@ shows its type as a small emoji (🌀 FlowField, 〰️ WaveShape, 🎨 ColorMap
 movie sprite, 🧊 Object, 💃 Dancer; the full name is in its tooltip), and the bar stays at the top under the top bar
 while you scroll (on a phone it is one line that scrolls sideways). Saved in
 settings.json as `reforce.Favorites` (`layer:id; layer:id`, e.g. `sprite:External/images/  dj peter henry`).
+The bar ends with two buttons that are always there: **Drop!** (Peter 2026-12-03) makes a drop on the next beat, as if
+the beat tracker heard one: the Drop switch's visual change, CO2, sparks and lasers on drops, the dancers' drop moves
+(`beatset drop`; it is not added to the Rhythm card's list of detected drops and does not move the phrase lines), and
+**Clear sprites and objects** fades out every sprite (movie sprites included) and every object (quick fade).
 The Sprites list also shows the extra sprite folder (`reforce.ExternalSpritesDir`, ids `External/...`).
 
 ## Skip list (scenes reforce never uses)

@@ -102,7 +102,12 @@ void Visualizer::stepBeatClock(double t, const audio::AudioFrame* audio) {
     if (ps.on && (ps.how == "deck" || ps.aligned)) din.phraseOrigin = ps.origin;
     din.gridOrigin = songGridOrigin(s);
     drop_.update(beatClockDt_, s, din);
-    if (drop_.dropped()) {
+    if (drop_.dropped() && drop_.byHand()) {
+        // By hand: everything a heard drop does, but not a phrase hint (a tap is rarely on the line) and not in the
+        // Rhythm card's list of detected drops (that is for calling the detector right or wrong).
+        dropPending_ = true;
+        rlog("[reforce] drop #%d by hand (beat %.1f)\n", drop_.state().drops, drop_.state().lastDropBeat);
+    } else if (drop_.dropped()) {
         dropPending_ = true;
         phrase_.hint(drop_.state().lastDropBeat, 2.0);
         rlog("[reforce] drop #%d at %.1f s (beat %.1f)\n", drop_.state().drops, beatClockT_, drop_.state().lastDropBeat);
@@ -269,7 +274,10 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     if (auto e = engine::validateBeatSetting(key, value); !e.empty()) return e;
     const double num = std::strtod(value.c_str(), nullptr);
     sync::PhraseConfig pc = phrase_.config();
-    if (key == "phrasenow") {
+    if (key == "drop") {  // a drop by hand (the panel's Drop!): on the next beat, as if heard
+        drop_.trigger();
+        rlog("[reforce] drop by hand: on the next beat\n");
+    } else if (key == "phrasenow") {
         if (!phrase_.state().on) return "phrasenow: no beat clock";
         phrase_.startNow();
         rlog("[reforce] phrase: starts now (beat %.0f of the phrase)\n", phrase_.state().origin);
@@ -355,7 +363,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
             if (!who) return "danceheart: no dancer \"" + value + "\" on stage";
         }
-        heartQueue_.push_back(who);
+        queueHearts(who);
     } else if (key == "guestsblocked") {
         setGuestsBlocked(value == "none" ? std::string() : value);
     } else if (key == "dancesay") {  // NAME=TEXT: a speech bubble over that dancer, like a guest's message
@@ -556,9 +564,13 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceCo2Drops = co2Drops_;
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
-    r.danceLasers = lasers_.wanted() && !laserByDrop_;  // lit only when on by hand (a drop run shows on Lasers on drops)
+    // Lit whenever on, a drop's run too (Peter 2026-12-02: unlit during a run, pressing Sheets to turn them off turned
+    // them on by hand, and they stayed on for 15 minutes); ...ByDrop marks a drop's run.
+    r.danceLasers = lasers_.wanted();
+    r.danceLasersByDrop = laserByDrop_;
     r.danceLaserColor = laserColor_;
-    r.danceSheets = sheets_.wanted() && !sheetByDrop_;  // (as Lasers: a drop run shows on Lasers on drops)
+    r.danceSheets = sheets_.wanted();
+    r.danceSheetsByDrop = sheetByDrop_;
     r.danceLaserDrops = laserDrops_;
     r.danceLaserDropBars = laserByDrop_ || sheetByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
     r.recentDrops.clear();
@@ -593,8 +605,17 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
             if (engine::dance::clipInfo(i).move == danceTry_) r.danceTry = engine::dance::clipInfo(i).id;
     r.danceMax = danceMaxLive_;
     r.danceRuns.clear();
-    for (const auto& d : liveDancers_)
-        r.danceRuns.push_back({d->seed(), d->name(), d->spec().guestId, d->leaving(), d->inBustMove(stage_.beat)});
+    for (const auto& d : liveDancers_) {
+        const std::string& gid = d->spec().guestId;
+        double tagged = 0;
+        if (!gid.empty()) {
+            if (auto it = guestTagged_.find(gid); it != guestTagged_.end()) tagged = double(it->second);
+            else if (guestBook_)  // (back after a restart, or brought on by hand: their last check-in)
+                for (const auto& g : guestBook_->guests())
+                    if (g.id == gid) tagged = double(g.seen);
+        }
+        r.danceRuns.push_back({d->seed(), d->name(), gid, d->leaving(), d->inBustMove(stage_.beat), tagged});
+    }
     r.guestBook.clear();
     if (guestBook_)
         for (const auto& g : guestBook_->guests())

@@ -342,6 +342,8 @@ struct RhythmState {
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)
     bool danceLasers = false;         // beatset lasers (session only)
     bool danceSheets = false;         // beatset sheets (session only)
+    bool danceLasersByDrop = false;   // ... on because of a drop (off at the end of its run)
+    bool danceSheetsByDrop = false;
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceSparkDrops = false;     // beatset sparkdrops (session only)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
@@ -353,6 +355,7 @@ struct RhythmState {
         std::string name, guest;
         bool leaving = false;
         bool bustMove = false;  // busting a move (beatset dancebust), asked or on
+        double tagged = 0;      // a guest's last tap on the page (check-in, message, request, social), ms since 1970; 0: none
     };
     std::vector<DanceRun> danceRuns;
     // Past stream guests (web/GuestBook) for the Dancers card, newest first, blocked ones left out.

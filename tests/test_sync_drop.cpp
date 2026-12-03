@@ -406,3 +406,29 @@ TEST_CASE("drop: bass slamming back in at 80 % of usual drops on that downbeat (
             CHECK_FALSE((firedAt >= 96.0 && firedAt < 96.75));
     }
 }
+
+TEST_CASE("drop: by hand (trigger) fires on the next beat line, once, and says so") {
+    DropDetector d;
+    reforce::expr::Pcg32 rng(5);
+    const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
+    double beat = 0;
+    for (; beat < 16.3; beat += perStep) d.update(dt, clockAt(beat), bassAt(beat, 1.0, rng));
+    REQUIRE(d.state().drops == 0);
+    d.trigger();
+    double firedAt = -1;
+    int fired = 0;
+    for (; beat < 24; beat += perStep) {
+        d.update(dt, clockAt(beat), bassAt(beat, 1.0, rng));
+        if (d.dropped()) {
+            CHECK(d.byHand());
+            if (fired++ == 0) firedAt = beat;
+        } else {
+            CHECK_FALSE(d.byHand());
+        }
+    }
+    CHECK(fired == 1);
+    CHECK(firedAt >= 17.0);
+    CHECK(firedAt < 17.0 + 2 * perStep);
+    CHECK(d.state().drops == 1);
+    CHECK(d.state().drop < 0.5);  // the pulse decays as a heard drop's
+}

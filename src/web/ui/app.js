@@ -2210,7 +2210,7 @@
           <button class="toggle" id="dnSheets" aria-pressed="false" title="Laser sheets: flat planes of laser light across the room (ceiling, layers, lift, stairs, rock, blades and cross patterns, 4 bars each, a new one on a drop). They glow faintly in the haze, draw a bright line where they cut the dancers and the floor, and light up the CO2 smoke as swirling slices. In the lasers' color. On from the next beat (beatset sheets; not saved)">Sheets</button>
         </div>
         <div class="dn-grid one">
-          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself (their button lit) stay as they are, in your color; pressing Lasers or Sheets during a drop run takes them over (beatset laserdrops; not saved)">On drops</button>
+          <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself stay as they are, in your color. During a drop run its Lasers / Sheets button is lit with a dashed edge: pressing it turns them off (and pressing again turns them on by hand) (beatset laserdrops; not saved)">On drops</button>
         </div>
         <label class="field compact dn-pick" title="The lasers' color: one color, or RGB (the left projector red, the middle green, the right blue). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
           <span>Color</span><select id="dnLaserColor">
@@ -2400,6 +2400,15 @@
       return li;
     }));
   }
+  // "just now", "40 s ago", "12 min ago", "1 h 5 min ago".
+  function agoText(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec < 10) return 'just now';
+    if (sec < 60) return `${sec} s ago`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} min ago`;
+    return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''} ago`;
+  }
   function updateDancers(r, full) {
     updatePastGuests(r);
     const list = $('#dnList');
@@ -2414,7 +2423,15 @@
         list.replaceChildren(...runs.map((d) => {
           const li = document.createElement('li');
           li.className = 'dn-run';
-          li.append(Object.assign(document.createElement('span'), { className: 'dn-what' }));
+          // Who (name, style, when they last tagged in) on a line of its own over what they are doing: the buttons
+          // can't squeeze the name out (Peter 2026-12-02), they wrap under it instead.
+          const text = Object.assign(document.createElement('div'), { className: 'dn-text' });
+          const who = Object.assign(document.createElement('div'), { className: 'dn-who' });
+          who.append(Object.assign(document.createElement('span'), { className: 'dn-name' }),
+            Object.assign(document.createElement('span'), { className: 'dn-tagged',
+              title: 'How long ago they last tagged in from the guest page: checked in, changed their dancer, stay, style or Solo / Mingle / Crew, said something, sent a heart, asked to bust a move' }));
+          text.append(who, Object.assign(document.createElement('div'), { className: 'dn-what' }));
+          li.append(text);
           if (d.id >= 0 && !d.leaving) {
             const off = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Send off',
               title: 'Wave goodbye and leave the stage now' });
@@ -2441,7 +2458,12 @@
         }));
       }
       [...list.children].forEach((li, i) => {
-        setText($('.dn-what', li), r.dancing[i] || '');
+        // r.dancing[i]: "NAME (STYLE): what they are doing".
+        const line = r.dancing[i] || '', run = runs[i] || {};
+        const cut = line.indexOf('): ', (run.name || '').length);
+        setText($('.dn-name', li), cut < 0 ? line : line.slice(0, cut + 1));
+        setText($('.dn-what', li), cut < 0 ? '' : line.slice(cut + 3));
+        setText($('.dn-tagged', li), run.guest && run.tagged > 0 ? agoText(Date.now() - run.tagged) : '');
         const brk = $('.dn-bust', li);
         if (brk) brk.setAttribute('aria-pressed', String(!!(runs[i] && runs[i].bustMove)));
       });
@@ -2492,6 +2514,9 @@
     if (r.danceLaserColor && document.activeElement !== $('#dnLaserColor')) $('#dnLaserColor').value = r.danceLaserColor;
     $('#dnLasers').setAttribute('aria-pressed', String(!!r.danceLasers));
     $('#dnSheets').setAttribute('aria-pressed', String(!!r.danceSheets));
+    // A drop's run: lit, marked (dashed), so pressing turns it off (Peter 2026-12-02).
+    $('#dnLasers').classList.toggle('by-drop', !!r.danceLasersByDrop);
+    $('#dnSheets').classList.toggle('by-drop', !!r.danceSheetsByDrop);
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
@@ -2735,7 +2760,11 @@
     $('#extras').hidden = !extraGrid.children.length;
     setupTabs();
     setupScrollIntent();
-    $('#favClear').addEventListener('click', () => post({ command: 'kill:sprite' }));
+    $('#favDrop').addEventListener('click', () => post({ action: 'beatset', key: 'drop', value: '' }));
+    $('#favClear').addEventListener('click', () => {
+      post({ command: 'kill:sprite' });
+      post({ command: 'kill:object' });
+    });
     setupReview();
     Promise.all([loadFavorites(), loadHidden()]).then(() => {
       renderFavorites();
