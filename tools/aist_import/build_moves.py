@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from aistlib import *
-from retarget import CHANNELS, FLOOR_CHANNELS, CH, ANGLES, retarget, calibrate_head
+from retarget import CHANNELS, FLOOR_CHANNELS, CH, ANGLES, retarget, calibrate_head, pins
 
 SPB = 16          # samples per beat
 KEEP_BASIC = 2    # performances kept per basic choreography
@@ -38,6 +38,10 @@ SEAM = 2.0         # beats over which a loop's end blends into its start (at mos
 TEMPO = (120, 130)  # Peter's usual tempo range (BPM)
 TEMPO_COST = 0.03   # score per BPM outside it (80 BPM: 1.2, about a typical loop-closure error)
 TRAVEL = 1.0      # how much of the source's travel across the floor to keep (1: as the feet, so planted feet stay put)
+# Planted feet (Peter 2026-12-03, docs/dancers-design.md "Feet sliding"): each foot's weight 0 .. 1 as the source had
+# it planted (retarget.pins: down and hardly moving across the floor), sampled as the loop's frames; the engine holds a
+# planted foot where it came down (DancerRun::pinContacts). Written after the pose channels, which are as before.
+FOOT_PINS = ['pinFootL', 'pinFootR']
 
 
 def sample(chan, frames):
@@ -201,6 +205,8 @@ def main():
         k = load_keypoints(p)
         P = FPS * 60 / info['bpm']
         chan, body = retarget(k, P)
+        planted = pins(k, body, P)
+        feet = np.stack([planted[2], planted[3]], 1)  # (retarget.PIN_CHANNELS order: hands, feet, knees, head)
         total = int(round(len(k) / P))
 
         def cand(b0, beats):
@@ -210,6 +216,7 @@ def main():
             s, turns, err, motion = loop
             s = repair(s) if np.all(np.isfinite(s)) else None
             if s is None or not usable(s): return None
+            s = np.hstack([s, sample(feet, (b0 + np.arange(len(s)) / SPB) * P)])
             return dict(samples=s, turns=turns, err=err, motion=motion, b0=b0, beats=beats, info=info, stem=p.stem,
                         score=score(err, motion, body.wobble, info['bpm']), wobble=body.wobble)
         if info['situation'] == 'BM':
@@ -240,7 +247,7 @@ def main():
         c['label'] = f"{GENRES[i['genre']]} routine {i['ch']} · dancer {i['dancer']}{part}"
         c['kind'] = 1
         moves.append(c)
-    write(out, moves)
+    write(out, moves, CHANNELS + FOOT_PINS)
     by = collections.Counter((GENRES[m['info']['genre']], m['kind'], m['beats'] // 4) for m in moves)
     for k, v in sorted(by.items()): print(f'{k[0]:16s} {"basic" if k[1] == 0 else "routine"} {k[2]:2d} bars: {v}')
     bpms = collections.Counter(m['info']['bpm'] for m in moves)

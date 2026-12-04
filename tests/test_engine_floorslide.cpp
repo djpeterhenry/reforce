@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -293,7 +294,7 @@ std::string moveLabel(const dance::Choreographer& ch, double beat, int* tier) {
     return dance::clipInfo(m.clip).label;
 }
 
-// Which fixes run (SLIDE_FIXES: a comma list of hold, fade, pins, room; default all; "none": as before them).
+// Which fixes run (SLIDE_FIXES: a comma list of hold, fade, pins, room, feet; default all; "none": as before them).
 bool fixOn(const Scenario& sc, const char* name) {
     const char* e = sc.fixes ? sc.fixes : std::getenv("SLIDE_FIXES");
     if (!e) return true;
@@ -305,6 +306,7 @@ Result runScenario(const Scenario& sc) {
     floorFixes.hold = fixOn(sc, "hold");
     floorFixes.fade = fixOn(sc, "fade");
     floorFixes.pins = fixOn(sc, "pins");
+    floorFixes.feet = fixOn(sc, "feet");
     const bool room = fixOn(sc, "room");
     const StageCamera cam = stageCamera(16.0 / 9.0, 0.42);
     const int n = sc.dancers;
@@ -898,4 +900,375 @@ TEST_CASE("floor slide: floor moves held still, given room, no new pops") {
     CHECK(b.counts.now + b.counts.waited > 5);
     CHECK(b.counts.forced == 0);  // (room always cleared: never the last resort)
     CHECK(maxDelay <= 2);
+}
+
+// Measurement (skipped): where standing feet slide, the clips alone (docs/dancers-design.md "Feet sliding"). Every
+// standing clip played straight through clipPose (no choreographer, no runtime layers): a foot low (its target within
+// 8 mm of the floor in two frames running) and how fast it moves over the floor (stage units, as the app's probe),
+// for the standard character at the clip's own tempo, at 124 BPM, and for generated characters; and of that, the
+// frames the source had it planted (pinFoot > .5).
+TEST_CASE("feet: measure the standing clips' own foot slide" * doctest::skip()) {
+    REQUIRE(dance::loadClips(kMovesFile).empty());
+    struct Acc {
+        double lowT = 0, lowD = 0, pinT = 0, pinD = 0, freeT = 0, freeD = 0;
+        double plantT = 0, overT = 0;  // planted (weight > .02) time; of it, the foot further than 12 cm from where it came down
+        std::vector<double> drift;     // each plant's furthest drift
+    };
+    auto run = [&](const dance::Skeleton& sk, bool atOwnTempo, double bpmFixed, Acc& a) {
+        const double fps = 60;
+        for (int c = 0; c < dance::clipCount(); ++c) {
+            const auto& ci = dance::clipInfo(c);
+            if (ci.floorWork) continue;
+            const double bpm = atOwnTempo ? ci.bpm : bpmFixed, dbeat = bpm / 60.0 / fps;
+            H prev[2], start[2];
+            bool prevLow[2] = {false, false}, planted[2] = {false, false};
+            double far[2] = {0, 0};
+            for (double b = 0; b < ci.beats; b += dbeat) {
+                dance::DancePose p;
+                dance::clipPose(c, float(b), sk, p);
+                const float cc = std::cos(p.bodyYaw), sn = std::sin(p.bodyYaw);
+                for (int s = 0; s < 2; ++s) {
+                    const V3 f = s == 0 ? p.footL : p.footR;
+                    const H w{p.bodyX + f.x * cc + f.z * sn, p.bodyZ - f.x * sn + f.z * cc};
+                    const bool low = f.y < 0.008f;
+                    const float pin = s == 0 ? p.pinFootL : p.pinFootR;
+                    if (b > 0 && low && prevLow[s]) {
+                        const double d = len(w - prev[s]);
+                        a.lowT += 1 / fps, a.lowD += d;
+                        if (pin > 0.5f) a.pinT += 1 / fps, a.pinD += d;
+                        if (pin < 0.02f) a.freeT += 1 / fps, a.freeD += d;
+                    }
+                    if (pin > 0.02f) {
+                        if (!planted[s]) start[s] = w, far[s] = 0;
+                        planted[s] = true;
+                        const double dd = len(w - start[s]);
+                        far[s] = std::max(far[s], dd);
+                        a.plantT += 1 / fps;
+                        if (dd > 0.12) a.overT += 1 / fps;
+                    } else if (planted[s]) {
+                        planted[s] = false;
+                        a.drift.push_back(far[s]);
+                    }
+                    prev[s] = w;
+                    prevLow[s] = low;
+                }
+            }
+        }
+    };
+    auto show = [](const char* what, Acc a) {
+        std::sort(a.drift.begin(), a.drift.end());
+        auto q = [&](double f) { return a.drift.empty() ? 0.0 : 100 * a.drift[std::size_t(f * double(a.drift.size() - 1))]; };
+        std::printf("  %-44s plants: furthest drift p50 %.1f cm, p90 %.1f, p99 %.1f; over 12 cm %.1f %% of planted time\n", "",
+                    q(.5), q(.9), q(.99), 100 * a.overT / a.plantT);
+        std::printf("  %-44s low %6.2f cm/s (%5.0f s) | planted in the source %6.2f (%4.0f%%) | not planted %6.2f (%4.0f%%)\n",
+                    what, 100 * a.lowD / a.lowT, a.lowT, 100 * a.pinD / a.pinT, 100 * a.pinT / a.lowT,
+                    100 * a.freeD / a.freeT, 100 * a.freeT / a.lowT);
+    };
+    const dance::Skeleton std0 = dance::makeSkeleton(dance::Look{});
+    Acc own, at124;
+    run(std0, true, 0, own);
+    run(std0, false, 124, at124);
+    show("standard character, the clip's own tempo", own);
+    show("standard character, at 124 BPM", at124);
+    // Proportions: the stance (build) and the legs' length.
+    for (float build : {0.8f, 1.0f, 1.25f})
+        for (float legs : {0.8f, 1.0f, 1.2f}) {
+            dance::Look l;
+            l.build = build;
+            l.legs = legs;
+            Acc a;
+            run(dance::makeSkeleton(l), false, 124, a);
+            char b[96];
+            std::snprintf(b, sizeof b, "build %.2f legs %.2f (footHalf / leg %.3f), 124", build, legs,
+                          dance::makeSkeleton(l).footHalf / (dance::makeSkeleton(l).thigh + dance::makeSkeleton(l).shin));
+            show(b, a);
+        }
+    // The generated characters (a spread of looks).
+    Acc gen;
+    for (std::uint32_t seed = 0; seed < 12; ++seed)
+        run(dance::makeSkeleton(generateDancer(dance::Style(seed % dance::kStyleCount), seed).look), false, 124, gen);
+    show("12 generated characters, 124", gen);
+}
+
+// What holding a standing foot costs the move (2026-12-03, Peter: "The interplay between feet locked and respecting
+// the move"). The same dancers stepped twice in lockstep, held one way and not held: how far the feet slide, how far
+// the held foot is from the move's own foot (relative to the pelvis: the leg's shape), how far the pelvis is from the
+// move's, and how often the leg can't reach its foot. FEET_MODE: 0 the foot held (the leg takes it), 1 the body.
+TEST_CASE("feet: measure what the hold costs the move" * doctest::skip()) {
+    REQUIRE(dance::loadClips(kMovesFile).empty());
+    const int mode = std::getenv("FEET_MODE") ? std::atoi(std::getenv("FEET_MODE")) : 0;
+    const bool mingle = std::getenv("FEET_MINGLE") != nullptr;
+    const int n = 10;
+    const double seconds = 180;
+    struct Acc {
+        double lowT = 0, lowD = 0, vis = 0, devT = 0, devS = 0, dev3 = 0, dev6 = 0, pelS = 0, over = 0, frames = 0;
+        std::vector<double> devs, pels;
+        double toeD = 0, turnD = 0;
+        double pops = 0, lowPops = 0, gapS = 0, gapN = 0, gapMove = 0, gapBig = 0;
+        std::vector<double> short_;  // how far the ankle is short of its target (the leg straight)
+        std::map<std::string, std::pair<double, double>> by;  // held slide by the hold's state: time, path
+        std::map<std::string, int> gaveUpWhy;  // give-ups: in a crossfade between routines or not, and the routine's amp
+    } held, free_;
+    const StageCamera cam = stageCamera(16.0 / 9.0, 0.42);
+    const dance::Style styles[] = {dance::Style::House, dance::Style::Pop, dance::Style::Lock, dance::Style::HipHop,
+                                   dance::Style::Disco, dance::Style::Stomp, dance::Style::Jazz};
+    // FEET_DUMP=PATH: every standing frame of the not-held dancers (the move's own feet), for tools/dancer_probe/holds.py.
+    std::FILE* dump = std::getenv("FEET_DUMP") ? std::fopen(std::getenv("FEET_DUMP"), "w") : nullptr;
+    if (dump) std::fprintf(dump, "seed\tt\tbeat\tdancer\tstyle\tk\tground\twalk\tspotx\tspotz\tfacing\tyaw\tbodyx\tbodyz\tpelx\tpelz"
+                                 "\tfading\trout\tmove\tlx\tly\tlz\twl\tdlx\tdly\tdlz\trx\try\trz\twr\tdrx\tdry\tdrz"
+                                 "\tyawl\tyawr\tpitchl\tpitchr\thlx\thlz\thrx\thrz\thyawl\thyawr\n");
+    const int seeds = std::getenv("FEET_SEEDS") ? std::atoi(std::getenv("FEET_SEEDS")) : 2;
+    for (std::uint32_t seed = 1; seed <= std::uint32_t(seeds); ++seed) {
+        std::vector<std::unique_ptr<DancerRun>> A, B;  // A held, B not
+        std::vector<dance::Skeleton> sks;
+        for (int k = 0; k < n; ++k) {
+            for (auto* v : {&A, &B}) {
+                v->push_back(std::make_unique<DancerRun>(generateDancer(styles[k % 7], seed * 101 + std::uint32_t(k)),
+                                                         seed * 977 + 70 + std::uint32_t(k), 0.0, 0.0, 0.0));
+                v->back()->setHairMotion(0);
+                v->back()->choreographer().setMocap(1);
+            }
+            sks.push_back(dance::makeSkeleton(A.back()->spec().look));
+        }
+        const auto slots = stageSlots(n, cam);
+        Mingle mgA, mgB;
+        struct Prev { H w[2]; bool low[2] = {}; bool have = false; float yaw[2] = {}; };
+        std::vector<Prev> pA(static_cast<std::size_t>(n)), pB(static_cast<std::size_t>(n));
+        std::vector<std::array<bool, 2>> wasGaveUp(static_cast<std::size_t>(n), std::array<bool, 2>{false, false});
+        long diverged = 0;
+        const double dt = 1 / kFps;
+        for (long i = 0; i < long(seconds * kFps); ++i) {
+            const double t = double(i) * dt, beat = t * kBpm / 60;
+            const dance::MusicState m = musicAt(beat);
+            for (int pass = 0; pass < 2; ++pass) {
+                auto& runs = pass == 0 ? A : B;
+                floorFixes.feet = pass == 0;
+                floorFixes.feetMode = mode;
+                std::vector<StageSpot> spots(static_cast<std::size_t>(n));
+                if (mingle) {
+                    std::vector<MinglePerson> people;
+                    for (int k = 0; k < n; ++k) {
+                        const auto& r = *runs[std::size_t(k)];
+                        MinglePerson p{std::uint64_t(r.seed()), r.x(), r.z(), r.facing(), r.placed()};
+                        p.style = int(r.spec().style);
+                        p.bustMove = r.inBustMove(beat);
+                        people.push_back(p);
+                    }
+                    spots = (pass == 0 ? mgA : mgB).plan(people, cam, beat, dt, seed);
+                } else
+                    for (int k = 0; k < n; ++k) spots[std::size_t(k)].x = slots[std::size_t(k)].first,
+                                                spots[std::size_t(k)].z = slots[std::size_t(k)].second;
+                for (int k = 0; k < n; ++k) {
+                    auto& run = *runs[std::size_t(k)];
+                    const StageSpot& sp = spots[std::size_t(k)];
+                    run.setSlot(sp.x, sp.z);
+                    DanceDirection dir;
+                    if (sp.leader >= 0 && sp.leader != k) dir.leader = &runs[std::size_t(sp.leader)]->choreographer();
+                    dir.mirror = sp.mirror;
+                    dir.react = sp.react;
+                    dir.facing = sp.facing;
+                    dir.look = sp.look;
+                    run.step(t, dt, m, std::clamp(sp.effort, 0.3f, 1.0f), dir);
+                }
+            }
+            for (int k = 0; k < n; ++k) {
+                const auto& a = *A[std::size_t(k)];
+                const auto& b = *B[std::size_t(k)];
+                const auto& pa = a.poseNow();
+                const auto& pb = b.poseNow();
+                if (std::fabs(pa.hip.y - pb.hip.y) > 1e-5f || std::fabs(pa.bodyYaw - pb.bodyYaw) > 1e-5f) ++diverged;
+                const dance::Skeleton& sk = sks[std::size_t(k)];
+                const float ka = a.scale();
+                auto world = [](const DancerRun& r, const dance::DancePose& p, V3 f) {
+                    const float c = std::cos(p.bodyYaw), s = std::sin(p.bodyYaw), q = r.scale();
+                    return H{r.x() + q * (p.bodyX + f.x * c + f.z * s), r.z() + q * (p.bodyZ - f.x * s + f.z * c)};
+                };
+                const bool standing = pa.ground < 0.05f && ka > 0.95f;
+                (void)world;
+                for (int pass = 0; pass < 2; ++pass) {
+                    const auto& r = pass == 0 ? a : b;
+                    Prev& pv = (pass == 0 ? pA : pB)[std::size_t(k)];
+                    Acc& acc = pass == 0 ? held : free_;
+                    dance::BodyOut out;
+                    r.build(out);  // the ankles as drawn (the leg's IK: a foot out of reach hangs short of its target)
+                    for (int s = 0; s < 2; ++s) {
+                        const H w{out.feet[s].x, out.feet[s].z};
+                        if (pass == 0 && standing && r.footHeld(s) > 0.9f) {  // held: the drawn ankle against its target
+                            const auto& pp = r.poseNow();
+                            const float c = std::cos(pp.bodyYaw), sn = std::sin(pp.bodyYaw), q = r.scale();
+                            const V3 f = s == 0 ? pp.footL : pp.footR;
+                            const H tw{r.x() + q * (pp.bodyX + f.x * c + f.z * sn), r.z() + q * (pp.bodyZ - f.x * sn + f.z * c)};
+                            static H lastGap[64][2];
+                            static bool had[64][2];
+                            const H gap = w - tw;
+                            acc.gapS += len(gap), acc.gapN += 1;
+                            if (had[k][s]) acc.gapMove += len(gap - lastGap[k][s]);
+                            lastGap[k][s] = gap, had[k][s] = true;
+                            acc.gapBig += len(gap) > 0.01;
+                        } else if (pass == 0) {
+                            // (not held: no gap followed)
+                        }
+                        const bool low = out.feet[s].y < (sk.ankleY + 0.008f) * ka;
+                        const auto& py = r.poseNow();
+                        const float fy = s == 0 ? py.bodyYaw + py.footYawL : py.bodyYaw - py.footYawR;
+                        if (standing && pv.have && low && pv.low[s]) {
+                            const double d = len(w - pv.w[s]);
+                            // the toe and the heel (0.11 / 0.05 from the ankle): the faster of the two
+                            const float q = r.scale(), py0 = pv.yaw[s];
+                            const H f1{std::sin(fy), std::cos(fy)}, f0{std::sin(py0), std::cos(py0)};
+                            const double dt_ = len((w + f1 * (0.11f * q)) - (pv.w[s] + f0 * (0.11f * q)));
+                            const double dh_ = len((w - f1 * (0.05f * q)) - (pv.w[s] - f0 * (0.05f * q)));
+                            acc.toeD += std::max(dt_, dh_);
+                            acc.turnD += std::fabs(std::remainder(fy - py0, 6.2831853f));
+                            acc.lowT += dt, acc.lowD += d;
+                            const auto& pp = r.poseNow();
+                            const float src = s == 0 ? pp.pinFootL : pp.pinFootR, hw = r.footHeld(s);
+                            const char* st = r.footGaveUp(s) ? "given up"
+                                             : r.footLettingGo(s) ? "letting go"
+                                             : hw > 0.9f ? "held"
+                                             : hw > 0.02f ? "partly held"
+                                             : src > 0.02f ? "planted, walking"
+                                             : r.walking() > 0.02f ? "walking"
+                                                                   : "not planted in the source";
+                            auto& e = acc.by[st];
+                            e.first += dt, e.second += d;
+                            if (d / dt > 0.05) acc.vis += dt;
+                            if (d > 0.02) acc.lowPops += 1;
+                        }
+                        if (standing && pv.have && len(w - pv.w[s]) > 0.02) acc.pops += 1;
+                        pv.w[s] = w;
+                        pv.low[s] = low;
+                        pv.yaw[s] = fy;
+                    }
+                    pv.have = true;
+                }
+                {
+                    static std::vector<int> lastSteps;
+                    if (lastSteps.size() < std::size_t(n)) lastSteps.assign(std::size_t(n), 0);
+                    if (i == 0) lastSteps[std::size_t(k)] = 0;
+                    const int ns = a.fixSteps();
+                    if (ns > lastSteps[std::size_t(k)]) {
+                        const double db = a.danceBeat(beat);
+                        const auto& ch = A[std::size_t(k)]->choreographer();
+                        const dance::Routine* r0 = ch.routineAt(db);
+                        const bool fading = r0 && (ch.routineAt(db - 1.0) != r0 || ch.routineAt(db + 0.2) != r0);
+                        held.gaveUpWhy[fading ? "(step) ending in or just after a crossfade" : "(step) within a routine"] += ns - lastSteps[std::size_t(k)];
+                    }
+                    lastSteps[std::size_t(k)] = ns;
+                }
+                if (dump) {
+                    const auto& p = pb;
+                    const float q = b.scale();
+                    auto W = [&](V3 f) {
+                        const float c = std::cos(p.bodyYaw), sn = std::sin(p.bodyYaw);
+                        return V3{b.x() + q * (p.bodyX + f.x * c + f.z * sn), q * f.y, b.z() + q * (p.bodyZ - f.x * sn + f.z * c)};
+                    };
+                    dance::BodyOut out;
+                    b.build(out);
+                    auto& chB = B[std::size_t(k)]->choreographer();
+                    const double db = b.danceBeat(beat);
+                    const dance::Routine* r0 = chB.routineAt(db);
+                    const bool fading = r0 && (chB.routineAt(db - 0.5) != r0 || chB.routineAt(db + 0.5) != r0);
+                    int tier = 0;
+                    const std::string mv = moveLabel(chB, db, &tier);
+                    const V3 pel = dance::pelvisAt(sks[std::size_t(k)], p);
+                    const V3 L = W(p.footL), R = W(p.footR);
+                    std::fprintf(dump, "%u\t%.4f\t%.4f\t%d\t%d\t%.4f\t%.3f\t%.3f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%d\t%p\t%s"
+                                       "\t%.5f\t%.5f\t%.5f\t%.3f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.5f\t%.5f\t%.5f",
+                                 seed, t, beat, k, int(b.spec().style), q, p.ground, b.walking(), b.x(), b.z(), b.facing(), p.bodyYaw,
+                                 p.bodyX, p.bodyZ, b.x() + q * pel.x, b.z() + q * pel.z, int(fading), (const void*)r0, mv.c_str(),
+                                 L.x, L.y, L.z, p.pinFootL, out.feet[0].x, out.feet[0].y, out.feet[0].z,
+                                 R.x, R.y, R.z, p.pinFootR, out.feet[1].x, out.feet[1].y, out.feet[1].z);
+                    dance::BodyOut outA;
+                    a.build(outA);
+                    // (the feet's turn on the floor: the body's heading and the foot's own; the held run's drawn ankles)
+                    std::fprintf(dump, "\t%.5f\t%.5f\t%.4f\t%.4f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\n", p.bodyYaw + p.footYawL,
+                                 p.bodyYaw - p.footYawR, p.footPitchL, p.footPitchR, outA.feet[0].x, outA.feet[0].z, outA.feet[1].x,
+                                 outA.feet[1].z, pa.bodyYaw + pa.footYawL, pa.bodyYaw - pa.footYawR);
+                }
+                for (int s = 0; s < 2; ++s) {
+                    const bool gu = a.footGaveUp(s);
+                    if (gu && !wasGaveUp[std::size_t(k)][std::size_t(s)]) {
+                        const double db = a.danceBeat(beat);
+                        const auto& ch = A[std::size_t(k)]->choreographer();
+                        const dance::Routine* r0 = ch.routineAt(db);
+                        const bool fading = r0 && (ch.routineAt(db - 0.6) != r0 || ch.routineAt(db + 0.6) != r0);
+                        std::string why = fading ? "in a crossfade" : "within a routine";
+                        if (r0 && std::fabs(r0->amp - 1) > 0.01f) why += ", amp != 1";
+                        if (r0 && r0->speed != 1) why += ", speed != 1";
+                        if (!standing) why += ", not standing";
+                        ++held.gaveUpWhy[why];
+                    }
+                    wasGaveUp[std::size_t(k)][std::size_t(s)] = gu;
+                }
+                if (!standing) continue;
+                // The leg's shape: the foot relative to the pelvis (body frame), held against the move's own.
+                const V3 pelA = dance::pelvisAt(sk, pa), pelB = dance::pelvisAt(sk, pb);
+                auto ankleOf = [&](const dance::DancePose& p, int s) {  // the foot target, the pelvis's frame
+                    const float c = std::cos(p.bodyYaw), sn = std::sin(p.bodyYaw);
+                    const V3 fl = s == 0 ? p.footL : p.footR;
+                    return V3{p.bodyX + fl.x * c + fl.z * sn, fl.y, p.bodyZ - fl.x * sn + fl.z * c};
+                };
+                for (int s = 0; s < 2; ++s) {
+                    const V3 fa = ankleOf(pa, s) - pelA, fb = ankleOf(pb, s) - pelB;
+                    const double d = ka * std::hypot(fa.x - fb.x, fa.z - fb.z);
+                    held.devT += 1, held.devS += d, held.dev3 += d > 0.03, held.dev6 += d > 0.06;
+                    held.devs.push_back(d);
+                    for (int pass = 0; pass < 2; ++pass) {
+                        const auto& p = pass == 0 ? pa : pb;
+                        const V3 knee = dance::kneeAt(sk, p, s);
+                        const V3 ankle = V3{p.bodyX, 0, p.bodyZ} + (s == 0 ? p.footL : p.footR) + V3{0, sk.ankleY, 0};
+                        (void)ankle;
+                        // kneeAt is in the body frame turned by bodyYaw: compare in that frame.
+                        const float c = std::cos(p.bodyYaw), sn = std::sin(p.bodyYaw);
+                        const V3 fl = s == 0 ? p.footL : p.footR;
+                        const V3 aw{p.bodyX + fl.x * c + fl.z * sn, fl.y + sk.ankleY, p.bodyZ - fl.x * sn + fl.z * c};
+                        if (length(aw - knee) > sk.shin + 0.002f) (pass == 0 ? held : free_).over += 1;
+                        (pass == 0 ? held : free_).short_.push_back(ka * std::max(0.0f, length(aw - knee) - sk.shin));
+                    }
+                }
+                const V3 pw = pelA - pelB;
+                const double pd = ka * std::hypot(pw.x, pw.z);
+                held.pelS += pd, held.frames += 1, held.pels.push_back(pd);
+                free_.frames += 1;
+            }
+        }
+        int st = 0;
+        int pv = 0;
+        for (auto& r : A) st += r->fixSteps(), pv += r->fixPivots();
+        if (std::getenv("FEET_DESC"))
+            for (auto& r : A) std::printf("    %s | %d\n", r->describe(0).c_str(), r->fixSteps());
+        std::printf("  seed %u: frames out of lockstep %ld, steps taken to catch up %d, pivots %d\n", seed, diverged, st, pv);
+    }
+    if (dump) std::fclose(dump);
+    auto pct = [](std::vector<double>& v, double q) {
+        if (v.empty()) return 0.0;
+        std::sort(v.begin(), v.end());
+        return v[std::size_t(q * double(v.size() - 1))];
+    };
+    std::printf("  FEET_MODE %d%s, %d dancers x 2 seeds x %.0f s, standing\n", mode, mingle ? " mingle" : "", n, seconds);
+    for (int pass = 0; pass < 2; ++pass) {
+        Acc& a = pass == 0 ? held : free_;
+        std::printf("  %-9s slide %5.2f cm/s, visibly sliding %4.1f %%, toe/heel %5.2f cm/s, turning %4.1f deg/s, jumps > 2 cm %5.0f (on the floor %4.0f), leg can't reach %5.2f %% of foot frames\n",
+                    pass == 0 ? "held" : "not held", 100 * a.lowD / a.lowT, 100 * a.vis / a.lowT, 100 * a.toeD / a.lowT, 57.3 * a.turnD / a.lowT, a.pops, a.lowPops,
+                    100 * a.over / (2 * a.frames));
+    }
+    for (int pass = 0; pass < 2; ++pass)
+        for (const auto& [st, e] : (pass == 0 ? held : free_).by)
+            std::printf("    %-9s %-26s %5.1f %% of the time, %6.2f cm/s, %5.1f %% of the slide\n", pass == 0 ? "held" : "not held",
+                        st.c_str(), 100 * e.first / (pass == 0 ? held : free_).lowT, 100 * e.second / e.first,
+                        100 * e.second / (pass == 0 ? held : free_).lowD);
+    for (const auto& [why, c] : held.gaveUpWhy) std::printf("    gave up %-40s %d\n", why.c_str(), c);
+    std::printf("  the held foot from the move's own (relative to the pelvis): mean %.2f cm, p50 %.2f, p95 %.2f, max %.2f; > 3 cm %.1f %%, > 6 cm %.1f %%\n",
+                100 * held.devS / held.devT, 100 * pct(held.devs, .5), 100 * pct(held.devs, .95), 100 * pct(held.devs, 1),
+                100 * held.dev3 / held.devT, 100 * held.dev6 / held.devT);
+    std::printf("  held feet, drawn vs held target: mean gap %.2f cm, > 1 cm %.1f %% of held frames; the gap's own motion %.2f cm/s\n",
+                100 * held.gapS / held.gapN, 100 * held.gapBig / held.gapN, 100 * held.gapMove / (held.gapN / kFps));
+    for (int pass = 0; pass < 2; ++pass) {
+        auto& v = (pass == 0 ? held : free_).short_;
+        std::printf("  %-9s the ankle short of its target: p90 %.2f cm, p99 %.2f, max %.2f\n", pass == 0 ? "held" : "not held",
+                    100 * pct(v, .9), 100 * pct(v, .99), 100 * pct(v, 1));
+    }
+    std::printf("  the pelvis from the move's: mean %.2f cm, p95 %.2f, max %.2f\n", 100 * held.pelS / held.frames,
+                100 * pct(held.pels, .95), 100 * pct(held.pels, 1));
 }

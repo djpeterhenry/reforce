@@ -658,7 +658,16 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
             a->tilt = 0.45f * (rnd(a->rng) - 0.5f);
             a->nextGlance = t_ + rndIn(a->rng, 1.0f, 4.0f);
             a->react = rndIn(a->rng, 0.3f, 1.1f);
-            enter(*a, Act::Solo, rndIn(a->rng, 0.5f, 3.0f), beat);  // dance a moment where they popped in
+            if (zone_.on && p.placed) {
+                // Through the VIP's gate (in or out): on to a free spot at once, not dancing a moment in the gateway
+                // (Peter 2026-12-03: they "clump towards the entrance and not use the full VIP space").
+                const auto s = pickSpot(*a, cam, false);
+                a->sx = s.first;
+                a->sz = s.second;
+                enter(*a, Act::Wander, 4, beat);
+            } else {
+                enter(*a, Act::Solo, rndIn(a->rng, 0.5f, 3.0f), beat);  // dance a moment where they popped in
+            }
         }
         a->seen = true;
         if (p.placed) {
@@ -2762,12 +2771,15 @@ void DancerRun::stepFeet(double beat, double dt, float moving) {
     auto dist = [](std::pair<float, float> a, float x, float z) {
         return std::sqrt((a.first - x) * (a.first - x) + (a.second - z) * (a.second - z));
     };
-    // Lost track (a spin, a jump in the clock): put the feet back under the body.
+    // Lost track (a spin, a wide leg in the dance): a step back under the body. It was put back at once, shown at
+    // walk_ of the way: up to 50 cm in a frame as walking eased in or out (2026-12-03, "Feet sliding").
     for (int i = 0; i < 2; ++i)
-        if (dist(home[i], feet_[i].x, feet_[i].z) > 0.5f * k) {
-            feet_[i] = Foot{};
-            feet_[i].x = home[i].first;
-            feet_[i].z = home[i].second;
+        if (!feet_[i].swinging && dist(home[i], feet_[i].x, feet_[i].z) > 0.5f * k) {
+            Foot& f = feet_[i];
+            f.swinging = true;
+            f.swingBeat = beat;
+            f.fromX = f.x;
+            f.fromZ = f.z;
         }
     // Swinging feet travel to their aim in 0.4 beats with a lift.
     const double stepBeats = 0.4;
@@ -2821,9 +2833,14 @@ void DancerRun::pinContacts(double dt) {
     const float g = std::clamp(pose_.ground, 0.0f, 1.0f);
     const float src[7] = {pose_.pinHandL, pose_.pinHandR, pose_.pinFootL, pose_.pinFootR,
                           pose_.pinKneeL, pose_.pinKneeR, pose_.pinHead};
+    // How much of each source weight counts: on the floor all of it; standing (2026-12-03, Peter: measure "how much
+    // dancers feet slide", then hold them: "Feet sliding") the feet too, but not while walking (stepFeet's steps have
+    // the feet then: walk_ blends them in).
+    const float stand = floorFixes.feet ? (1 - g) * (1 - std::clamp(walk_, 0.0f, 1.0f)) : 0.0f;
+    const float on[7] = {g, g, g + stand, g + stand, g, g, g};
     const float k = std::max(scale_, 0.05f);
     bool any = std::fabs(rootX_) + std::fabs(rootZ_) > 1e-6f;
-    for (int i = 0; i < 7; ++i) any = any || src[i] * g > 0.02f || pins_[i].on;
+    for (int i = 0; i < 7; ++i) any = any || src[i] * on[i] > 0.02f || pins_[i].on;
     if (!any) return;
     auto applyShift = [&](float dx, float dz) {  // stage units
         pose_.bodyX += dx / k;
@@ -2848,13 +2865,36 @@ void DancerRun::pinContacts(double dt) {
         }
     };
     float w[7];
+    auto footYawOf = [&](int i) {  // the foot's heading on the floor as shown (buildBody: bodyYaw + sx footYaw)
+        return i == 2 ? pose_.bodyYaw + pose_.footYawL : pose_.bodyYaw - pose_.footYawR;
+    };
+    // A standing foot lets go over kFootRelease, whatever the reason (the source's weight falls in a 16th of a beat
+    // with the foot still down, or the foot is given up: what the hold had kept back caught up at once, a skate or a
+    // pop; 2026-12-03, "Feet sliding"): its weight falls at most 1 / kFootRelease a second.
+    constexpr float kFootRelease = 0.3f;
     for (int i = 0; i < 7; ++i) {
         Pin& p = pins_[i];
-        const float want = src[i] * g;
-        if (want < 0.02f) {  // let go (the source's weight eased it out)
+        float want = src[i] * on[i];
+        // PROTOTYPE (feetMode 2): a standing foot partly planted (a crossfade, the weight coming and going) held fully.
+        if (floorFixes.feetMode == 2 && (i == 2 || i == 3) && g < 0.5f && std::getenv("FEET_SHARP"))
+            want = std::clamp((src[i] - 0.05f) / 0.25f, 0.0f, 1.0f) * on[i];
+        const bool soft = (i == 2 || i == 3) && g < 0.5f && p.on;
+        if (want < 0.02f && !(soft && p.held > 0.02f)) {  // let go (the source's weight eased it out)
             p = Pin{};
             w[i] = 0;
             continue;
+        }
+        if (soft && want < 0.02f) p.letGo = true;
+        if (p.letGo && want >= 0.02f) {
+            // Planted again while letting go: takes hold where the foot is shown now (the old hold, as far as it
+            // still held), at full weight, so nothing jumps.
+            const auto at = where(i);
+            p.x = at.first + (p.x - at.first) * p.held;
+            p.z = at.second + (p.z - at.second) * p.held;
+            p.yaw = footYawOf(i) + std::remainder(p.yaw - footYawOf(i), 6.2831853f) * p.held;
+            p.held = 1;
+            p.letGo = false;
+            p.letT = 0;
         }
         if (!p.on && !p.gaveUp) {
             const auto at = where(i);
@@ -2862,19 +2902,32 @@ void DancerRun::pinContacts(double dt) {
             p.x = at.first;
             p.z = at.second;
             p.amt = 1;
+            if (i == 2 || i == 3) p.yaw = footYawOf(i), p.pivT = -1;
         }
         if (p.gaveUp) p.amt = std::max(0.0f, p.amt - fdt / 0.15f);
         w[i] = p.on ? want * p.amt : 0.0f;
-        if (p.on && p.gaveUp && p.amt <= 0) p.on = false;
+        if (soft && floorFixes.feetMode == 2 && p.letGo) {
+            // PROTOTYPE: held while the move's foot is still down, let go as it lifts (paid in the air); at most
+            // half a second (a foot the move drags along the floor).
+            const float y = (i == 2 ? pose_.footL.y : pose_.footR.y) * k;
+            p.letT += fdt;
+            static const float kDown = std::getenv("FEET_DOWN") ? float(std::atof(std::getenv("FEET_DOWN"))) : 0.0f;
+            const float air = std::clamp(1 - (y - kDown) / 0.03f, 0.0f, 1.0f);
+            w[i] = p.letT > 0.5f ? std::max(0.0f, p.held - fdt / kFootRelease) : std::min(p.held, air);
+        } else if (soft)
+            w[i] = std::max(w[i], p.held - fdt / kFootRelease);
+        p.held = w[i];
+        if (p.on && p.gaveUp && p.amt <= 0 && !(soft && p.held > 0)) p.on = false;
     }
     // The body's shift: the knees and the head.
     {
         float ex = 0, ez = 0, ws = 0;
-        for (int i = 4; i < 7; ++i) {
+        const int first = (floorFixes.feetMode == 1 && g < 0.5f) ? 2 : 4;
+        for (int i = first; i < 7; ++i) {
             if (w[i] <= 0) continue;
             const auto at = where(i);
             const float dx = pins_[i].x - at.first, dz = pins_[i].z - at.second;
-            if (!pins_[i].gaveUp && std::hypot(dx, dz) > kRootGiveUp) pins_[i].gaveUp = true;
+            if (i >= 4 && !pins_[i].gaveUp && std::hypot(dx, dz) > kRootGiveUp) pins_[i].gaveUp = true;
             ex += w[i] * dx;
             ez += w[i] * dz;
             ws += w[i];
@@ -2904,8 +2957,57 @@ void DancerRun::pinContacts(double dt) {
         if (w[i] <= 0) continue;
         const auto at = where(i);
         const float dx = (pins_[i].x - at.first) / k, dz = (pins_[i].z - at.second) / k;
-        if (!pins_[i].gaveUp && std::hypot(dx, dz) * k > kFootGiveUp) pins_[i].gaveUp = true;
+        // (Not while letting go: it is easing out already; given up, it would let go at once.)
         V3& f = side == 0 ? pose_.footL : pose_.footR;
+        Pin& p = pins_[i];
+        static const bool kYaw = std::getenv("FEET_YAW") != nullptr;
+        float twist = 0;  // the held heading's difference from the move's (applied with the hold's weight below)
+        if (floorFixes.feetMode == 2 && g < 0.5f && kYaw) {
+            // PROTOTYPE: the planted foot keeps its heading on the floor; twisted too far from the move's, it pivots
+            // on the ball (the ankle swings round it) to the move's heading.
+            constexpr float kTwist = 0.6f, kPivotTime = 0.2f, kBall = 0.09f;
+            const float my = footYawOf(i);
+            twist = std::remainder(p.yaw - my, 6.2831853f);
+            if (p.pivT < 0 && p.stepT < 0 && !p.letGo && std::fabs(twist) > kTwist) p.pivT = 0, p.pivFrom = twist;
+            if (p.pivT >= 0) {
+                p.pivT = std::min(1.0f, p.pivT + fdt / kPivotTime);
+                const float t = p.pivT, e = t * t * (3 - 2 * t);
+                const float ny = my + p.pivFrom * (1 - e);
+                const float bx = p.x + k * kBall * std::sin(p.yaw), bz = p.z + k * kBall * std::cos(p.yaw);
+                p.x = bx - k * kBall * std::sin(ny);
+                p.z = bz - k * kBall * std::cos(ny);
+                p.yaw = ny;
+                twist = std::remainder(p.yaw - my, 6.2831853f);
+                if (t >= 1) p.pivT = -1, ++fixPivots_;
+            }
+        }
+        if (floorFixes.feetMode == 2 && g < 0.5f) {
+            // PROTOTYPE: too far from the move's foot: a step there (lifted), not a slide.
+            const float dx = (pins_[i].x - at.first) / k, dz = (pins_[i].z - at.second) / k;  // (after a pivot)
+            static const float kFootStep = std::getenv("FEET_STEP") ? float(std::atof(std::getenv("FEET_STEP"))) : 0.08f;
+            constexpr float kStepTime = 0.25f, kLift = 0.04f;
+            if (p.stepT < 0 && !p.letGo && std::hypot(dx, dz) * k > kFootStep) p.stepT = 0;
+            float pull = w[i];
+            if (p.stepT >= 0) {
+                p.stepT = std::min(1.0f, p.stepT + fdt / kStepTime);
+                const float t = p.stepT, e = t * t * (3 - 2 * t);
+                pull *= 1 - e;
+                f.y += kLift / k * std::sin(3.14159265f * t) * w[i];
+                if (t >= 1) {
+                    p.x = at.first;
+                    p.z = at.second;
+                    p.yaw = footYawOf(i);
+                    p.pivT = -1;
+                    p.stepT = -1;
+                    ++fixSteps_;
+                }
+            }
+            f.x += (dx * c - dz * sn) * pull;
+            f.z += (dx * sn + dz * c) * pull;
+            if (kYaw) (side == 0 ? pose_.footYawL : pose_.footYawR) += (side == 0 ? 1.0f : -1.0f) * twist * pull;
+            continue;
+        }
+        if (!pins_[i].gaveUp && !pins_[i].letGo && std::hypot(dx, dz) * k > kFootGiveUp) pins_[i].gaveUp = true;
         f.x += (dx * c - dz * sn) * w[i];
         f.z += (dx * sn + dz * c) * w[i];
     }

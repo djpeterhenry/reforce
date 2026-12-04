@@ -729,10 +729,56 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         }
     }
     stage_.bodyCount = nb;
+    if (!opts_.dancerProbe.empty()) writeDancerProbe(t, m.beat);
     stepNameTags(dt);
     stage_.shadows = 1;
     stage_.beat = m.beat;
     stepFloorVibe(m);
+}
+
+// --dancer-probe (measurements: tools/dancer_probe). Rows, tab-separated:
+//   A  t  x1 z0 front edgeX widenK gateA gateB shown   (the VIP area, when it changes)
+//   D  t beat id vip walk ground anchored x z bodyX bodyZ facing  lx ly lz rx ry rz  size desc
+// id 0 is the bouncer; ankles (l*, r*) are world (stage units; y up from the floor), from BodyOut::feet.
+void Visualizer::writeDancerProbe(double t, double beat) {
+    if (!probe_) {
+        probe_ = std::fopen(opts_.dancerProbe.c_str(), "w");
+        if (!probe_) {
+            rlog("[reforce] --dancer-probe: can't write %s\n", opts_.dancerProbe.c_str());
+            opts_.dancerProbe.clear();
+            return;
+        }
+        probeArea_.x1 = 1e9f;
+    }
+    const auto& a = vipArea_;
+    const float shown = vipRopes_.shown();
+    if (a.x1 != probeArea_.x1 || a.z0 != probeArea_.z0 || a.edgeX != probeArea_.edgeX || a.gateA != probeArea_.gateA ||
+        a.front != probeArea_.front) {
+        std::fprintf(probe_, "A\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\n", t, a.x1, a.z0, a.front,
+                     a.edgeX, a.widenK, a.gateA, a.gateB, shown);
+        probeArea_ = a;
+    }
+    auto row = [&](const engine::DancerRun& d, std::uint32_t id, const engine::dance::BodyOut& body, const char* vip) {
+        if (body.parts.empty()) return;
+        std::string desc = d.describe(beat);
+        for (char& c : desc)
+            if (c == '\t' || c == '\n') c = ' ';
+        std::fprintf(probe_,
+                     "D\t%.4f\t%.4f\t%u\t%s\t%.3f\t%.3f\t%.3f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.4f\t%.4f\t%.4f\t%.4f\t"
+                     "%.4f\t%.4f\t%.4f\t%s\n",
+                     t, beat, id, *vip ? vip : "-", d.walking(), d.poseNow().ground, d.anchored(), d.x(), d.z(),
+                     d.bodyX(), d.bodyZ(), d.facing(), body.feet[0].x, body.feet[0].y, body.feet[0].z, body.feet[1].x,
+                     body.feet[1].y, body.feet[1].z, body.size, desc.c_str());
+    };
+    const std::size_t n = liveDancers_.size();
+    for (std::size_t k = 0; k < n && k < stage_.bodies.size(); ++k) {
+        const auto& d = *liveDancers_[k];
+        if (d.leaving()) continue;
+        const std::string vip = dancerVipState(d);
+        row(d, d.seed(), stage_.bodies[k], vip.empty() ? "main" : vip.c_str());
+    }
+    if (vipBouncer_ && stage_.bodies.size() > n) row(*vipBouncer_, 0, stage_.bodies[n], "bouncer");
+    std::fflush(probe_);
 }
 
 void Visualizer::stepFloorVibe(const engine::dance::MusicState& m) {

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -136,7 +137,9 @@ public:
     }
     // A part of the floor (Peter 2026-12-03: the VIP section, engine/Vip): `inside`: only the roped-off corner (x < x1,
     // z > z0; padIn from its ropes, padEdge from the floor's left edge); else the floor without it (padOut round it,
-    // where it reaches: z > z0 - padOut). Off: the whole floor (as before, to the bit).
+    // where it reaches: z > z0 - padOut). Off: the whole floor (as before, to the bit). With a zone, someone who joins
+    // already standing somewhere (through the VIP's gate, in or out) walks to a free spot at once instead of dancing a
+    // moment where they are (Peter 2026-12-03: they "clump towards the entrance").
     struct Zone {
         bool on = false, inside = false;
         float x1 = 0, z0 = 0, padIn = 0.2f, padOut = 0.3f, padEdge = 0.2f;
@@ -283,8 +286,10 @@ float floorNeed(const dance::FloorReach& r, float facing, float dx, float dz, fl
 inline constexpr bool kFollowerMirrorsFloor = false;
 // The floor-move fixes one by one, for measurements only (tests/test_engine_floorslide.cpp): the spot and turn held
 // on the floor, the humanising faded out there, planted contacts held. All on in the app.
+// `feet`: standing moves' planted feet held too (Peter 2026-12-03, docs/dancers-design.md "Feet sliding").
 struct FloorFixes {
-    bool hold = true, fade = true, pins = true;
+    bool hold = true, fade = true, pins = true, feet = true;
+    int feetMode = std::getenv("FEET_MODE") ? std::atoi(std::getenv("FEET_MODE")) : 0;  // PROTOTYPE: 0 the foot held (the leg takes it), 1 the body takes it, 2 paid in the air
 };
 inline FloorFixes floorFixes;
 
@@ -459,7 +464,15 @@ private:
     struct Pin {
         bool on = false, gaveUp = false;
         float x = 0, z = 0, amt = 0;
+        float held = 0;          // the weight applied last step (a standing foot lets go of it gradually)
+        bool letGo = false;      // the source let go of it: easing out (a new plant takes hold afresh)
+        float letT = 0;          // PROTOTYPE (feetMode 2): seconds letting go
+        float stepT = -1;        // PROTOTYPE (feetMode 2): a step to where the move has the foot (0..1), -1 none
+        float yaw = 0;           // PROTOTYPE (FEET_YAW): the planted foot's heading on the floor
+        float pivT = -1;         // PROTOTYPE (FEET_YAW): a pivot on the ball towards the move's heading (0..1), -1 none
+        float pivFrom = 0;
     };
+    int fixSteps_ = 0, fixPivots_ = 0;
     Pin pins_[7];
     float rootX_ = 0, rootZ_ = 0;
     float legRatio_ = 1;
@@ -481,6 +494,12 @@ public:
         return n;
     }
     float pinShift() const { return std::hypot(rootX_, rootZ_); }
+    // A standing foot's hold (tests): its weight this step, whether it gave up, whether it is letting go.
+    float footHeld(int side) const { return pins_[2 + side].on ? pins_[2 + side].held : 0.0f; }
+    bool footGaveUp(int side) const { return pins_[2 + side].gaveUp; }
+    bool footLettingGo(int side) const { return pins_[2 + side].letGo; }
+    int fixSteps() const { return fixSteps_; }
+    int fixPivots() const { return fixPivots_; }
     // Feet on the floor (stage x, z), for tests.
     std::pair<float, float> footSpot(int i) const { return {feet_[i].x, feet_[i].z}; }
     bool footSwinging(int i) const { return feet_[i].swinging; }

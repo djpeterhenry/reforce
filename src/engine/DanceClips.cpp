@@ -252,6 +252,8 @@ std::string loadClipsFromMemory(const unsigned char* data, std::size_t size, con
     const bool contacts = floor && has[FloorHandL] && has[FloorHandR] && has[FloorKneeL] && has[FloorKneeR] && has[FloorHead];
     bool pins = floor;
     for (int c = PinHandL; c <= PinHead; ++c) pins = pins && has[c];
+    // Standing moves: the feet's (2026-12-03, docs/dancers-design.md "Feet sliding").
+    if (!floor) pins = has[PinFootL] && has[PinFootR];
     std::vector<int> bits(nch);  // 8 or 16 per channel
     for (std::uint32_t i = 0; i < nch; ++i) {
         bits[i] = r.get<std::uint8_t>();
@@ -489,6 +491,8 @@ void clipPose(int clip, float b, const Skeleton& sk, DancePose& p) {
         p.ground = p.clear = 0;
         p.plantL = p.plantR = 0;
         p.pinHandL = p.pinHandR = p.pinFootL = p.pinFootR = p.pinKneeL = p.pinKneeR = p.pinHead = 0;
+        p.pinFootL = c.pins ? std::clamp(v[PinFootL], 0.0f, 1.0f) : 0.0f;
+        p.pinFootR = c.pins ? std::clamp(v[PinFootR], 0.0f, 1.0f) : 0.0f;
     }
 }
 

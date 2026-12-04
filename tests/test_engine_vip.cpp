@@ -245,3 +245,25 @@ TEST_CASE("vip: confine with a body's pads") {
     CHECK(confine(a, x, z, false, kBodyPadIn, kBodyPadOut));
     CHECK(x == doctest::Approx(a.x1 + kBodyPadOut));
 }
+
+TEST_CASE("vip: someone coming through the gate walks on to a free spot, not dancing in the gateway") {
+    // (Peter 2026-12-03: "when people are in VIP, they seem to sometimes clump towards the entrance")
+    const auto cam = stageCamera(16.0 / 9.0, 0.42);
+    const Area a = area(cam, kWidthMax);
+    const GateSpots g = gateSpots(a);
+    int farOff = 0;
+    for (std::uint32_t seed = 1; seed <= 20; ++seed) {
+        Mingle m;
+        m.setZone(zone(a, true));
+        std::vector<MinglePerson> people;
+        // Two inside already, and one just through the gate.
+        people.push_back({std::uint64_t(300), a.x1 - 2.2f, 0.0f, 0, true});
+        people.push_back({std::uint64_t(301), a.x1 - 1.4f, 0.1f, 0, true});
+        people.push_back({std::uint64_t(302 + seed), g.inX, g.inZ, 0, true});
+        const auto spots = m.plan(people, cam, 0.0, 1.0 / 60, seed);
+        farOff += std::hypot(spots[2].x - g.inX, spots[2].z - g.inZ) > 0.5f;
+        CHECK(a.inside(spots[2].x, spots[2].z, kPadIn - 1e-3f));
+    }
+    CHECK(farOff >= 16);  // (pickSpot avoids walks under .3; a free spot next to the gate is rare)
+}
+

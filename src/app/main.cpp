@@ -68,6 +68,7 @@
 //   kill:dancer, or a Theme. Test hook:
 //   --dancer-test STYLES  built-in characters from the first frame on, one per comma-separated dance style
 //   --name-tags           a name tag over every dancer, generated ones too (normally only guests have one)
+//   --dancer-probe PATH   write every dancer's spot, body, ankles and VIP phase each step (tools/dancer_probe)
 //                         (disco, hiphop, house, pop, robot, rave, retro, chill)
 //   --syphon-name NAME    our Syphon server name (default "reforce"; never subscribed to by our own
 //                         video inputs unless reforce.Syphon.AllowFeedback = 1)
@@ -244,6 +245,7 @@ int main(int argc, char** argv) {
     std::vector<render::SolidTestSpec> solidTests;  // --solid-test (phase-2 test hook)
     std::vector<std::string> dancerTests;            // --dancer-test (PLAN 5P test hook)
     bool nameTagsAll = false;                        // --name-tags (test hook)
+    std::string dancerProbe;                         // --dancer-probe PATH (test hook: measurements)
     std::vector<std::pair<std::string, std::string>> blends, sets, writeSettings;
     bool lightsFlag = false;  // --lights: a --background instance drives the room lights too
     int rkbxPort = 0;         // --rkbx-port: a --background instance listens for rkbx_link there (test feeds)
@@ -307,6 +309,7 @@ int main(int argc, char** argv) {
         else if (arg == "--rkbx-port" && hasValue) rkbxPort = std::atoi(value().c_str());
         else if (arg == "--video" && hasValue) videoSource = value();
         else if (arg == "--name-tags") nameTagsAll = true;  // test hook: tags over generated dancers too
+        else if (arg == "--dancer-probe" && hasValue) dancerProbe = value();  // test hook: measurements
         else if (arg == "--dancer-test" && hasValue) {  // test hook (PLAN 5P)
             std::string v = value(), cur;
             for (char c : v + ",") {
@@ -544,6 +547,7 @@ int main(int argc, char** argv) {
         vo.solidTests = solidTests;
         vo.dancerTests = dancerTests;
         vo.nameTagsAll = nameTagsAll;
+        vo.dancerProbe = dancerProbe;
         auto vis = std::make_unique<app::Visualizer>(device, vo);
 
         // Scenes: the CLI names are the starting configs; otherwise the slideshow

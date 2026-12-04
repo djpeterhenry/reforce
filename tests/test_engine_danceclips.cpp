@@ -97,6 +97,35 @@ TEST_CASE("dance clips: the moves file loads, every genre has basic moves and ro
     CHECK(moveLibrary().size() == n);
 }
 
+TEST_CASE("dance clips: standing moves know where the source's feet were planted (and only the feet)") {
+    REQUIRE(haveClips());
+    const Skeleton sk = makeSkeleton(Look{});
+    long samples = 0, planted = 0, plantedHigh = 0;
+    for (int i = 0; i < clipCount(); ++i) {
+        if (clipInfo(i).floorWork) continue;
+        for (float b = 0; b < float(clipInfo(i).beats); b += 0.37f) {
+            DancePose p;
+            clipPose(i, b, sk, p);
+            for (float w : {p.pinFootL, p.pinFootR}) {
+                CHECK(w >= 0.0f);
+                CHECK(w <= 1.0f);
+            }
+            CHECK(p.pinHandL + p.pinHandR + p.pinKneeL + p.pinKneeR + p.pinHead == 0.0f);
+            for (int s = 0; s < 2; ++s) {
+                ++samples;
+                if ((s == 0 ? p.pinFootL : p.pinFootR) < 0.5f) continue;
+                ++planted;
+                // Planted: down (the source's foot within .06 legs of the floor).
+                plantedHigh += (s == 0 ? p.footL : p.footR).y > 0.07f * (sk.thigh + sk.shin);
+            }
+        }
+    }
+    INFO(planted << " of " << samples << " planted, " << plantedHigh << " of them high");
+    CHECK(planted > samples / 5);
+    CHECK(planted < samples * 3 / 5);
+    CHECK(plantedHigh * 50 < planted);  // (about 1 %: the edges of a plant, eased)
+}
+
 TEST_CASE("dance clips: a broken file is refused and changes nothing") {
     REQUIRE(haveClips());
     const std::size_t n = moveLibrary().size();

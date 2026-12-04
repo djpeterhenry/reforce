@@ -306,6 +306,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
 }
 
 Visualizer::~Visualizer() {
+    if (probe_) std::fclose(probe_);
     shutdownLights();
     releaseBodyMasks();
     cancelBuild(preload_);

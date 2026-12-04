@@ -1902,3 +1902,179 @@ bouncer should appear when VIP is needed and go away when the last person leaves
   clears it; a guest waiting while it is full sees "you're next in line", then gets in when someone comes out).
   Also test_engine_vip.cpp's crowd cases: widthFor, the area wider and deeper, the line's apron, the posts growing in,
   the stop hand.
+
+## Feet sliding, and where the VIPs stand: measured (Peter 2026-12-03)
+
+"I want you to measure how much dancers feet slide on the floor, especially when VIP is enabled, but generally across
+various scenarios. I also think that when people are in VIP, they seem to sometimes clump towards the entrance and not
+use the full VIP space naturally."
+
+Measured in the app itself (VIP, bouncer, both Mingles, the drone): `--dancer-probe PATH` (test hook) writes every
+dancer's spot, body, ankles (BodyOut::feet) and VIP phase each step; tools/dancer_probe/run.py runs 10 scenarios x 2
+seeds x 5 min offline (`--background --no-settings --deterministic`, 60 fps, a generated 124 BPM track with a
+breakdown and drop every 64 bars, the styles in turn, `beatset dancevip #N=on` at 3 s, churn: someone in every 15 s
+and the earliest out); tools/dancer_probe/feet.py reads them. A foot is planted while its ankle is within 8 mm of its
+resting height in two frames running (not popping in or out, not floor work); slide = its travel over the floor then,
+split exactly into the spot, the stage's turn and the move (the foot in the dancer's own frame).
+
+- **Feet** (cm/s while planted; pops: > 2 cm in a frame):
+
+  | | main floor, in place | walking | VIP, in place | VIP, walking | to / through the gate | bouncer |
+  |---|---|---|---|---|---|---|
+  | 5-32 dancers, no VIP | 13-17 (8-26 pops/min) | 5.4-6.7 | | | | |
+  | VIP 2-12 inside, churn, 32 + drone | 14-18 | 5.1-7.0 | 11-20 (3-32 pops/min) | 4.4-6.3 | 8-15 | 0.4-2.1 |
+
+  The VIP doesn't make it worse: in place the move itself is ~15 cm/s of it everywhere (spot 1.3-2.2, stage turn
+  1.3-1.8). The engine harness agrees (test_engine_floorslide.cpp, 9 dancers, 200 s, standing feet in place: 18.6
+  cm/s, the move alone as retargeted 17.6, runtime layers 1.3 (pose) + .6 (root); feet the move itself holds: 4.1). The AIST++ source
+  measured the same way (ankle within .024 legs, all genres but break, 4500 planted s): 8.0 cm/s in our units (pop 4.3,
+  lock 5.8, stomp 6.8, disco 8.9, LA hip-hop 9.1, house 12.3, party hip-hop 13.6, ballet jazz 20.3): about half is in
+  the data (tracking, real pivots and glides), half comes from the import (candidates: the loop seam's drift taken
+  out linearly over the clip, travel past .75 legs eased away "the feet glide a little", feet across remapped to our
+  stance while the body's travel is only / leg). Worst move families in place: ballet jazz routines 43 cm/s, house
+  routines 26, break basics 25 (41 pops/min), party hip-hop 24.
+- **Pops**: most 2-8 cm ones are the moves (dancing, not walking). The big ones (13-28 cm in one frame) are stepFeet's
+  "lost track" reset: a footstep foot more than .5 from where the dance wants it is put back at once, shown at
+  `walk_` of it while walking eases in or out (ballet jazz's and toprock's wide legs). confineVip's put-back-at-once
+  jumps the spot too: 4-21 times in 5 minutes, most with a full VIP.
+- **The VIP space**: settled VIPs (30 s+ inside) don't clump at the gate: within .8 of it about as an even spread over
+  the planned area would be (2 inside 36 % / 35 %; 4-12 inside 6-15 % / 10-23 %). Newcomers do: in their first 10 s 66-80 % within .8 (median .45-.5 from it):
+  Mingle's new agent dances "a moment where they popped in" (0.5-3 bars), and a Solo or Show after keeps the spot. With
+  churn that is 18 % of VIP time, and the one waiting to go out stands there too: bodies inside the ropes within .8 of
+  the gate 24-29 % (even ~20 %), 2+ there in 15-26 % of frames. The depth is used evenly over where spots are planned
+  (the spots' median distance from the back rope is what an even spread gives); the strip by the back rope stays
+  empty because spots keep kPlanIn from the ropes ("Not stuck at the ropes"). Tried (Peter picked it): planning .25
+  from the back rope and .1 further forward: the spots' depth didn't change (p5 / p25 / p50 from the back rope .30 /
+  .46 / .75 -> .28 / .43 / .73), bodies within .25 of the back rope 1.7 -> 2.5 %; left out.
+
+### Planted feet held, newcomers walk off from the gate, lost feet step back (Peter 2026-12-03: "2, 3, 5", then 1)
+
+- **Standing moves' planted feet** (5): build_moves.py writes `pinFootL` / `pinFootR` for every standing move
+  (retarget.pins, as the floor moves': the source's foot within .03 legs of the floor and moving under .12 legs a
+  beat; appended after the pose channels, which rebuild byte-identical; 543 moves, 11.0 -> 11.5 MB; each foot planted
+  37 % of the time). The loader reads them for standing clips; DancerRun::pinContacts holds standing feet too (not
+  while walking: by 1 - walk_; FloorFixes::feet), and a standing foot lets go over kFootRelease .3 s whatever the
+  reason (the source's weight falls in a 16th of a beat with the foot still down, or it is given up past 12 cm): at
+  once, what the hold kept back caught up in a frame (first try: pops over 4 cm 1.3 -> 4.3 a minute, over 8 cm 0 ->
+  1). Measured (the 20 runs above, before -> after): dancing in place, main floor 16.1 -> 10.5 cm/s, in the VIP 15.9
+  -> 11.6; planted time sliding visibly (> 5 cm/s) 55 -> 36 %; pops (> 2 cm a frame) in place 18.4 -> 15.5 a minute
+  on the main floor, 17.1 -> 17.6 in the VIP; walking, the gate, the bouncer as before; floor work unchanged
+  (test_engine_floorslide, 9 dancers: floor contacts 14.21 cm a beat before and after). What is left is mostly the
+  source's own (8 cm/s measured the same way) and feet that move in the source.
+- **Through the gate, on to a free spot** (2): Mingle with a zone (the VIP's, or the main floor's while the VIP is
+  up): someone who joins already standing (through the gate, either way) picks a free spot and walks there at once
+  (Act::Wander) instead of dancing "a moment where they popped in". In their first 10 s inside, within .8 of the gate:
+  27-80 % -> 9-54 % of the time (with 4 or more inside 9-37 %; with 2 the area is small and the gate is near
+  everything); bodies inside the ropes within .8 of the gate about an even spread's share (churn 24-25 % / 20 %).
+- **A lost foot steps back** (1, Peter: "Yes, fix it"): stepFeet's "lost track" (a footstep foot more than .5 from
+  where the dance wants it) put the foot back under the body at once, shown at walk_ of the way while walking eased in
+  or out: up to 40-51 cm in a frame. It takes an ordinary step (0.4 beats) back now. Measured (10 and 32 dancers, 2
+  seeds each, every foot frame while walking eases in or out): over 15 cm in a frame 74 -> 5, over 8 cm 275 -> 233,
+  the biggest 40-51 -> 11-20 cm; sliding unchanged. (A quick 0.2-beat step was tried: over 8 cm 348.)
+- Not done (Peter 2026-12-03): confineVip's put-back stays at once (eased, a push got people through the ropes).
+- Tests: test_engine_danceclips.cpp (standing moves' foot pins: only the feet, 20-60 % planted, planted feet down),
+  test_engine_vip.cpp (someone through the gate gets a spot away from it).
+
+### Planted feet: what the hold costs the move, and a better way (measured; undecided, Peter 2026-12-03)
+
+"I'd like you to take a deeper look at all of this. The interplay between feet locked and respecting the move. Is
+there a better approach?", then "I'm not sure yet. Measure more. Reconsider how it's all done", then "Explain
+everything for later". Nothing below is committed as the default: it is a prototype behind environment variables
+(below), for Peter to look at and decide.
+
+**How it was measured.** Three levels, all standing feet only (not floor work, not walking):
+
+- *The source* (tools/dancer_probe/source_feet.py, run with tools/aist_import/.venv/bin/python): 150 AIST++ clips (not
+  break), the ankle keypoints plus a toe point from the SMPL fit's ankle rotation (`motions/*.pkl`; offset (±.03, -.06,
+  .12) m x smpl_scaling, checked: toes point along the body's forward, median dot .97). Speeds as net motion over
+  0.2 s (jitter cancels).
+- *The moves as played* (test_engine_floorslide.cpp "feet: measure the standing clips' own foot slide"): every
+  standing clip through clipPose alone, own tempo and 124 BPM, a 3 x 3 build x legs grid, 12 generated characters.
+- *The engine, paired* (test_engine_floorslide.cpp "feet: measure what the hold costs the move"): 10 dancers x 3 seeds
+  x 180 s, fixed spots or Mingle (FEET_MINGLE=1), stepped twice in lockstep, held (A) and not held (B; never out of
+  lockstep: pins don't feed back into choreography). Slide is measured on the ankles as drawn (BodyOut::feet, the leg's
+  IK), plus the toe / heel (0.11 / 0.05 from the ankle along the foot's heading), the foot's turning, pops on the
+  floor, the held foot's distance from the move's own (relative to the pelvis: the leg's shape), catch-up steps and
+  pivots. FEET_DUMP=PATH writes B's (the move's own) and A's feet each frame for offline analysis:
+  tools/dancer_probe/holds.py replays hold strategies on the move's own feet and scores them alike (checked against
+  the engine: today's hold simulated 5.84 cm/s vs 6.09 in the engine, the leg's distance from the move 1.48 = 1.48),
+  plants.py (how moves plant and lift), turning.py (what turns a planted foot), leftover.py (what is left). The dumps
+  are ~90 MB each: regenerate, never commit.
+
+**What the source is like.**
+
+- Even "planted, flat" feet in AIST++ drift ~5 cm/s at the ankle (toe 7.6, the foot turning ~33 deg/s), measured as
+  net motion: not jitter, the capture and fit. So there is no cleaner contact model to take from the source: no toes
+  or heels in the keypoints (COCO-17), and the SMPL foot rotation is fit to 17 keypoints without toes (barely
+  constrained by the data). The feet have to be held by us.
+- The importer's plant rule (retarget.pins: within .03 legs of the floor, moving under .12 legs a beat to start, .3 to
+  stay) is lenient, and its weights are soft (eased over a 16th of a beat): 70 % of plants never average .9.
+- The foot's heading isn't recorded at all: footYaw is guessed from the knee's bend direction. On planted source feet
+  the guess turns about as fast as the real foot (34 vs 36 deg/s) but is ~14 deg off it on average.
+
+**What the moves do with their feet** (the move's own feet in the engine, fixed spots / Mingle):
+
+- Plants are short: median 0.28 s (p90 1.3 s). 82 % end with the foot lifting (median .07 s later); swings median
+  0.5 s, 78 % lift over 2 cm. So almost every plant gives a chance to pay a debt in the air.
+- A planted foot drifts by the plant's end: median 2 cm, p90 8-11 cm. Clips alone: over 12 cm only 1-2 % of planted
+  time; in the engine crossfades between routines are 7 % of planted time but move a planted foot 30-33 cm/s (10-13
+  outside): 60 % of today's give-ups start within .6 beats of a crossfade.
+- Where a planted foot's slide comes from in the pipeline (clips alone, pinned frames): source 4.4 cm/s, our stance
+  remap +1.6 (acrossTo scales the foot's offset by footHalf where the source had hipHalf: 1.9x, so a body swaying over
+  a planted foot slides it ~85 % of the sway), loop making +.8, tempo and proportions +1-2. In the app Mingle's spot
+  moves and turns add ~1 each.
+- Planted feet turn ~55-69 deg/s (frame to frame), from the body's heading (~32: footYaw is relative to the body, so
+  a body turning over a planted foot turns the foot) and the knee guess (~40; they overlap). That sweeps the toe and
+  heel 18-22 cm/s: more than the ankle slides, and nothing held it.
+- Left over under any good hold: the moves' own fast footwork. Of low feet the source doesn't call planted, 81 % move
+  over 10 cm/s (house and pop routines most), only ~1 cm/s of the slide is slow enough to be a missed contact.
+  Procedural moves ("wave" ...) have no plant weights at all: never held.
+
+**What today's hold costs** (the committed one: the leg takes it). The held foot is close to the move's: median 0.3
+cm, mean 1.5, p95 6.3, the pelvis untouched; the drawn ankle reaches its target (gap .09 cm). While it holds the foot
+slides 0.7 cm/s. What is left (5.7 cm/s, fixed spots) is where it lets go on the floor: given up past 12 cm 27 %,
+the release skate (26 cm/s for 0.3 s) 17 %, partial source weights 15 %, the move's own unplanted footwork 32 %.
+
+**Approaches compared** (engine, drawn feet, Mingle, 3 seeds; the test's own report):
+
+| | ankle slide cm/s | toe / heel | turning deg/s | pops on the floor | held foot from the move's: mean / p95 cm | extra |
+|---|---|---|---|---|---|---|
+| not held | 12.6 | 21.8 | 68 | 335 | | |
+| today (the leg takes it) | 7.5 | 18.4 | 69 | 291 | 1.1 / 6.0 | |
+| the body takes it (feetMode 1) | | | | | 0.8 / 4.2 (fixed spots) | the pelvis 7.7 cm off the move, at the 15 cm cap |
+| paid in the air, steps at 8 cm | 3.2 | 15.0 | 68 | 126 | 1.4 / 6.3 | a step every 2.4 s a dancer |
+| ... and the heading held, pivots | 4.3 | 7.7 | 27 | 141 | 1.4 / 6.4 | + a pivot every 4 s |
+| ... never stepping | 5.9 | 9.9 | 33 | 190 | 2.9 / 14 (max 63) | |
+
+In the app (tools/dancer_probe/run.py, all 20 runs; "paid in the air", no heading): main floor in place 10.4 -> 5.4
+cm/s (visibly sliding 40 -> 21 %, pops 15.5 -> 8.7 a minute), VIP in place 11.3 -> 6.7 (42 -> 25 %, 17.3 -> 11.5);
+walking, the gate and the bouncer about the same.
+
+- *The body takes it*: rejected. The drift has a direction, so the pelvis walks off to the cap; paying it back is a
+  slide again.
+- *Never stepping*: rejected: legs up to 63 cm from the move.
+- *Paid in the air* (feetMode 2): a planted foot is held fully once the source's weight passes ~.3 (FEET_SHARP), held
+  after the source lets go until the move's foot is off the floor (8 mm, FEET_DOWN) and let go as it rises over 3 cm
+  (at most 0.5 s: a foot the move drags), and past FEET_STEP (8 cm) from the move's foot it takes a step there (0.25
+  s, 4 cm up) instead of sliding. Clear win, no taste call.
+- *Looking ahead* (simulated only, holds.py `ahead`): the moves are recorded, so the runtime can know whether the move
+  lifts this foot soon; step only if the plant goes on another 0.5 s (or the foot is 15 cm off). Halves the steps (Mingle
+  about one every 7 s a dancer instead of 3.5) with the legs as close (p95 6.5). Not built: needs the source weight a
+  little ahead (the choreographer's pose or just the pin channels at beat + 0.5).
+- *The heading held* (FEET_YAW): the planted foot keeps its heading on the floor; twisted more than .6 rad (35 deg)
+  from the move's, it pivots on the ball (.09 ahead of the ankle, 0.2 s; the ankle swings round it). Toe sweep 15 ->
+  7.7 cm/s, turning 68 -> 27 deg/s, but the pivots move the ankle (+1 cm/s) and come every ~4 s. No ground truth
+  (real dancers do turn on planted feet; our heading is a guess anyway): Peter's call by eye.
+- *Cleaning the moves at import* (plants exactly still, the offsets spread across the swings; non-causal): two thirds
+  of the catch-up steps come from drift inside a routine, so it would cut steps further; less needed with looking
+  ahead. An oracle doing it at runtime (holds.py) gives no fewer pops than paid in the air.
+
+**Recommendation** (not decided): paid in the air with steps, plus looking ahead and the steps on the 8th note; the
+heading hold only if it looks better to Peter. Then perhaps a contact rule for the procedural moves (low and slow).
+
+**The prototype in the working tree** (uncommitted when written; all off unless set; the installed app has none of it):
+FloorFixes::feetMode (FEET_MODE: 0 today, 1 the body takes it, 2 paid in the air), FEET_STEP, FEET_SHARP, FEET_DOWN,
+FEET_YAW, read with getenv in src/engine/Dancers.hpp / Dancers.cpp pinContacts (Pin::letT, stepT, yaw, pivT;
+DancerRun::fixSteps / fixPivots / footHeld / footGaveUp / footLettingGo for the tests). To look at it:
+`open -n -a build/reforce.app --env FEET_MODE=2 --env FEET_STEP=0.08 --env FEET_SHARP=1 --env FEET_DOWN=0.008`
+(add `--env FEET_YAW=1` for the heading). The real version would replace the getenv switches with plain code.

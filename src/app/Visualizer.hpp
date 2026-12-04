@@ -109,6 +109,9 @@ struct VisualizerOptions {
     // TEST HOOK (--name-tags; Peter 2026-11-27, for trying dancer changes): a name tag over every dancer, generated
     // ones too (normally guests only).
     bool nameTagsAll = false;
+    // TEST HOOK (--dancer-probe PATH; measurements, docs/dancers-design.md "Feet sliding"): every dancer's spot, body,
+    // ankles and VIP phase each step, and the VIP area when it changes, as tab-separated rows (tools/dancer_probe).
+    std::string dancerProbe;
     // Stream guests (web/Guests.hpp) may poll the guest service. Off for offline renders and --background instances.
     bool network = false;
     // A test guest service (--guests-url, e.g. a local `wrangler dev`): polled even by a --background instance, with
@@ -719,6 +722,10 @@ private:
     engine::vip::Bouncer vipGate_;
     engine::vip::Ropes vipRopes_;
     engine::vip::Area vipArea_;
+    // --dancer-probe: the open file and the last area written.
+    std::FILE* probe_ = nullptr;
+    engine::vip::Area probeArea_{};
+    void writeDancerProbe(double t, double beat);
     float vipWave_ = 0;  // the bouncer waving people through 0..1
     float vipStop_ = 0;  // ... holding up a hand (full) 0..1
     float vipWidth_ = engine::vip::kWidth;  // the area's width now (eased towards vip::widthFor)
