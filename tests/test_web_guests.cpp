@@ -414,6 +414,19 @@ TEST_CASE("guests: the floor goes out with each poll; social settings come back"
     CHECK(!p->hasSocial);
 }
 
+TEST_CASE("guests: the VIP choice comes with the social settings (absent or false: out)") {
+    const auto p = reforce::web::parseGuestPoll(
+        R"({"seq":1,"checkins":[],"social":[{"id":"g1","vibe":"mingle","with":"","vip":true},)"
+        R"({"id":"g2","vibe":"solo","with":""},{"id":"g3","vibe":"crew","with":"","vip":false},)"
+        R"({"id":"g4","vibe":"crew","with":"","vip":1}]})");
+    REQUIRE(p);
+    REQUIRE(p->social.size() == 4);
+    CHECK(p->social[0].vip);
+    CHECK(!p->social[1].vip);
+    CHECK(!p->social[2].vip);
+    CHECK(p->social[3].vip);
+}
+
 TEST_CASE("guests: requests (Bust a move) come once each, after reqAfter; a service without them sends none") {
     // docs/guests.md "requests" (Peter, 2026-11-27).
     httplib::Server srv;
@@ -496,6 +509,14 @@ TEST_CASE("guests: each guest's bust goes out with the polls (docs/guests.md \"b
     th.join();
     REQUIRE(!sent.empty());
     CHECK(sent[0] == "g1:on:30");
+}
+
+TEST_CASE("guests: who is in the VIP or waiting for it goes out with the polls (docs/guests.md \"vip\")") {
+    using reforce::web::GuestVip;
+    CHECK(reforce::web::vipParam({}) == "");
+    CHECK(reforce::web::vipParam({{"g1", GuestVip::State::In, 0}, {"g2", GuestVip::State::Line, 1},
+                                  {"g3", GuestVip::State::Full, 4}, {"a b", GuestVip::State::Full, 0}}) ==
+          "g1:in,g2:line:1,g3:full:4,a%20b:full:1");
 }
 
 TEST_CASE("guests: a check-in carries the stay the guest picked (minutes)") {

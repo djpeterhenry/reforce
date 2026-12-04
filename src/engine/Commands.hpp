@@ -356,6 +356,7 @@ struct RhythmState {
         bool leaving = false;
         bool bustMove = false;  // busting a move (beatset dancebust), asked or on
         double tagged = 0;      // a guest's last tap on the page (check-in, message, request, social), ms since 1970; 0: none
+        std::string vip;        // the VIP section (beatset dancevip): "in", "going in", "going out" or ""
     };
     std::vector<DanceRun> danceRuns;
     // Past stream guests (web/GuestBook) for the Dancers card, newest first, blocked ones left out.

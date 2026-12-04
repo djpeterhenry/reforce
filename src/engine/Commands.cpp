@@ -186,7 +186,7 @@ Command Command::beatSet(std::string key, std::string value) {
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
     if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
-        c.text == "danceheart")
+        c.text == "danceheart" || c.text == "dancevip")
         c.arg = value;
     else
         for (char ch : value) c.arg.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
@@ -294,6 +294,10 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "guestcall") return value.empty() ? "guestcall: a past guest's id or name" : std::string();
     if (key == "dancetry") return value.empty() ? "dancetry: a mocap move's id or label, or off" : std::string();
     if (key == "dancebust") return value.empty() ? "dancebust: a dancer's id, name or #N (on stage, 1 = first)" : std::string();
+    if (key == "dancevip")
+        return value.empty() || value.front() == '='
+                   ? "dancevip: a dancer's id, name or #N (on stage, 1 = first), then =on, =off or =auto (none: toggle)"
+                   : std::string();
     if (key == "danceheart")
         return value.empty() ? "danceheart: a dancer's id, name or #N (on stage, 1 = first), or any" : std::string();
     if (key == "dancemax") return number(0, 32, v) ? std::string() : "dancemax: 0..32 (0: stream guests only)";

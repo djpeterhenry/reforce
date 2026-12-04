@@ -606,7 +606,13 @@ whole break routines with floor work, 32 bars, whatever their style, then their 
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
 page; each row shows the dancer's name and style, a stream guest's how long ago they last tagged in from the guest
 page (a check-in, a change of their dancer, stay, style or Solo / Mingle / Crew, a message, a heart, a bust), and what
-they are doing under it; stream guests can also leave the floor themselves from the page), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
+they are doing under it; stream guests can also leave the floor themselves from the page), **VIP** on each dancer in
+the list (into the VIP section or out again, over a guest's own choice on the page: a roped-off corner at the front
+left on a red carpet, with brass posts, velvet ropes and a neon VIP sign, that comes up when someone wants in and goes
+when the last one leaves; a bouncer in a black suit and shades mans the gate, unhooking the rope, holding it open while
+people pass and hooking it back; lit while in or on the way in, a dashed edge while walking through the gate;
+`beatset dancevip ID|NAME|#N=on|off|auto`, no `=`: toggle, auto: back to the guest's own choice; stream guests have
+"Go VIP" on the guest page; it grows with the crowd, up to 9 inside, then the bouncer keeps the rope closed and a short line waits while the rest dance on the main floor until there is room; docs/dancers-design.md "VIP section"), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
 confetti lands on the floor and stays, feet kick it up; balloons float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
 sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
 **Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a

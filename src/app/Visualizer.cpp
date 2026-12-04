@@ -593,6 +593,10 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stage_.droneOverlay = nullptr;  // (set by stepDroneSoap, while the drone's picture has soap in it)
     stepGuestHearts(t);
     stepParty(t);
+    if (dancers_) {  // the VIP's ropes, posts and sign (stepVipBouncer)
+        vipRopes_.parts(stage_.props);
+        vipRopes_.shadows(stage_.extraShadows);
+    }
     stepStageFx(t);
     stepDrone(t);
     stepBubbleMachine(t);

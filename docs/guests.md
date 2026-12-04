@@ -38,7 +38,7 @@ time ran out stay away.
 reforce polls every second:
 
 ```
-GET {reforce.Guests.Url}/api/checkins?after=SEQ&msgAfter=SEQ&reqAfter=SEQ&floor=ID,ID&bust=ID:STATE:S,...&minutes=M
+GET {reforce.Guests.Url}/api/checkins?after=SEQ&msgAfter=SEQ&reqAfter=SEQ&floor=ID,ID&bust=ID:STATE:S,...&vip=ID:STATE[:N],...&minutes=M
 Authorization: Bearer {reforce.Guests.Key}        (only when the key is set)
 User-Agent: reforce
 ```
@@ -54,7 +54,12 @@ off to the next one while the crowd makes room) or `on` (busting); `S`: whole se
 list after `on`: it ended (or they left the floor). The seconds count down from poll to poll, so a service should
 store only changes (the maintainer's keeps the state and the time it starts / ends, written again only when the state
 changes or that time moves by 3 s or more: on a tempo change or a bust put off for room). A service that doesn't know
-`bust` ignores it; one that does can tell an older reforce by its missing `bust`. reforce remembers them per URL (`guests-seen.txt` next to settings.json), so a restart never brings the
+`bust` ignores it; one that does can tell an older reforce by its missing `bust`. `vip` (2026-12-03) the same for the
+VIP section: one entry per guest in it or waiting for it (always sent, empty too): `ID:in` (inside, or going through
+the gate), `ID:line:N` (in the line at the rope, `N` their place from 1) or `ID:full:N` (the VIP is full: the bouncer
+keeps the rope closed; `N` their place counting the line, so the first while nobody else waits is `full:1`). It
+changes only when someone moves, so a service can store it as sent when it differs (the maintainer's does, and its
+page says "The VIP is full right now: you're next in line"). reforce remembers them per URL (`guests-seen.txt` next to settings.json), so a restart never brings the
 same check-in twice. The service answers `200` with JSON:
 
 ```json
@@ -68,7 +73,7 @@ same check-in twice. The service answers `200` with JSON:
     { "seq": 9, "id": "g7f3", "name": "Sam", "text": "hello from Berlin!" }
   ],
   "social": [
-    { "id": "g7f3", "vibe": "crew", "with": "" },
+    { "id": "g7f3", "vibe": "crew", "with": "", "vip": true },
     { "id": "a91c", "vibe": "mingle", "with": "g7f3" }
   ],
   "reqSeq": 5,
@@ -125,7 +130,12 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   the same personality, no hidden differences) or `crew` (always with others: joins the biggest group anywhere on the
   floor and stays). `with`: the id of a guest on stage to dance with: their dancer walks over to that guest (or the
   group they are in) and stays with them, following when they move on; with a `solo` guest they dance close by,
-  watching. Unknown vibes count as `mingle`; a `with` not on stage is ignored.
+  watching. Unknown vibes count as `mingle`; a `with` not on stage is ignored. `vip` (optional, since 2026-12-03):
+  true when the guest wants to be in the VIP section (a roped-off corner at the front left with a bouncer at its gate;
+  docs/dancers-design.md "VIP section"): their dancer walks to the rope and the bouncer lets them in; false or absent,
+  out (back through the gate). A guest arriving with it pops in inside. A `with` across the ropes is ignored. The
+  maintainer's service takes it from a guest on the floor while live (`POST /api/vip {token, vip}`; the page's "Go VIP"
+  button) and clears it when they leave the floor or check in fresh.
 
 ## Testing
 

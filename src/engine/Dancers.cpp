@@ -232,11 +232,21 @@ float Mingle::roomHalfWidth(const StageCamera& cam) const {
 // A free spot: a few random candidates, the one furthest from everyone (where they are and where they are going),
 // not too far a walk. `edge`: somewhere near the sides or the back (taking a break).
 float Mingle::leftAt(const StageCamera& cam, float z) const {
-    return -float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+    const float edge = -float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+    if (!zone_.on) return edge;
+    if (zone_.inside) return std::min(edge + zone_.padIn, zone_.x1 - zone_.padIn - 0.3f);
+    // The main floor: right of the VIP area where it reaches (its back rope and in front of it).
+    return z > zone_.z0 - zone_.padOut ? std::max(edge, zone_.x1 + zone_.padOut) : edge;
+}
+
+float Mingle::backAt(const StageCamera& cam) const {
+    if (zone_.on && zone_.inside) return std::min(std::max(cam.floorBack, zone_.z0 + zone_.padIn), kFloorZMax - 0.2f);
+    return cam.floorBack;
 }
 
 float Mingle::rightAt(const StageCamera& cam, float z) const {
     const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+    if (zone_.on && zone_.inside) return zone_.x1 - zone_.padIn;
     if (keepU_ >= 1.0f) return wx;
     // (at least a dancer's room right of the left end)
     return std::clamp(clearOfCorner(cam, wx, z, keepU_, keepV_), -wx + 0.6f, wx);
@@ -244,13 +254,23 @@ float Mingle::rightAt(const StageCamera& cam, float z) const {
 
 std::pair<float, float> Mingle::pickSpot(Agent& a, const StageCamera& cam, bool edge) {
     const float W = roomHalfWidth(cam);
-    const float z0 = cam.floorBack + 0.1f, z1 = kFloorZMax - 0.05f;
+    const float z0 = backAt(cam) + 0.1f, z1 = kFloorZMax - 0.05f;
     float bx = a.x, bz = a.z, best = -1e9f;
     for (int k = 0; k < 10; ++k) {
         const float u = rnd(a.rng) * 2 - 1, z = z0 + rnd(a.rng) * (z1 - z0);
         // The floor is wider further back; short of the keep-out corner on the right.
         const float wz = W * floorWiden(cam, z), hi = std::min(wz, rightAt(cam, z));
-        const float x = hi >= wz ? u * W * floorWiden(cam, z) : -wz + (u + 1.0f) * 0.5f * (hi + wz);
+        float x = hi >= wz ? u * W * floorWiden(cam, z) : -wz + (u + 1.0f) * 0.5f * (hi + wz);
+        if (zone_.on) {
+            // The VIP area (all of it), or the main floor round it (the middle part as above, not inside the ropes).
+            float lo = leftAt(cam, z), up = rightAt(cam, z);
+            if (!zone_.inside) {
+                lo = std::max(lo, -wz);
+                up = std::min(up, wz);
+                if (up - lo < 0.6f) lo = leftAt(cam, z), up = rightAt(cam, z);
+            }
+            x = lo + (u + 1.0f) * 0.5f * std::max(0.0f, up - lo);
+        }
         float clear = 1.2f;
         for (const auto& o : agents_) {
             if (o.id == a.id) continue;
@@ -503,7 +523,7 @@ void Mingle::decide(Agent& a, const StageCamera& cam, double beat) {
         // Stand in front of them, a little to the side we come from.
         const float side = a.x >= o->x ? 1.0f : -1.0f;
         a.sx = o->x + side * kGroupGap;
-        a.sz = std::clamp(o->z + 0.18f, cam.floorBack, kFloorZMax);
+        a.sz = std::clamp(o->z + 0.18f, backAt(cam), kFloorZMax);
         enter(a, Act::Watch, rndIn(a.rng, 1.5f, 4.0f), beat);
         return;
     }
@@ -567,7 +587,7 @@ bool Mingle::keepWith(Agent& a, const StageCamera& cam, double beat) {
         const auto& slot = kNear[std::size_t(k) % 6];
         const float depth = b->z + 0.7f > kFloorZMax ? -1.0f : 1.0f;
         a.sx = b->x + a.nearSide * slot[0] * kGroupGap;
-        a.sz = std::clamp(b->z + depth * slot[1] * kGroupGap, cam.floorBack, kFloorZMax);
+        a.sz = std::clamp(b->z + depth * slot[1] * kGroupGap, backAt(cam), kFloorZMax);
         if (!already) enter(a, Act::Watch, 8, beat);
         a.until = std::max(a.until, clock_ + 8);
         return !already;
@@ -783,7 +803,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 if (d > 1e-3f) dx /= d, dz /= d;
                 else dx = 1, dz = 0;
                 a.sx = o->x + dx * kGroupGap;
-                a.sz = std::clamp(o->z + dz * kGroupGap, cam.floorBack, kFloorZMax);
+                a.sz = std::clamp(o->z + dz * kGroupGap, backAt(cam), kFloorZMax);
                 // (Not while they are on their way to someone else, unless it is us.)
                 if (d < kGroupGap + 0.14f && (o->act != Act::Seek || o->target == a.id)) {
                     Group ng;
@@ -791,7 +811,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                     ng.members = {a.id, o->id};
                     ng.start = clock_;
                     ng.cx = (a.x + o->x) * 0.5f;
-                    ng.cz = std::clamp((a.z + o->z) * 0.5f, cam.floorBack + 0.1f, kFloorZMax - 0.1f);
+                    ng.cz = std::clamp((a.z + o->z) * 0.5f, backAt(cam) + 0.1f, kFloorZMax - 0.1f);
                     ng.rng = mix32(a.rng ^ o->rng ^ std::uint32_t(ng.id)) | 1u;
                     ng.phase = 6.2831853f * rnd(ng.rng);
                     const float k = rnd(ng.rng);
@@ -816,7 +836,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 if (d > 1e-3f) dx /= d, dz /= d;
                 else dx = 0, dz = -1;
                 a.sx = g->cx + dx * r;
-                a.sz = std::clamp(g->cz + dz * r, cam.floorBack, kFloorZMax);
+                a.sz = std::clamp(g->cz + dz * r, backAt(cam), kFloorZMax);
                 if (d < r + 0.25f) {
                     g->members.push_back(a.id);
                     a.group = g->id;
@@ -893,7 +913,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 const float len = std::hypot(px, pz), most = 0.3f * fdt;
                 if (len > most) px *= most / len, pz *= most / len;
                 a.ax += px;
-                a.az = std::clamp(a.az + pz, cam.floorBack, kFloorZMax);
+                a.az = std::clamp(a.az + pz, backAt(cam), kFloorZMax);
                 a.ax = std::clamp(a.ax, leftAt(cam, a.az), rightAt(cam, a.az));
                 a.sx = a.ax;
                 a.sz = a.az;
@@ -1020,9 +1040,10 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                     std::find(g->members.begin(), g->members.end(), a.id) - g->members.begin());
                 const float r = groupRadius(n);
                 // Each sways on their own (not the whole group sliding together).
-                const float cx = std::clamp(g->cx + 0.05f * std::sin(bar * 0.4f + g->phase + wob), -W, W);
+                const float cxLo = zone_.on ? leftAt(cam, g->cz) : -W, cxHi = zone_.on ? rightAt(cam, g->cz) : W;
+                const float cx = std::clamp(g->cx + 0.05f * std::sin(bar * 0.4f + g->phase + wob), std::min(cxLo, cxHi), cxHi);
                 const float cz = std::clamp(g->cz + 0.035f * std::sin(bar * 0.3f + g->phase * 1.3f + wob * 0.7f),
-                                            cam.floorBack + r, kFloorZMax - 0.3f * r);
+                                            std::min(backAt(cam) + r, kFloorZMax - 0.3f * r), kFloorZMax - 0.3f * r);
                 float lx, lz;
                 if (n == 2) {
                     const float side = j == 0 ? -1.0f : 1.0f;
@@ -1034,7 +1055,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                     lz = -r * std::cos(ang);
                 }
                 s.x = cx + lx;
-                s.z = std::clamp(cz + lz, cam.floorBack, kFloorZMax);
+                s.z = std::clamp(cz + lz, backAt(cam), kFloorZMax);
                 const Agent* mate = n == 2 ? find(g->members[1 - j]) : nullptr;
                 const float tx = mate ? cx - lx : cx, tz = mate ? cz - lz : cz;
                 s.facing = yawTowards(s.x, s.z, tx, tz);
@@ -1122,7 +1143,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 const float dx = std::sin(ang), dz = -std::cos(ang);
                 const float r = floorNeed(f->reach.scaled(std::max(f->room, 0.3f)), f->floorFacing, dx, dz, clearPad(*f) + 0.05f);
                 s.x = f->ax + dx * r;
-                s.z = std::clamp(f->az + dz * r, cam.floorBack, kFloorZMax);
+                s.z = std::clamp(f->az + dz * r, backAt(cam), kFloorZMax);
                 s.facing = yawTowards(s.x, s.z, f->ax, f->az);
                 s.leader = -1;
                 s.mirror = false;
@@ -1158,8 +1179,9 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
         } else {
             a.held = false;
         }
+        if (zone_.on) s.z = std::clamp(s.z, backAt(cam), kFloorZMax);
         s.x = std::clamp(s.x, leftAt(cam, s.z), rightAt(cam, s.z));
-        s.z = std::clamp(s.z, cam.floorBack, kFloorZMax);
+        s.z = std::clamp(s.z, backAt(cam), kFloorZMax);
         a.outX = s.x;
         a.outZ = s.z;
         if (s.other == int(k)) s.other = -1;
@@ -1173,9 +1195,9 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
     // where a side stops them, forward or back.
     auto pushOut = [&](StageSpot& sp, float ux, float uz, float push) {
         const float nx = sp.x + ux * push, nz = sp.z + uz * push;
-        const float zc = std::clamp(nz, cam.floorBack, kFloorZMax);
+        const float zc = std::clamp(nz, backAt(cam), kFloorZMax);
         const float xl = leftAt(cam, zc), xr = rightAt(cam, zc);
-        const float overZ = nz > kFloorZMax ? nz - kFloorZMax : nz < cam.floorBack ? cam.floorBack - nz : 0.0f;
+        const float overZ = nz > kFloorZMax ? nz - kFloorZMax : nz < backAt(cam) ? backAt(cam) - nz : 0.0f;
         const float overX = nx > xr ? nx - xr : nx < xl ? xl - nx : 0.0f;
         sp.x = nx;
         sp.z = nz;
@@ -1221,7 +1243,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
             }
         for (auto& sp : out) {
             sp.x = std::clamp(sp.x, leftAt(cam, sp.z), rightAt(cam, sp.z));
-            sp.z = std::clamp(sp.z, cam.floorBack, kFloorZMax);
+            sp.z = std::clamp(sp.z, backAt(cam), kFloorZMax);
         }
         if (!moved) break;
     }
@@ -1243,7 +1265,7 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
                 else dx /= d, dz /= d;
                 pushOut(out[j], dx, dz, need - d);
                 out[j].x = std::clamp(out[j].x, leftAt(cam, out[j].z), rightAt(cam, out[j].z));
-                out[j].z = std::clamp(out[j].z, cam.floorBack, kFloorZMax);
+                out[j].z = std::clamp(out[j].z, backAt(cam), kFloorZMax);
             }
         }
     for (std::size_t k = 0; k < people.size(); ++k)
@@ -1962,6 +1984,15 @@ void avoidEachOther(const std::vector<DancerRun*>& runs) {
             DancerRun& A = *runs[i];
             DancerRun& B = *runs[j];
             if (!A.placed() || !B.placed()) continue;
+            {  // Their bodies closer than kMinApart + kBodySoft (a move carrying one towards the other): eased apart.
+                const float bx = B.bodyX() - A.bodyX(), bz = B.bodyZ() - A.bodyZ(), bd = std::hypot(bx, bz);
+                if (bd < kMinApart + kBodySoft && bd > 1e-4f) {
+                    const float mag = std::min(6.0f, kBodyGain * (kMinApart + kBodySoft - bd));
+                    const auto [sa, sb] = avoidShares(A, B);
+                    A.steer(-bx / bd * mag * 2 * sa, -bz / bd * mag * 2 * sa);
+                    B.steer(bx / bd * mag * 2 * sb, bz / bd * mag * 2 * sb);
+                }
+            }
             const float dx = B.x() - A.x(), dz = B.z() - A.z();  // A -> B
             const float R = apartNeed(A, B, dx, dz, 2 * kBodyRadius, kFloorKeep);
             const float wx = A.vx() - B.vx(), wz = A.vz() - B.vz();  // A's velocity relative to B
@@ -1996,28 +2027,36 @@ void avoidEachOther(const std::vector<DancerRun*>& runs) {
 }
 
 void keepApart(const std::vector<DancerRun*>& runs) {
-    for (int pass = 0; pass < 3; ++pass)
+    // Their spots, and their bodies too (2026-12-03): a move carries the body up to about .3 from its spot (travel is
+    // held to .75 leg lengths), so two spots kMinApart apart could put the bodies half that apart. avoidEachOther eases
+    // the bodies apart; here they are never let closer than kBodyHard (the spots moved, the body with them; a floor
+    // dancer's room is the spots'). Both in each pass, so neither undoes the other.
+    auto apart = [](DancerRun& A, DancerRun& B, float dx, float dz, float d, float deficit) {
+        if (d < 1e-4f) {  // on top of each other: apart sideways
+            dx = 1;
+            dz = 0;
+        } else {
+            dx /= d;
+            dz /= d;
+        }
+        const auto [sa, sb] = avoidShares(A, B);
+        A.nudge(-dx * deficit * sa, -dz * deficit * sa);
+        B.nudge(dx * deficit * sb, dz * deficit * sb);
+    };
+    for (int pass = 0; pass < 4; ++pass)
         for (std::size_t i = 0; i < runs.size(); ++i)
             for (std::size_t j = i + 1; j < runs.size(); ++j) {
                 DancerRun& A = *runs[i];
                 DancerRun& B = *runs[j];
                 if (!A.placed() || !B.placed()) continue;
-                float dx = B.x() - A.x(), dz = B.z() - A.z();
-                const float d = std::hypot(dx, dz);
-                const float need = apartNeed(A, B, dx, dz, kMinApart, kFloorKeep);
-                if (d >= need) continue;
-                if (d < 1e-4f) {  // on top of each other: apart sideways
-                    dx = 1;
-                    dz = 0;
-                } else {
-                    dx /= d;
-                    dz /= d;
+                {
+                    const float dx = B.x() - A.x(), dz = B.z() - A.z(), d = std::hypot(dx, dz);
+                    const float need = apartNeed(A, B, dx, dz, kMinApart, kFloorKeep);
+                    // (Round someone on the floor at most 0.8 cm a pass, about 1.4 units/s: pushed out, no pop.)
+                    if (d < need) apart(A, B, dx, dz, d, std::max(kMinApart - d, std::min(need - d, 0.008f)));
                 }
-                // (Round someone on the floor at most 0.8 cm a pass, about 1.4 units/s: pushed out, no pop.)
-                const float deficit = std::max(kMinApart - d, std::min(need - d, 0.008f));
-                const auto [sa, sb] = avoidShares(A, B);
-                A.nudge(-dx * deficit * sa, -dz * deficit * sa);
-                B.nudge(dx * deficit * sb, dz * deficit * sb);
+                const float dx = B.bodyX() - A.bodyX(), dz = B.bodyZ() - A.bodyZ(), d = std::hypot(dx, dz);
+                if (d < kBodyHard) apart(A, B, dx, dz, d, kBodyHard - d);
             }
 }
 
@@ -2073,7 +2112,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
     const bool greeting = !leaving() && age < 1.0 && own && own->full == findMove("wave");
     // The stage may direct this dancer (not while busting a move: their own routines, whoever they are with).
     const bool free = !leaving() && !greeting && !choreo_.bustMoveAt(danceBeat(m.beat) + 2, false);
-    usedLeader_ = free && dir.leader && !dir.react;
+    usedLeader_ = free && dir.leader && !dir.react && !dir.pose;
     // Room to go down (the stage's say; own moves only: following someone or watching, the own floor moves wait).
     {
         const bool own = !free || (!usedLeader_ && !dir.react);
@@ -2098,8 +2137,13 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
     DancePose next = choreo_.pose(mh, sk_);  // always: keeps the own clock moving (hello, goodbye)
     std::string key = "own";
     desc_ = choreo_.describe(m.beat);
-    int source = 0;  // 0 own routine, 1 reaction, 2 leader
-    if (free && dir.react) {
+    int source = 0;  // 0 own routine, 1 reaction, 2 leader, 3 the stage's pose
+    if (free && dir.pose) {
+        next = dir.pose(mh.beat);
+        key = "pose";
+        desc_.clear();
+        source = 3;
+    } else if (free && dir.react) {
         next = watchPose(mh.beat, seed_, spec_.style, sk_, choreo_.options().mocap > 0);
         key = "react";
         desc_ = watchName(m.beat, seed_, spec_.style, choreo_.options().mocap > 0);
@@ -2110,7 +2154,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
         desc_ = dir.leader->describe(m.beat) + (dir.mirror ? " (mirrored)" : "");
         source = 2;
     }
-    if (free && !dir.role.empty()) desc_ = dir.role + ": " + desc_;
+    if (free && !dir.role.empty()) desc_ = desc_.empty() ? dir.role : dir.role + ": " + desc_;
     // A new source takes over without a jump: inertial blending. At the switch the difference from the last output
     // (and its velocity) becomes an offset that decays to zero (critically damped, ~0.4 s), so the motion carries on.
     float raw[kPoseFloats], out[kPoseFloats];
@@ -2120,6 +2164,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
         // lag) and the head come a little after, the same moves sampled that much earlier. Lags only (never ahead
         // of the clock the routines were planned to).
         auto at = [&](double delay) {
+            if (source == 3) return dir.pose(mh.beat - delay);
             if (source == 1) return watchPose(mh.beat - delay, seed_, spec_.style, sk_, choreo_.options().mocap > 0);
             if (source == 2) return dir.leader->pose(mh, sk_, delay, dir.mirror);
             return choreo_.pose(mh, sk_, delay);
@@ -2258,6 +2303,12 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
             scale_ *= k * k * (3 - 2 * k);
             lift_ += 0.15f * (1 - k);
         }
+    }
+    // Where the body is (the pelvis over the floor), for the crowd: a move carries it up to about .3 from the spot.
+    {
+        const V3 pv = pelvisAt(sk_, pose_);
+        bodyOffX_ = scale_ * pv.x;
+        bodyOffZ_ = scale_ * pv.z;
     }
     stepHair(dt);
     stepHairSim(dt);

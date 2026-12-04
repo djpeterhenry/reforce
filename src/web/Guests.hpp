@@ -43,6 +43,7 @@ struct GuestSocial {
     std::string id;
     std::string vibe;  // "solo" | "mingle" | "crew" ("" or anything else: mingle)
     std::string with;  // the guest they want to dance with ("" = nobody in particular)
+    bool vip = false;  // wants to be in the VIP section (engine/Vip.hpp; docs/guests.md "Social")
 };
 
 // A one-off request from a guest on the floor (docs/guests.md "requests"): `kind` "bust" (Bust a move: two whole
@@ -64,6 +65,18 @@ struct GuestBust {
 // The &bust= value: "ID:wait:12,ID:room:20,ID:on:57" (whole seconds, left out when unknown; ids percent-encoded
 // like &floor=).
 std::string bustParam(const std::vector<GuestBust>& busts);
+
+// Where a guest stands with the VIP section (docs/guests.md "vip"), sent with every poll for those who asked to be
+// in it: in it, in the line at the rope (place 1 = next), or waiting on the floor while it is full (place in the
+// whole line).
+struct GuestVip {
+    enum class State { In, Line, Full };
+    std::string id;
+    State state = State::In;
+    int place = 0;  // (Line, Full) 1 = next
+};
+// The &vip= value: "ID:in,ID:line:1,ID:full:4" (ids percent-encoded as in &floor=).
+std::string vipParam(const std::vector<GuestVip>& vips);
 
 // One poll of /api/checkins: new arrivals, messages and requests, and the service's newest seqs.
 struct GuestPoll {
@@ -110,6 +123,8 @@ public:
     // Their busts (bustParam), sent with every poll as &bust= (an empty one too: the service learns this reforce
     // reports them). Any thread.
     void setBusts(const std::vector<GuestBust>& busts);
+    // Where they stand with the VIP (vipParam), sent with every poll as &vip= (an empty one too). Any thread.
+    void setVips(const std::vector<GuestVip>& vips);
     // reforce.Guests.Minutes, sent with every poll as &minutes= (the page shows it as the usual stay). Any thread.
     void setDefaultMinutes(double minutes);
     // New arrivals and messages since the last call, together (a message's guest arrives in the same batch or
@@ -137,6 +152,7 @@ private:
     double interval_ = 1.0;
     std::string floor_;  // "ID,ID" (URL-safe)
     std::string busts_;  // bustParam (URL-safe)
+    std::string vips_;   // vipParam (URL-safe)
     std::string minutes_ = "30";  // &minutes=
     std::uint64_t generation_ = 0;  // bumped when the URL changes: the next poll starts from what is remembered
     std::string memoryPath_;

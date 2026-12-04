@@ -98,6 +98,8 @@ struct DancerStage {
     float reflection = 0.35f;
     // The whole stage (dancers, floor) faded by this: hiding the dancers (Visualizer, dancehide).
     float opacity = 1.0f;
+    // The VIP section's carpet (engine/Vip): inside x < vipX1, z > vipZ0, rolled out as vipShown goes 0 .. 1.
+    float vipX1 = 0, vipZ0 = 0, vipShown = 0;
     float zoom = 1.0f;     // the crowd zoom (1 = the set dancer size; smaller: the camera pulled back), for the tags
     // More shadows on the floor (x, z, radius, strength), after the dancers' while there is room: the guests' hearts,
     // the party's balloons.

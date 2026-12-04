@@ -67,7 +67,7 @@ struct StageU {
     // visuals is always what the stage camera sees (frameViewProj): the light, the wall of visuals.
     float4x4 frameViewProj;
     float4 view;             // drone view (0 / 1), the stage camera's z, the room's half width, the room's top
-    float4 room;             // the room's front z, -, -, -
+    float4 room;             // the room's front z, the VIP carpet's side x, back z, shown (0: none)
     float4 smoke;            // the CO2 smoke full-size pixels per smoke pixel (x, y), the smoke
                              // view's share of its texture (x, y); 0: none
     float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
@@ -948,7 +948,41 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         reflW = (0.4f + 0.5f * pow(1.0f - saturate(V.y), 3.0f)) * mix(U.view.x > 0.5f ? 0.0f : 0.55f, 1.0f, edge);
     }
     col += tc * lit * 0.85f + refl * reflW * mix(0.35f, 1.0f, g) * (1.0f - 0.45f * lit);
-    col = col * (1.0f - dref.a) + dref.rgb;
+    // The VIP's carpet (engine/Vip; Peter 2026-12-03): deep red velvet inside the ropes with a gold trim along them,
+    // rolled out from the back rope towards the camera as the area comes up, to the front of the floor (and rolled back
+    // up as it goes). Velvet doesn't reflect (Peter 2026-12-03: "carpet is not reflective"): neither the wall nor the
+    // dancers.
+    float vip = 0.0f;
+    if (U.room.w > 0.0f) {
+        const float x1 = U.room.y, z0 = U.room.z;
+        const float2 aa = max(fwidth(xz), float2(1e-4f));
+        const float roll = z0 + 0.03f + U.room.w * (2.7f - z0);  // (the floor quad ends at 2.6)
+        const float inX = saturate((x1 - 0.03f - xz.x) / aa.x + 0.5f);
+        const float inZ = saturate((xz.y - (z0 + 0.03f)) / aa.y + 0.5f);
+        const float inR = saturate((roll - xz.y) / aa.y + 0.5f);
+        vip = inX * inZ * inR;
+        if (vip > 0.0f) {
+            const float3 V = normalize(E - P);
+            const float sheen = pow(1.0f - saturate(V.y), 2.0f);
+            const float2 pile = floor(xz * 160.0f);
+            const float n = fract(sin(dot(pile, float2(12.9898f, 78.233f))) * 43758.5453f);
+            const float3 wash = light.sample(smp, frameUV(P, U), level(3.0f)).rgb;
+            const float glow = 0.45f + 0.9f * dot(wash, float3(0.3f, 0.5f, 0.2f));
+            float3 c = float3(0.26f, 0.014f, 0.045f) * (0.86f + 0.14f * n) * glow + float3(0.45f, 0.06f, 0.12f) * sheen * 0.5f;
+            // The gold trim: a band along the side and back edges, a thin line inside it.
+            const float dE = min(x1 - 0.03f - xz.x, xz.y - (z0 + 0.03f));
+            const float w = max(aa.x, aa.y);
+            const float band = 1.0f - smoothstep(0.045f, 0.045f + w, dE);
+            const float line = smoothstep(0.075f - w, 0.075f, dE) * (1.0f - smoothstep(0.088f, 0.088f + w, dE));
+            const float3 gold = float3(0.95f, 0.66f, 0.22f) * (0.55f + 0.6f * glow) * (0.9f + 0.1f * n);
+            c = mix(c, gold, max(band, line));
+            // The rolled-out edge: the roll itself, a brighter lip.
+            const float lip = 1.0f - smoothstep(0.0f, 0.05f, roll - xz.y);
+            c *= 1.0f + 0.5f * lip * (U.room.w < 1.0f ? 1.0f : 0.0f);
+            col = mix(col, c, vip);
+        }
+    }
+    col = col * (1.0f - dref.a * (1.0f - vip)) + dref.rgb * (1.0f - vip);
     // The spark fountains' warm pools.
     if (U.lightsN.x > 0.5f) col += sparkLight(P, float3(0.0f, 1.0f, 0.0f), U) * 0.7f;
     // The mirror ball's spots sweeping over the floor.
@@ -956,7 +990,7 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         float3 tb;
         col += ballSpots(P, U, ballColor(0, light, U), ballColor(1, light, U), tb) * 0.6f * saturate(tb.y * 2.0f);
     }
-    col *= mix(0.45f, 1.0f, g);
+    col *= mix(0.45f, 1.0f, mix(g, 1.0f, vip));  // (the carpet covers the grout)
     // The floor runs into the wall of visuals and stops there, on a tile line (Peter 2026-11-28: as though the visuals
     // were a wall standing on it; it used to fade out over the last tile): a hard edge, antialiased, and a little
     // darker in the last bit of floor, where the wall shades it.
@@ -2724,6 +2758,9 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     U.view[2] = st.droneCam.roomHalfWidth;
     U.view[3] = st.droneCam.roomTop;
     U.room[0] = st.droneCam.roomFront;
+    U.room[1] = st.vipX1;
+    U.room[2] = st.vipZ0;
+    U.room[3] = std::clamp(st.vipShown, 0.0f, 1.0f);
 
     // The mirror ball and the fog (engine/StageFx).
     const StageFxView& fx = st.fx;

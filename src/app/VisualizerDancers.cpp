@@ -337,11 +337,23 @@ void Visualizer::startGuests(double t) {
         for (const auto& s : batch.social) {
             if (guestSocialSeen_) {
                 auto was = guestSocial_.find(s.id);
-                if (was == guestSocial_.end() || was->second.vibe != s.vibe || was->second.with != s.with)
+                if (was == guestSocial_.end() || was->second.vibe != s.vibe || was->second.with != s.with ||
+                    was->second.vip != s.vip)
                     guestTagged_[s.id] = nowMs;
+                // Their own VIP choice changed: it wins over beatset dancevip again.
+                if (was != guestSocial_.end() && was->second.vip != s.vip)
+                    for (const auto& d : liveDancers_)
+                        if (d->spec().guestId == s.id) vipByHand_.erase(d->seed());
             }
             next[s.id] = s;
         }
+        // A guest with nothing else set drops out of the list when they turn VIP off: their choice changed too (or
+        // they left the floor: nothing to keep then either).
+        if (guestSocialSeen_)
+            for (const auto& [id, was] : guestSocial_)
+                if (was.vip && !next.count(id))
+                    for (const auto& d : liveDancers_)
+                        if (d->spec().guestId == id) vipByHand_.erase(d->seed());
         guestSocial_ = std::move(next);
         guestSocialSeen_ = true;
     }
@@ -532,7 +544,8 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     stage_.outline = float(danceOutline_);
     const int n = int(liveDancers_.size());
     stage_.bodyCount = 0;
-    if (n == 0) {
+    stepVipWays(t, dt);
+    if (n == 0 && !vipBouncer_ && !vipRopes_.active()) {
         nameTags_.clear();
         stage_.shadows = 0;
         if (stage_.floor <= 0) return;
@@ -570,6 +583,19 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         }
         people.push_back(p);
     }
+    // The VIP section: those inside mingle in it, the rest on the main floor round it (each its own Mingle); those
+    // on their way in or out walk where the gate sends them (vipWaySpot).
+    const bool vipUp = vipRopes_.active() || vipBouncer_;
+    std::vector<std::size_t> mainOf, vipOf;  // indices into `act` / `people`
+    std::vector<engine::StageSpot> spots(act.size());
+    for (std::size_t a = 0; a < act.size(); ++a) {
+        const engine::DancerRun& d = *liveDancers_[std::size_t(act[a])];
+        if (vipWaySpot(d, spots[a])) continue;
+        auto w = vipWay_.find(d.seed());
+        // (Inside, and those waiting inside to go out who aren't first: vipWaySpot.)
+        const bool in = w != vipWay_.end() && (w->second.phase == VipPhase::Inside || w->second.phase == VipPhase::ToGateOut);
+        (in ? vipOf : mainOf).push_back(a);
+    }
     // While the camera drone's picture shows (bottom right), nobody dances behind it (Peter 2026-11-30): the floor's
     // right side stops short of it, so Mingle plans spots, walks and spacing in the room left (they walk over).
     if (dancers_ && drone_.active() && drone_.feed() > 0.0f && !stage_.droneSwap) {
@@ -578,12 +604,56 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     } else {
         mingle_.setKeepOut(2.0f, 2.0f);
     }
-    const std::vector<engine::StageSpot> spots =
-        mingle_.plan(people, stage_.cam, m.beat, dt, std::uint32_t(opts_.seed) ^ 0x3141u);
+    const int vipLine = int(std::count_if(vipWay_.begin(), vipWay_.end(),
+                                          [](const auto& kv) { return kv.second.phase == VipPhase::ToGate; }));
+    mingle_.setZone(vipUp ? engine::vip::zone(vipArea_, false, vipLine) : engine::Mingle::Zone{});
+    vipMingle_.setZone(engine::vip::zone(vipArea_, true));
+    auto plan = [&](engine::Mingle& mg, const std::vector<std::size_t>& of, std::uint32_t seed) {
+        if (of.empty()) return;
+        std::vector<engine::MinglePerson> ps;
+        for (const std::size_t a : of) ps.push_back(people[a]);
+        for (auto& p : ps)  // (dancing with someone on the other side of the ropes: nobody in particular)
+            if (p.with && std::none_of(ps.begin(), ps.end(), [&](const auto& o) { return o.id == p.with; })) p.with = 0;
+        const std::vector<engine::StageSpot> got = mg.plan(ps, stage_.cam, m.beat, dt, seed);
+        for (std::size_t i = 0; i < of.size(); ++i) {
+            engine::StageSpot sp = got[i];
+            sp.leader = sp.leader >= 0 ? int(of[std::size_t(sp.leader)]) : -1;
+            sp.other = sp.other >= 0 ? int(of[std::size_t(sp.other)]) : -1;
+            spots[of[i]] = sp;
+        }
+    };
+    plan(mingle_, mainOf, std::uint32_t(opts_.seed) ^ 0x3141u);
+    plan(vipMingle_, vipOf, std::uint32_t(opts_.seed) ^ 0x7195u);
+    // Nobody plans to stand where the line waits, where someone is walking through the gate or where the bouncer
+    // stands: those spots move off (to .6 away), so a crowded floor doesn't block the way (confineVip eases anyone
+    // still in it aside).
+    if (vipUp) {
+        std::vector<std::pair<float, float>> held;
+        for (std::size_t a = 0; a < act.size(); ++a)
+            if (std::find(mainOf.begin(), mainOf.end(), a) == mainOf.end() &&
+                std::find(vipOf.begin(), vipOf.end(), a) == vipOf.end()) {
+                held.push_back({spots[a].x, spots[a].z});
+                const engine::DancerRun& d = *liveDancers_[std::size_t(act[a])];
+                held.push_back({d.x(), d.z()});
+            }
+        if (vipBouncer_ && !vipBouncer_->leaving()) held.push_back({vipGate_.spotX(), vipGate_.spotZ()});
+        for (const auto* of : {&mainOf, &vipOf})
+            for (const std::size_t a : *of)
+                for (const auto& [hx, hz] : held) {
+                    engine::StageSpot& sp = spots[a];
+                    const float dx = sp.x - hx, dz = sp.z - hz, d = std::hypot(dx, dz);
+                    if (d >= 0.6f) continue;
+                    // (Out sideways along x mostly: the floor is wider than it is deep.)
+                    const float ux = d > 1e-3f ? dx / d : 1.0f, uz = d > 1e-3f ? dz / d : 0.0f;
+                    sp.x = hx + ux * 0.6f;
+                    sp.z = std::clamp(hz + uz * 0.6f, stage_.cam.floorBack, engine::kFloorZMax);
+                }
+    }
     const float energy = m.locked ? 1.0f : 0.7f;  // unlocked: smaller, gentler moves
     // Nobody walks through anybody (engine::avoidEachOther / keepApart): steer before the step, separate after.
     std::vector<engine::DancerRun*> crowd;
     for (auto& d : liveDancers_) crowd.push_back(d.get());
+    if (vipBouncer_) crowd.push_back(vipBouncer_.get());
     engine::avoidEachOther(crowd);
     for (std::size_t a = 0; a < act.size(); ++a) {
         auto& run = *liveDancers_[std::size_t(act[a])];
@@ -597,9 +667,21 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         dir.facing = sp.facing;
         dir.look = sp.look;
         dir.floorRoom = sp.floorRoom;
+        // No floor moves near the VIP's gate (a dancer down there holds their spot and clears room round them: the
+        // line couldn't get to the rope), nor on the way in or out.
+        if (vipUp) {
+            const engine::vip::GateSpots gs = engine::vip::gateSpots(vipArea_);
+            const bool way = std::find(mainOf.begin(), mainOf.end(), a) == mainOf.end() &&
+                             std::find(vipOf.begin(), vipOf.end(), a) == vipOf.end();
+            if (way || std::hypot(run.x() - gs.outX, run.z() - gs.outZ) < 1.6f ||
+                std::hypot(run.x() - vipArea_.x1, run.z() - vipArea_.gateMid()) < 1.0f)
+                dir.floorRoom = -1.0f;
+        }
         if (*sp.role) {
             dir.role = sp.role;
             if (sp.other >= 0) dir.role += " " + liveDancers_[std::size_t(act[std::size_t(sp.other)])]->name();
+            if (const std::string v = dancerVipState(run); v == "in") dir.role = "VIP, " + dir.role;
+            else if (v == "waiting") dir.role = "waiting for the VIP, " + dir.role;
         }
         run.setHuman(float(danceHuman_));
         run.setHairMotion(float(danceHair_));
@@ -615,14 +697,26 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             liveDancers_[std::size_t(k)]->setLongHair(danceLongHair_);
             liveDancers_[std::size_t(k)]->step(t, dt, m, energy);
         }
+    stepVipBouncer(t, dt, m);
     engine::keepApart(crowd);
-    if (int(stage_.bodies.size()) < n) stage_.bodies.resize(std::size_t(n));
+    confineVip(dt);
+    const int nb = n + (vipBouncer_ ? 1 : 0);  // (the bouncer after the dancers: stage_.bodies[k] is still liveDancers_[k])
+    if (int(stage_.bodies.size()) < nb) stage_.bodies.resize(std::size_t(nb));
     for (int k = 0; k < n; ++k) {
         auto& body = stage_.bodies[std::size_t(k)];
         body.parts.clear();
         liveDancers_[std::size_t(k)]->build(body);
     }
-    stage_.bodyCount = n;
+    if (vipBouncer_) {
+        auto& body = stage_.bodies[std::size_t(n)];
+        body.parts.clear();
+        vipBouncer_->build(body);
+        if (!body.parts.empty()) {
+            vipHand_ = body.handsWorld[1];
+            vipHandSet_ = true;
+        }
+    }
+    stage_.bodyCount = nb;
     stepNameTags(dt);
     stage_.shadows = 1;
     stage_.beat = m.beat;
@@ -1451,7 +1545,7 @@ void Visualizer::soapOnStage(engine::bubbles::Sim& sim, bool stageUp, bool objec
             const engine::dance::BodyOut& body = stage_.bodies[std::size_t(d)];
             if (body.parts.empty()) continue;
             auto near = [&](engine::dance::V3 q, double reach) { return engine::dance::length(q - p) < rw + reach; };
-            if (near(body.hands[0], 0.07) || near(body.hands[1], 0.07) || near(body.headCenter, 0.15) ||
+            if (near(body.handsWorld[0], 0.07) || near(body.handsWorld[1], 0.07) || near(body.headCenter, 0.15) ||
                 near(body.feet[0], 0.07) || near(body.feet[1], 0.07)) {
                 pops.push_back(b.id);
                 break;

@@ -335,6 +335,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
                 rlog("[reforce] Dancer \"%s\" sent off\n", d->name().c_str());
                 d->leave(std::max(0.0, lastDanceT_), stage_.beat, 2.0);
             }
+    } else if (key == "dancevip") {  // ID (the panel), NAME or #N, then =on|off|auto: into the VIP or out (Vip.hpp)
+        if (std::string err = setDancerVip(value); !err.empty()) return err;
     } else if (key == "dancebust") {  // ID (the panel), NAME or #N: that dancer busts a move
         engine::DancerRun* who = nullptr;
         int n = 0;
@@ -614,7 +616,8 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
                 for (const auto& g : guestBook_->guests())
                     if (g.id == gid) tagged = double(g.seen);
         }
-        r.danceRuns.push_back({d->seed(), d->name(), gid, d->leaving(), d->inBustMove(stage_.beat), tagged});
+        r.danceRuns.push_back({d->seed(), d->name(), gid, d->leaving(), d->inBustMove(stage_.beat), tagged,
+                               dancerVipState(*d)});
     }
     r.guestBook.clear();
     if (guestBook_)

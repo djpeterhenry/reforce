@@ -62,6 +62,7 @@ add_library(reforce_engine STATIC
     src/engine/Party.cpp
     src/engine/StageFx.cpp
     src/engine/Drone.cpp
+    src/engine/Vip.cpp
     src/engine/Themes.cpp
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
@@ -100,6 +101,7 @@ target_sources(reforce PRIVATE
     src/app/Offline.cpp
     src/app/Visualizer.cpp
     src/app/VisualizerDancers.cpp
+    src/app/VisualizerVip.cpp
     src/app/VisualizerLayers.cpp
     src/app/VisualizerOrganics.cpp
     src/app/VisualizerRhythm.cpp
@@ -159,6 +161,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_stagefx.cpp
         tests/test_engine_audioflash.cpp
         tests/test_engine_drone.cpp
+        tests/test_engine_vip.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
         tests/test_hotkeys.cpp

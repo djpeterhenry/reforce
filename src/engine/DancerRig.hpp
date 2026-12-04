@@ -151,6 +151,10 @@ struct Look {
     bool freckles = false;
     float blush = 0.35f;       // 0 .. 1
     std::optional<Rgb> lips;   // lipstick
+    // Security gear (the VIP's bouncer, engine/Vip; not scene keys): an earpiece in the right ear with its coiled
+    // cord running down into the collar, and a brass badge on the left of the chest.
+    bool earpiece = false;
+    bool badge = false;
 };
 
 // ---- skeleton dimensions (character units) for a Look
@@ -398,6 +402,7 @@ struct BodyOut {
     // (arms are kept out of the head). Tests.
     float armInHeadPosed = 0, armInHead = 0;
     V3 hands[2], handsPosed[2];  // wrists (L, R) as built / as posed (before keeping out of the head); tests
+    V3 handsWorld[2];            // the same wrists as built, placed (world): bubbles popped, the VIP's rope in hand
     std::size_t headBegin = 0;   // parts from here on: the head, face, glasses, hair and hat
 };
 

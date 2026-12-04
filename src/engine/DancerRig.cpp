@@ -1096,6 +1096,22 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
             tie.scaleZ = 0.35f;
             tie.outline = false;
         }
+        if (look.badge) {
+            // A brass oval on the left of the chest, flat on the jacket, with a dark enamel middle.
+            const float zf = 0.088f * (0.86f + 0.22f * belly) / 0.86f;
+            // (A short upright capsule flattened against the chest: an oval a little taller than wide.)
+            auto oval = [&](float z, float r, Rgb c) -> BodyPart& {
+                BodyPart& o = B.segment(chest.point({0.078f, -0.012f, z}), chest.point({0.078f, 0.002f, z}), chest.x,
+                                        r, r, c);
+                o.scaleX = 0.82f;
+                o.scaleZ = 0.28f;
+                o.outline = false;
+                return o;
+            };
+            BodyPart& b0 = oval(zf, 0.026f, {0.86f, 0.66f, 0.30f});
+            b0.fabric[0] = b0.fabric[1] = 1;
+            oval(zf + 0.004f, 0.014f, {0.08f, 0.09f, 0.14f});
+        }
         if (look.outfit == Outfit::Hoodie) {
             dress(B.ball(chest.translated({0, 0.07f, -0.085f}), 0.085f, 1.3f, 0.8f, look.top), Top, Top);
         }
@@ -1114,6 +1130,7 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         out.armInHeadPosed = std::max(out.armInHeadPosed, std::max(0.0f, arm.posedDepth));
         out.armInHead = std::max(out.armInHead, std::max(0.0f, arm.depth));
         out.hands[side] = ik.end;
+        out.handsWorld[side] = B.world(ik.end);
         Rgb upper0 = look.top, upper1 = look.skin, lower = look.skin;
         Region u0 = Top, u1 = Skin, lo = Skin;
         float split = 0.55f * sk.upperArm;
@@ -1155,6 +1172,30 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         for (int side = 0; side < 2; ++side) {
             const float sx = side == 0 ? 1.0f : -1.0f;
             B.ball(head.translated({sx * R * 1.0f, -0.02f * hs, -0.005f * hs}), 0.034f * hs, 0.6f, 1.0f, look.skin);
+        }
+        if (look.earpiece) {
+            // In the right ear (side -x), a dark nub; the cord drops behind the jaw and coils down into the collar
+            // (it follows the head as it turns: from the head frame to the chest's).
+            const Rgb dark{0.06f, 0.06f, 0.07f}, cord{0.78f, 0.82f, 0.86f};
+            BodyPart& nub = B.ball(head.translated({-(R + 0.012f * hs), -0.03f * hs, 0.01f * hs}), 0.019f * hs, 1.0f,
+                                   1.0f, dark);
+            nub.outline = false;
+            const V3 from = head.point({-(R * 0.98f), -0.06f * hs, -0.004f * hs});
+            const V3 a = head.point({-(R * 0.82f), -0.16f * hs, -0.04f * hs});
+            const V3 b = chest.point({-0.058f, 0.085f, -0.05f});
+            B.segment(from, a, head.x, 0.0035f * hs, 0.0035f * hs, cord).outline = false;
+            const V3 ax = normalize(b - a, V3{0, -1, 0});
+            const V3 u = normalize(cross(ax, chest.z), chest.x), v = cross(ax, u);
+            constexpr int kN = 22;
+            constexpr float kTurns = 6.0f, kCoil = 0.008f;
+            V3 prev = a;
+            for (int i = 1; i <= kN; ++i) {
+                const float t = float(i) / kN;
+                const float ang = t * kTurns * 6.2831853f, rc = kCoil * std::min(1.0f, std::min(t, 1.0f - t) * 6.0f);
+                const V3 p = a + (b - a) * t + (u * std::cos(ang) + v * std::sin(ang)) * rc;
+                B.segment(prev, p, chest.x, 0.0032f, 0.0032f, cord).outline = false;
+                prev = p;
+            }
         }
         BodyPart& nose = B.ball(head.translated({0, -0.03f * hs, R * 0.96f}), 0.022f * hs, 1.1f, 0.9f,
                                 scaled(look.skin, 0.97f));

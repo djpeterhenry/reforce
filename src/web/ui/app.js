@@ -2442,7 +2442,10 @@
             const heart = Object.assign(document.createElement('button'), { className: 'mini', textContent: '\u2665',
               title: 'A bubble heart floats up from over them, as when a guest sends a heart from the page (beatset danceheart)' });
             heart.addEventListener('click', () => bset('danceheart', String(d.id)));
-            li.append(brk, heart, off);
+            const vip = Object.assign(document.createElement('button'), { className: 'mini dn-vip', textContent: 'VIP',
+              title: 'Into the VIP section (front left, roped off, with a bouncer at the gate) or out of it again, over what a guest chose on the page; it comes up when someone wants in and goes when the last one leaves (beatset dancevip)' });
+            vip.addEventListener('click', () => bset('dancevip', `${d.id}=${vip.getAttribute('aria-pressed') === 'true' ? 'off' : 'on'}`));
+            li.append(brk, heart, vip, off);
             if (d.guest) {
               const block = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Block',
                 title: `Send ${d.name} off and never put this guest on stage again (Unblock below). Saved to settings.json (reforce.Guests.Blocked).` });
@@ -2466,6 +2469,13 @@
         setText($('.dn-tagged', li), run.guest && run.tagged > 0 ? agoText(Date.now() - run.tagged) : '');
         const brk = $('.dn-bust', li);
         if (brk) brk.setAttribute('aria-pressed', String(!!(runs[i] && runs[i].bustMove)));
+        const vip = $('.dn-vip', li);
+        if (vip) {
+          // In or on the way in: lit (dashed while on the way, as the lasers during a drop run).
+          const v = run.vip || '';
+          vip.setAttribute('aria-pressed', String(v === 'in' || v === 'going in' || v === 'waiting'));
+          vip.classList.toggle('dn-way', v === 'going in' || v === 'going out' || v === 'waiting');
+        }
       });
     }
     if (r.guestsBlocked) {

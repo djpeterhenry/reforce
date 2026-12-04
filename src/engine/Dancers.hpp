@@ -134,6 +134,14 @@ public:
         keepU_ = u0;
         keepV_ = v0;
     }
+    // A part of the floor (Peter 2026-12-03: the VIP section, engine/Vip): `inside`: only the roped-off corner (x < x1,
+    // z > z0; padIn from its ropes and the floor's left edge); else the floor without it (padOut round it, where it
+    // reaches: z > z0 - padOut). Off: the whole floor (as before, to the bit).
+    struct Zone {
+        bool on = false, inside = false;
+        float x1 = 0, z0 = 0, padIn = 0.2f, padOut = 0.3f;
+    };
+    void setZone(const Zone& z) { zone_ = z; }
     // For tests: the size of the group `id` is in (0: not in one).
     int groupSize(std::uint64_t id) const;
     // For tests: whether `a` and `b` are in the same group; who `id` is watching (0: nobody).
@@ -218,6 +226,9 @@ private:
 
     std::vector<Agent> agents_;
     float keepU_ = 2.0f, keepV_ = 2.0f;
+    Zone zone_;
+    // The back of the floor (stage z): the camera's, or the VIP area's back rope (Zone::inside).
+    float backAt(const StageCamera& cam) const;
     // The floor's x range at depth z (Mingle's: .92 of the visible half width there), its right end short of the
     // keep-out corner.
     float leftAt(const StageCamera& cam, float z) const;
@@ -285,6 +296,9 @@ struct DanceDirection {
     // Room to go down (Choreographer::setFloorRoom: the widest floor move reach that fits round the dancer now,
     // stage units; < 0 not now). Infinite: no say (as before).
     float floorRoom = 1e30f;
+    // A pose of the stage's own instead of dancing (the VIP bouncer, engine/Vip): the pose at a beat of this dancer's
+    // clock. Blended in and out like any change of source, humanised like the rest.
+    std::function<dance::DancePose(double beat)> pose;
 };
 
 class DancerRun;
@@ -297,10 +311,15 @@ class DancerRun;
 //     of the avoiding; someone dancing on their spot gives way a little.
 //   keepApart (after the step): the backstop. Any pair closer than kMinApart is pushed apart (half each, or all onto
 //     the one walking), so bodies never overlap even when someone pops in on top of a passer-by.
+//   Bodies, not just spots (2026-12-03): a move carries the body (bodyX / bodyZ) up to about .3 from its spot. Bodies
+//     closer than kMinApart + kBodySoft are steered apart (avoidEachOther, kBodyGain per unit closer: smooth, the
+//     spots drift aside), and never let closer than kBodyHard (keepApart). A hard kMinApart for bodies tugged the
+//     neighbors' spots back and forth with every step of a traveling move.
 // (Peter, 2026-11-27: arms went into neighbors; they reach about 0.48 from the body's axis. Was 0.21 / 0.38.)
 inline constexpr float kBodyRadius = 0.25f;  // stage units (a dancer is about 1 tall)
 inline constexpr float kMinApart = 0.46f;
 inline constexpr float kAvoidHorizon = 2.0f;  // seconds
+inline constexpr float kBodySoft = 0.1f, kBodyGain = 60.0f, kBodyHard = 0.4f;
 void avoidEachOther(const std::vector<DancerRun*>& runs);
 void keepApart(const std::vector<DancerRun*>& runs);
 
@@ -382,6 +401,10 @@ public:
     const dance::FloorReach& floorReachNow() const { return reachNow_; }
     std::string describe(double beat) const;
     float x() const { return x_; }
+    // Where the body is (the pelvis over the floor, stage x, z): the spot plus where the move has carried it (as of
+    // the last step; moves with the spot).
+    float bodyX() const { return x_ + bodyOffX_; }
+    float bodyZ() const { return z_ + bodyOffZ_; }
     // Humanising (PLAN 5P.8, reforce.Dancer.Human): 0 = machine-exact .. 1 = as designed .. 2 = sloppy. Each dancer
     // has a seeded personality (laid back or eager on the beat, bigger arms or smaller steps, a slouch, a head tilt,
     // one hand livelier than the other, punchy or laid back within the beat) plus drifts (timing, effort, where the
@@ -427,6 +450,7 @@ private:
     // planted contact (hands, feet, knees, the head: DancePose pin*) held where it came down, on the stage; the body's
     // shift that holds the knees and head (and hands out of reach).
     float floorHold_ = 0;
+    float bodyOffX_ = 0, bodyOffZ_ = 0;  // bodyX / bodyZ
     bool clearing_ = false;
     dance::FloorReach reachNow_;
     struct Pin {

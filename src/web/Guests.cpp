@@ -138,12 +138,14 @@ std::optional<GuestPoll> parseGuestPoll(std::string_view text, std::string* erro
     if (const json::Value* soc = root->get("social"); soc && soc->isArray()) {
         poll.hasSocial = true;
         for (const json::Value& e : soc->array) {
-            const json::Value *id = e.get("id"), *vibe = e.get("vibe"), *with = e.get("with");
+            const json::Value *id = e.get("id"), *vibe = e.get("vibe"), *with = e.get("with"),
+                             *vip = e.get("vip");
             if (!id || !id->isString()) continue;
             GuestSocial g;
             g.id = clean(id->str);
             g.vibe = vibe && vibe->isString() ? clean(vibe->str, 16) : std::string();
             g.with = with && with->isString() ? clean(with->str) : std::string();
+            g.vip = vip && ((vip->isBool() && vip->b) || (vip->isNumber() && vip->num != 0));
             poll.social.push_back(std::move(g));
         }
     }
@@ -237,6 +239,23 @@ std::string bustParam(const std::vector<GuestBust>& busts) {
     return f;
 }
 
+std::string vipParam(const std::vector<GuestVip>& vips) {
+    std::string f;
+    for (const auto& v : vips) {
+        if (!f.empty()) f += ',';
+        appendId(f, v.id);
+        if (v.state == GuestVip::State::In) f += ":in";
+        else f += (v.state == GuestVip::State::Line ? ":line:" : ":full:") + std::to_string(std::max(1, v.place));
+    }
+    return f;
+}
+
+void GuestFeed::setVips(const std::vector<GuestVip>& vips) {
+    std::string f = vipParam(vips);
+    std::lock_guard<std::mutex> lock(mu_);
+    vips_ = std::move(f);
+}
+
 void GuestFeed::setBusts(const std::vector<GuestBust>& busts) {
     std::string f = bustParam(busts);
     std::lock_guard<std::mutex> lock(mu_);
@@ -280,7 +299,8 @@ void GuestFeed::run() {
             std::tie(after, msgAfter, reqAfter) = recall(memoryPath_, url_);
         }
         const std::string url = url_ + "/api/checkins?after=" + std::to_string(after) + "&msgAfter=" + std::to_string(msgAfter) +
-                                "&reqAfter=" + std::to_string(reqAfter) + "&floor=" + floor_ + "&bust=" + busts_ + "&minutes=" + minutes_;
+                                "&reqAfter=" + std::to_string(reqAfter) + "&floor=" + floor_ + "&bust=" + busts_ + "&vip=" + vips_ +
+                                "&minutes=" + minutes_;
         const double interval = interval_;
         const std::string key = key_;
         lock.unlock();

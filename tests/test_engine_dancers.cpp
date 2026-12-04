@@ -632,7 +632,7 @@ namespace {
 // Steps a crowd as the Visualizer does: steer, step, keep apart. Returns the closest any two came before keepApart
 // (what steering alone achieved) and after it; counts frames where keepApart had to push more than 4 cm.
 struct CrowdStats {
-    float closestSteered = 1e9f, closest = 1e9f;
+    float closestSteered = 1e9f, closest = 1e9f, closestBody = 1e9f;
     int shoves = 0, frames = 0;
 };
 void stepCrowd(std::vector<std::unique_ptr<reforce::engine::DancerRun>>& runs, double t, CrowdStats& st) {
@@ -652,6 +652,10 @@ void stepCrowd(std::vector<std::unique_ptr<reforce::engine::DancerRun>>& runs, d
             post = std::min(post, std::hypot(runs[i]->x() - runs[j]->x(), runs[i]->z() - runs[j]->z()));
     st.closestSteered = std::min(st.closestSteered, pre);
     st.closest = std::min(st.closest, post);
+    for (std::size_t i = 0; i < runs.size(); ++i)
+        for (std::size_t j = i + 1; j < runs.size(); ++j)
+            st.closestBody = std::min(st.closestBody, std::hypot(runs[i]->bodyX() - runs[j]->bodyX(),
+                                                                 runs[i]->bodyZ() - runs[j]->bodyZ()));
     if (pre < kMinApart - 0.04f) ++st.shoves;
     ++st.frames;
 }
@@ -714,8 +718,11 @@ TEST_CASE("dancers: a mingling crowd never overlaps") {
             stepCrowd(runs, t, st);
         }
         MESSAGE(n << " mingling: closest " << st.closestSteered << " by steering, " << st.closest << " in the end, "
-                  << st.shoves << " shoves in " << st.frames << " frames");
+                  << st.shoves << " shoves in " << st.frames << " frames; bodies " << st.closestBody);
         CHECK(st.closest > kMinApart - 0.01f);
+        // The bodies too (a move carries them up to about .3 from their spots): eased apart, never closer than
+        // kBodyHard.
+        CHECK(st.closestBody > kBodyHard - 0.005f);
         CHECK(st.shoves < st.frames / 50);
     }
 }

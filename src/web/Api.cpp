@@ -586,7 +586,8 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     w.key("danceRuns").beginArray();
     for (const auto& d : r.danceRuns)
         w.beginObject().field("id", static_cast<unsigned long long>(d.id)).field("name", d.name).field("guest", d.guest)
-            .field("leaving", d.leaving).field("bustMove", d.bustMove).field("tagged", d.tagged).endObject();
+            .field("leaving", d.leaving).field("bustMove", d.bustMove).field("tagged", d.tagged)
+            .field("vip", d.vip).endObject();
     w.endArray();
 }
 // ... and the lists that change now and then (a drop, a verdict, a guest): full states only (a change sends one).

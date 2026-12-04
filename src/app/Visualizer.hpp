@@ -49,6 +49,7 @@
 #include "engine/Party.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/Drone.hpp"
+#include "engine/Vip.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
@@ -697,6 +698,48 @@ private:
     engine::FloorVibeScheduler floorVibes_;
     double danceFloorLights_ = engine::kDefaultFloorLights;
     void stepFloorVibe(const engine::dance::MusicState& m);
+    // The VIP section (engine/Vip.hpp; docs/dancers-design.md "VIP section"): a roped-off corner at the front left
+    // with a bouncer at its gate, there while anyone wants in (a guest's VIP on the guest page, or beatset dancevip).
+    // Each dancer's way in and out (by DancerRun::seed): on the main floor, walking to the gate and waiting, going
+    // through it, inside, waiting to go out, going out. The main floor and the VIP each mingle on their own.
+public:
+    // (Waitlist: wants in, but the line at the rope is full: on the main floor until there is room in it.)
+    enum class VipPhase : std::uint8_t { Main, ToGate, Entering, Inside, ToGateOut, Leaving, Waitlist };
+private:
+    struct VipWay {
+        VipPhase phase = VipPhase::Main;
+        double since = 0;  // when this phase began (seconds)
+        double asked = 0;  // when they asked to go through (the queue's order)
+    };
+    std::map<std::uint32_t, VipWay> vipWay_;
+    std::map<std::uint32_t, bool> vipByHand_;  // beatset dancevip: in (true) or out, over the guest's own choice
+    engine::Mingle vipMingle_;
+    std::unique_ptr<engine::DancerRun> vipBouncer_;
+    std::uint32_t vipBouncerSeed_ = 0x51b0u;
+    engine::vip::Bouncer vipGate_;
+    engine::vip::Ropes vipRopes_;
+    engine::vip::Area vipArea_;
+    float vipWave_ = 0;  // the bouncer waving people through 0..1
+    float vipStop_ = 0;  // ... holding up a hand (full) 0..1
+    float vipWidth_ = engine::vip::kWidth;  // the area's width now (eased towards vip::widthFor)
+    std::string guestVipSent_;  // the last &vip= handed to the feed
+    void reportVipLine();
+    engine::dance::V3 vipHand_{};  // the bouncer's rope hand (his right wrist) as last built
+    bool vipHandSet_ = false;
+    engine::dance::Skeleton vipBouncerSk_{};
+    bool vipWanted(const engine::DancerRun& d) const;
+    void stepVipWays(double t, double dt);
+    // A dancer's spot while on their way in or out (StageSpot::role says what they are doing); false: not on the way.
+    bool vipWaySpot(const engine::DancerRun& d, engine::StageSpot& sp) const;
+    void stepVipBouncer(double t, double dt, const engine::dance::MusicState& m);
+    void confineVip(double dt);
+public:
+    // beatset dancevip WHO[=on|off|auto]: a dancer (id, name or #N on stage) into the VIP (on), out of it (off) or
+    // back to the guest's own choice (auto); "" toggles. Returns false when nobody matches.
+    std::string setDancerVip(const std::string& value);  // "" or an error
+    // Whether a dancer is in the VIP, on their way in or out (for the panel): "in", "going in", "going out", "".
+    std::string dancerVipState(const engine::DancerRun& d) const;
+private:
     // Name tags (stream guests'): a name over each guest's head, following them about. The anchor is the
     // dancer's floor spot at a steadied head height (a low-passed head, so the tag doesn't bob with every move); the
     // tag pops in and out with the dancer. Text blocks are laid out once per name (render/TextOverlay slots).

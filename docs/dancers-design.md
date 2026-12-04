@@ -265,6 +265,21 @@ as in crowd simulation is enough (engine::avoidEachOther before the step, engine
   alone, the backstop never needed. A crowd of 3 / 6 / 9 through every social mode for two minutes: closest 0.355 by
   steering, backstop never pushing more than 4 cm. Without this the same crowds came within 1 cm of each other, and
   9 dancers were inside each other (< 0.2 apart) in 1126 of 7200 frames.
+- **Bodies, not just spots** (Peter 2026-12-03: "I've seen some dancers getting too close to each other"): the
+  backstop (now kMinApart .46) kept the *spots* apart, but a move carries the body up to about .3 from its spot (mocap
+  travel is held to .75 leg lengths: ballet jazz, stomp, hip-hop, disco and lock routines most), so two dancers on
+  spots .46 apart came within .22 of each other, pelvis to pelvis, whenever one danced towards the other. Measured in
+  the app over 3 minutes with 10 dancers: 43 such close calls of up to 2 s each, the spots never closer than .456.
+  Now the crowd knows where the bodies are (DancerRun::bodyX / bodyZ: the pelvis over the floor as last stepped):
+  avoidEachOther steers two bodies closer than kMinApart + .1 apart (kBodyGain 60 per unit closer, shared as for
+  spots: most onto a walker, none onto someone on the floor), so their spots drift aside smoothly, and keepApart never
+  lets them closer than .40 (kBodyHard; spots and bodies both in each of its 4 passes). A hard .46 for bodies first
+  tugged the neighbors' spots back and forth with every step of a traveling move (direction reversals 2-10x); a wider
+  soft margin (.15) took limbs out of neighbors almost entirely but had everyone gliding about twice as much.
+  tests/test_engine_dancers.cpp, 4 seeds x 3 minutes x 8 dancers each (before -> after): limb ends inside a
+  neighbor 281 -> 20, 869 -> 21, 67 -> 6, 553 -> 26, 554 -> 8 (8 mingling, another seed, five pick one, two near a
+  solo, three crew); reversing steps 48 -> 29, 87 -> 20, 5 -> 3, 111 -> 55, 25 -> 18; stuck dancers fewer. "a
+  mingling crowd never overlaps" checks the bodies too.
 
 ## More variety (Peter, 2026-11-19)
 
@@ -735,7 +750,7 @@ same rig: the IK still places hands and feet, so feet stay planted and the carto
   repeated); a routine its 16 bars (a phrase); a routine that can't be used whole gives its better clean 8-bar half.
   Loop closing: the last 2 beats blend into the start (the rest stays as recorded; a ramp over 16 bars pushed arms
   far out), travel and turning are evened out over the loop, and travel stays within 0.75 leg lengths of the spot
-  (eased, at most 1.3x: crowd avoidance only knows spots). Short tracking glitches (a hand, foot or hip jumping 0.6
+  (eased, at most 1.3x: crowd avoidance knew only spots then; keepApart keeps the bodies apart too since 2026-12-03). Short tracking glitches (a hand, foot or hip jumping 0.6
   limb lengths in a 16th of a beat, an angle 0.8 rad) are bridged by a straight line, up to 4 % of a move.
   Left out: floor work (hips more than 0.45 leg down: freezes, drops; most break routines), lying or upside down
   (break floor work since 2026-11-27 in its own file: "Break floor work" below).
@@ -1771,3 +1786,96 @@ rule above (refused with nobody dancing, gone with the last dancer).
     the soap heart composited over its view where the projection puts it, the stage camera's view untouched;
     REFORCE_DRONE_VIEWS=dir writes dir/heart_view.png).
 - Not yet: the dancers looking up at it or waving (the rig has no head pitch), the room behind the stage camera.
+
+## VIP section (Peter 2026-12-03)
+
+"I want to try out a VIP section. A guest dancer can choose to enter (or exit) VIP. It should be a little section on
+the lower left side. There should be a bouncer character who mans the ropes and lets people in and out. The area and
+bouncer should appear when VIP is needed and go away when the last person leaves VIP. Take your time and make it cool."
+
+- **The area** (engine/Vip.hpp, vip::area): the floor's front left corner, 1.8 wide at z 0 from the floor's left edge
+  (Mingle's: .92 of the visible half width; it follows the camera as a crowd pulls it back), back to z -.45, open to
+  the camera and the frame's left edge. Roped off along its right side and its back: brass posts (a weighted base, the
+  pole, a ball on top; .42 tall) about .6 apart, velvet ropes sagging between them (a parabola for each rope's length),
+  the back rope running on past the frame's edge. The gate is the first .55 of the side rope from the back corner,
+  hinged on the corner post and hooked on the next. A neon sign over the back rope (VIP in gold, a pink border, on a
+  dark panel hung on two cables) and a red velvet carpet with a gold trim inside the ropes (the floor shader:
+  DancerStage::vipX1 / vipZ0 / vipShown into StageU.room.yzw; matte, no reflections at all: Peter 2026-12-03, "carpet
+  is not reflective").
+- **Fully blocked off** (Peter 2026-12-03: the ropes should "fully block off" the VIP "as visible from the main camera
+  (even with 32 dancers) and from the drone", and "the carpet should extend to the edge of the stage as well as the
+  ropes"): the back rope runs from the drone's room's left wall (Area::wallX, 1.6 x the visible half width), the side
+  rope on from its front post (at the frame's bottom edge) towards the camera to the front of the floor (Area::endZ
+  2.45; the floor fades out from 1.2 to 2.5). Its next post is at the first depth where a whole post is below the
+  stage camera's frame (Area::hideZ, projected; about 1.5-1.9), so none looms up at the bottom edge, then about .6
+  apart. The carpet rolls out to the floor quad's front (2.6) and fades with the floor; it had stopped 1.6 from the
+  back rope, and a camera pulled back for a crowd saw plain floor in front of it.
+- **Coming and going** (vip::Ropes, 1.6 s): the posts pop up one by one with a cartoon overshoot (the corner first,
+  then the gate's post and the front one, then out along the back rope), each rope stretches out once both its posts
+  are up, the carpet rolls out from the back rope towards the camera, the sign drops in and flickers on. Going: the same
+  backwards. Up while anyone is in the area or on their way in or out (waving goodbye inside counts), and while the
+  bouncer is on the door.
+- **The bouncer** (vip::Bouncer, bouncerSpec, bouncerPose): masculine and large (Peter 2026-12-03: "The bouncer should
+  be masculine and large", then "large but within normal dancer bounds"): the big end of each of generateDancer's
+  ranges for a masculine character (build 1.25, shoulders 1.15, limbs 1.3, 1.12 tall, torso 1.1, belly .3, head .95,
+  the smallest usual), so as big as the biggest dancers, not bigger. Bald or a buzz cut and always a beard (stubble, goatee, short or full), thick
+  brows, a small stern mouth, no blush; in a black suit with a velvet red tie and aviators with brass frames,
+  with security gear (Look::earpiece, Look::badge; Peter: "You can add new appearance options for the bouncer if you
+  want"; rig parts, not scene keys, so guests' dancers and the page are unchanged): an earpiece in his right ear, its
+  pale coiled cord dropping behind the jaw into his collar (from the head frame to the chest's, so it follows his
+  head), and a brass oval badge with a dark enamel middle on the left of his chest. A
+  DancerRun of his own (not in liveDancers_, no name tag, not in the panel's list; his body after the dancers' in
+  stage_.bodies), posed by the stage (DanceDirection::pose: the pose at a beat instead of dancing, blended in and
+  humanised like any source): planted wide, arms crossed, a nod every other beat, a slow look round the room. He pops
+  in when the area is first wanted and, once the last one is out and the rope hooked, waves goodbye and goes (at once
+  when nobody is left on stage, after Clear). His gate: **Guard** (in front of it, arms crossed) -> **Grab** (walks to
+  the gate's post, his right hand out, takes the rope's end) -> **Swing** (walks round behind the hinge carrying the
+  end: the rope swings open in his hand; DancerRun's hands as built, placed: BodyOut::handsWorld) -> **Open** (holds
+  it; the other arm waves people through while someone passes) -> **Return** (1.2 s after nobody needs it: back to the
+  post) -> **Hook** (hooks it on, back to Guard). Wanted again while closing: open again.
+- **The way in and out** (Visualizer::stepVipWays, vipWaySpot; by DancerRun::seed): main floor -> walking to the rope
+  (a queue to the right of the gate, clear of his swing) -> going through (once he holds it open; one at a time, in
+  the order they asked, both ways) -> inside -> waiting at the rope inside -> going out -> main floor. A dancer arriving
+  already wanting in pops in inside. The bouncer opens up when the first in the queue is nearly there (they see him do
+  it) and holds it while anyone else is on their way. Each section mingles on its own (two engine::Mingle, each with
+  a Mingle::Zone: inside, the area less .2 from the ropes and the floor's edge; the main floor, everything right of the
+  side rope plus a .55 apron for the bouncer and the queue, and behind the hinge where he holds the rope open); a pair
+  or group never spans the ropes. After keepApart a backstop (Visualizer::confineVip) eases anyone onto their side of
+  the ropes: put back at once (their spot kPadIn .2 / kPadOut .3 from the ropes, and their body, where a move has
+  carried it, kBodyPadIn .14 / kBodyPadOut .2; Peter 2026-12-03: someone in the VIP was pushed against and through
+  the ropes by another one in it: a neighbor going down to the floor clears room round them, and keepApart's push,
+  .8 cm a pass, outran the backstop's 1.5 units/s at 60 fps and more); only someone well over (more than .15: where
+  the area comes up) walks out at 1.5 units/s. The panel's dancer list says "VIP, ..." for those inside and "heading to the VIP",
+  "waiting at the VIP rope", "going into the VIP", "leaving the VIP" on the way.
+- **A crowd** (Peter 2026-12-03, "What happens when too many dancers go in the VIP area?", then "Build all 3"):
+  - *It grows*: 1.8 wide for up to 4 people (vip::kRoomy), then .36 wider for each one more up to 9 (kCapacity,
+    3.6 wide: vip::widthFor), and deeper with it (the back rope from z -.45 back to -.65), counting those inside, on
+    their way through and those at the rope who fit. It eases out (and back in once they leave) at .45 units/s; new
+    back posts pop up as the corner passes them (Ropes::postGrow) and the rope runs on to them once they are up.
+  - *Full*: with 9 in, the bouncer keeps the rope closed and, while anyone stands at it, holds his left hand up, palm
+    out (bouncerPose's `stop`; the panel says "the VIP is full"). At most 3 (kLine) wait at the rope, the first at it
+    and the rest behind, a little to the right and nearer the camera; anyone else who wants in dances on the main floor
+    (VipPhase::Waitlist, "waiting for the VIP" in the panel) and joins the line, in the order they asked, as it moves
+    up. A dancer doing floor work drops back in the line (they hold their spot) so they never block the head of it.
+  - *A faster gate*: the next one goes through about a second (1.1 s) after the last, without the gate closing in
+    between; out goes before in (it makes room), never both ways at once. Only the first waiting to come out walks to
+    the rope inside (the rest dance on); if one can't quite get to their spot for 10 s, within 1 of it counts.
+  - Kept clear: the main floor's zone widens its apron while a line waits; the planned spots of everyone else keep .6
+    from the line, the people going through and the bouncer; anyone in the way is nudged aside (2 units/s, kept
+    kMinApart + .04 from them); and nobody starts floor work near the rope (DanceDirection::floorRoom -1 within 1.6 of
+    the spot at the rope or 1 of the gate).
+  - The guest page shows where they stand (reforce sends it with each poll as `&vip=`, docs/guests.md): "The VIP is
+    full right now: you're next in line" (or their number), at the rope, or in.
+- Who wants in: a stream guest's `vip` in the social settings (docs/guests.md; the page's "Go VIP" button), or the
+  panel's VIP button on each dancer (`beatset dancevip ID|NAME|#N=on|off|auto`), which wins until the guest changes
+  their own choice (turning it off counts even when that takes them out of the service's social list).
+- Fixed on the way: BodyOut::hands are the wrists in character space (before placement); the bubbles popped by a
+  dancer's hand compared them with stage points, so only heads and feet popped them. They use handsWorld now.
+- Tested in test_engine_vip.cpp (the area and confine on both sides; Mingle with each zone keeps its spots on its side;
+  the bouncer's gate from guard to open and back, and open again when wanted while closing; the ropes up and gone, the
+  pose finite) and in offline renders (two dancers in one after the other and out again; the gate, the carpet rolling
+  out, the bouncer waving goodbye; 13 dancers all wanting in: 9 let in a second apart, the line and the stop hand,
+  everyone out again and the bouncer gone) and with the local guest stack (the page's VIP in and out, leaving the floor
+  clears it; a guest waiting while it is full sees "you're next in line", then gets in when someone comes out).
+  Also test_engine_vip.cpp's crowd cases: widthFor, the area wider and deeper, the line's apron, the posts growing in,
+  the stop hand.

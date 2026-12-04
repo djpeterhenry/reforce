@@ -400,6 +400,9 @@ details.library[open] > * + * { margin-top: 8px; }
 .dn-grid.one { grid-template-columns: 1fr; }
 .dn-grid button { min-width: 0; padding: 3px 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field.compact.dn-pick { width: 100%; }
+/* VIP (beatset dancevip): lit while in or on the way in; a dashed edge while walking through the gate. */
+button.dn-vip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); border-color: var(--accent); }
+button.dn-vip.dn-way { border-style: dashed; }
 /* The Stage row (the stage's effects, above the extra layers; Peter 2026-12-01): dimmed while nobody is dancing. */
 .stagefx .stagecard { gap: 8px; }
 .stagefx .stagecard h3 { margin: 0; }
