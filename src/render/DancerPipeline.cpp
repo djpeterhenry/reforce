@@ -874,6 +874,18 @@ static float vibeLight(int v, float2 cell, float beat, float seed, constant Stag
 }
 
 // A tile's light at floor point xz: its color (rgb) and how lit it is (a).
+// The VIP's carpet over the floor at xz (0..1, antialiased over `aa`; 0 without one): inside the ropes, as far as it
+// has rolled out (engine/Vip; StageU.room.yzw).
+static float vipCarpet(float2 xz, float2 aa, constant StageU& U) {
+    if (U.room.w <= 0.0f) return 0.0f;
+    const float x1 = U.room.y, z0 = U.room.z;
+    const float roll = z0 + 0.03f + U.room.w * (2.7f - z0);  // (the floor quad ends at 2.6)
+    const float inX = saturate((x1 - 0.03f - xz.x) / aa.x + 0.5f);
+    const float inZ = saturate((xz.y - (z0 + 0.03f)) / aa.y + 0.5f);
+    const float inR = saturate((roll - xz.y) / aa.y + 0.5f);
+    return inX * inZ * inR;
+}
+
 static float4 floorTile(float2 xz, constant StageU& U, texture2d<float> light) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const float2 cell = floor(xz / 0.5f);
@@ -956,11 +968,8 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     if (U.room.w > 0.0f) {
         const float x1 = U.room.y, z0 = U.room.z;
         const float2 aa = max(fwidth(xz), float2(1e-4f));
-        const float roll = z0 + 0.03f + U.room.w * (2.7f - z0);  // (the floor quad ends at 2.6)
-        const float inX = saturate((x1 - 0.03f - xz.x) / aa.x + 0.5f);
-        const float inZ = saturate((xz.y - (z0 + 0.03f)) / aa.y + 0.5f);
-        const float inR = saturate((roll - xz.y) / aa.y + 0.5f);
-        vip = inX * inZ * inR;
+        const float roll = z0 + 0.03f + U.room.w * (2.7f - z0);
+        vip = vipCarpet(xz, aa, U);
         if (vip > 0.0f) {
             const float3 V = normalize(E - P);
             const float sheen = pow(1.0f - saturate(V.y), 2.0f);
@@ -1212,7 +1221,11 @@ fragment StageOut glint_fs(GlintOut in [[stage_in]], constant StageU& U [[buffer
 fragment float4 floorlight_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], texture2d<float> light [[texture(0)]]) {
     const float2 xz = float2(mix(U.fogG.x, U.fogG.y, in.uv.x), mix(U.fogG.z, U.fogG.w, in.uv.y));
     const float4 t = floorTile(xz, U, light);
-    return float4(t.rgb * t.a * U.floorP.x, 1.0f);
+    // (Not under the VIP's carpet: the tiles there are covered; Peter 2026-12-03: "The floor under the carpet should
+    // not illuminate the fog above the carpet".)
+    const float2 cell = float2(U.fogG.y - U.fogG.x, U.fogG.w - U.fogG.z) / float2(128.0f, 64.0f);
+    const float covered = vipCarpet(xz, abs(cell), U);
+    return float4(t.rgb * t.a * U.floorP.x * (1.0f - covered), 1.0f);
 }
 
 // The light a bit of fog at P gives back: a soft cool stage wash (so it reads over dark visuals too, as fog in a

@@ -234,9 +234,21 @@ float Mingle::roomHalfWidth(const StageCamera& cam) const {
 float Mingle::leftAt(const StageCamera& cam, float z) const {
     const float edge = -float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
     if (!zone_.on) return edge;
-    if (zone_.inside) return std::min(edge + zone_.padIn, zone_.x1 - zone_.padIn - 0.3f);
+    if (zone_.inside) return std::min(edge + zone_.padEdge, zone_.x1 - zone_.padIn - 0.3f);
     // The main floor: right of the VIP area where it reaches (its back rope and in front of it).
     return z > zone_.z0 - zone_.padOut ? std::max(edge, zone_.x1 + zone_.padOut) : edge;
+}
+
+float Mingle::floorShare(const StageCamera& cam) const {
+    float have = 0, full = 0;
+    const float z0 = backAt(cam);
+    for (int k = 0; k < 8; ++k) {
+        const float z = cam.floorBack + (kFloorZMax - cam.floorBack) * (float(k) + 0.5f) / 8.0f;
+        const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+        full += 2 * wx;
+        if (z >= z0) have += std::max(0.0f, std::min(rightAt(cam, z), wx) - std::max(leftAt(cam, z), -wx));
+    }
+    return full > 0 ? std::clamp(have / full, 0.0f, 1.0f) : 1.0f;
 }
 
 float Mingle::backAt(const StageCamera& cam) const {

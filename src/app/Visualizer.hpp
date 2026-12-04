@@ -733,6 +733,7 @@ private:
     bool vipWaySpot(const engine::DancerRun& d, engine::StageSpot& sp) const;
     void stepVipBouncer(double t, double dt, const engine::dance::MusicState& m);
     void confineVip(double dt);
+    void steerOffRopes();
 public:
     // beatset dancevip WHO[=on|off|auto]: a dancer (id, name or #N on stage) into the VIP (on), out of it (off) or
     // back to the guest's own choice (auto); "" toggles. Returns false when nobody matches.

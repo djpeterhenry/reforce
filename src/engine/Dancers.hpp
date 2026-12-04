@@ -135,13 +135,16 @@ public:
         keepV_ = v0;
     }
     // A part of the floor (Peter 2026-12-03: the VIP section, engine/Vip): `inside`: only the roped-off corner (x < x1,
-    // z > z0; padIn from its ropes and the floor's left edge); else the floor without it (padOut round it, where it
-    // reaches: z > z0 - padOut). Off: the whole floor (as before, to the bit).
+    // z > z0; padIn from its ropes, padEdge from the floor's left edge); else the floor without it (padOut round it,
+    // where it reaches: z > z0 - padOut). Off: the whole floor (as before, to the bit).
     struct Zone {
         bool on = false, inside = false;
-        float x1 = 0, z0 = 0, padIn = 0.2f, padOut = 0.3f;
+        float x1 = 0, z0 = 0, padIn = 0.2f, padOut = 0.3f, padEdge = 0.2f;
     };
     void setZone(const Zone& z) { zone_ = z; }
+    // The share of the floor (0..1, by area, from the back to the front) left to plan spots on with the zone and the
+    // keep-out corner (the camera pulls back by it: Visualizer::stepDancers).
+    float floorShare(const StageCamera& cam) const;
     // For tests: the size of the group `id` is in (0: not in one).
     int groupSize(std::uint64_t id) const;
     // For tests: whether `a` and `b` are in the same group; who `id` is watching (0: nobody).

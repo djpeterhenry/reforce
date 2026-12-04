@@ -168,7 +168,7 @@ TEST_CASE("vip: the area grows with the crowd up to its capacity, and the main f
     const Area small = area(cam), big = area(cam, kWidthMax);
     CHECK(big.x1 == doctest::Approx(small.x1 + (kWidthMax - kWidth)));
     CHECK(big.z0 < small.z0);  // deeper too
-    CHECK(big.z0 > cam.floorBack);
+    CHECK(big.z0 > cam.floorBack - 0.2f);  // (full: a little behind the main floor's back row, well clear of the wall)
     CHECK(big.gateA < big.gateB);
     // Clamped to its range.
     CHECK(area(cam, 10.0f).x1 == doctest::Approx(big.x1));

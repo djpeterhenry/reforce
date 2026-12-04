@@ -53,7 +53,7 @@ struct Area {
 // (the bouncer keeps the rope closed; a short line waits at it, at most kLine, the rest dance on the main floor
 // until someone comes out).
 inline constexpr float kWidth = 1.8f;
-inline constexpr int kRoomy = 4, kCapacity = 9, kLine = 3;
+inline constexpr int kRoomy = 2, kCapacity = 9, kLine = 3;
 inline constexpr float kWidthMax = 3.6f;
 inline constexpr float kPerPerson = (kWidthMax - kWidth) / float(kCapacity - kRoomy);
 // The width for `people` inside or let in.
@@ -67,6 +67,10 @@ Area area(const StageCamera& cam, float width = kWidth);
 // How far dancers keep from the ropes (stage units): inside (they are in the corner, arms over the rope now and then
 // is fine) and outside (the main floor keeps clear of the area).
 inline constexpr float kPadIn = 0.2f, kPadOut = 0.3f;
+// Where the VIPs' spots are planned (Mingle's zone inside): further from the ropes than confine holds them, as a move
+// carries the body up to about .3 from its spot (Peter 2026-12-03: "a guy still seems jammed by himself against the
+// ropes"); the floor's left edge (the frame's, no rope) kPadIn as before.
+inline constexpr float kPlanIn = 0.35f;
 // Moves (x, z) the shortest way onto its side of the ropes: `inside` within the area (kPadIn from the ropes and the
 // floor's left edge), else out of it (kPadOut from the ropes). Returns whether it moved.
 // `padIn` / `padOut` other pads (a dancer's body: kBodyPadIn / kBodyPadOut).

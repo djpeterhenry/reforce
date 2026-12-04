@@ -323,6 +323,36 @@ void Visualizer::stepVipBouncer(double t, double dt, const engine::dance::MusicS
     }
 }
 
+// The ropes push back softly (before the step, with avoidEachOther; Peter 2026-12-03: "it would be more natural for
+// people to not just stay stuck up against the ropes, either inside or outside the VIP area"): a body within kPlanIn
+// of a rope (inside) or kPadOut + .1 (outside) is steered off it as from a neighbor (engine::kBodyGain per unit
+// closer), so a crowd pressing outwards gives way among itself instead of pinning whoever stands at the rope (confine,
+// after the step, is the wall).
+void Visualizer::steerOffRopes() {
+    if (!vipRopes_.active()) return;
+    const engine::vip::Area& a = vipArea_;
+    for (auto& dp : liveDancers_) {
+        if (dp->leaving() || !dp->placed()) continue;
+        auto it = vipWay_.find(dp->seed());
+        const Phase p = it == vipWay_.end() ? Phase::Main : it->second.phase;
+        const float bx = dp->bodyX(), bz = dp->bodyZ();
+        float ax = 0, az = 0;
+        if (p == Phase::Inside || p == Phase::ToGateOut) {
+            const float m = engine::vip::kPlanIn;
+            if (a.x1 - bx < m) ax -= engine::kBodyGain * (m - std::max(0.0f, a.x1 - bx));
+            if (bz - a.z0 < m) az += engine::kBodyGain * (m - std::max(0.0f, bz - a.z0));
+        } else if (p == Phase::Main || p == Phase::Waitlist) {
+            const float m = engine::vip::kPadOut + 0.1f;
+            // Right of the side rope (along it) or behind the back rope (along it).
+            if (bz > a.z0 - m && bx > a.x1 - 0.05f && bx - a.x1 < m) ax += engine::kBodyGain * (m - (bx - a.x1));
+            if (bx < a.x1 + 0.05f && bz < a.z0 + 0.05f && a.z0 - bz < m) az -= engine::kBodyGain * (m - (a.z0 - bz));
+        } else {
+            continue;  // (on the way through the gate)
+        }
+        if (ax != 0 || az != 0) dp->steer(std::clamp(ax, -12.0f, 12.0f), std::clamp(az, -12.0f, 12.0f));
+    }
+}
+
 // The backstop (after keepApart): everyone on their side of the ropes, the main floor out and the VIPs in. The ropes
 // are a wall: their spot kPadIn / kPadOut from them and their body (where a move has carried it) kBodyPadIn /
 // kBodyPadOut, put back at once (Peter 2026-12-03: someone in the VIP pushed against and through the ropes by another

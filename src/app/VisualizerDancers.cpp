@@ -524,7 +524,18 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     const double aspect = double(opts_.width) / double(opts_.height);
     {
         const int onStage = int(std::count_if(liveDancers_.begin(), liveDancers_.end(), [](const auto& d) { return !d->leaving(); }));
-        const float want = onStage > 14 ? std::max(0.6f, std::sqrt(14.0f / float(onStage))) : 1.0f;
+        // Pulled back for a crowd: more than 14 on the floor. The VIP and the drone's picture take part of the floor
+        // (Peter 2026-12-03: "When the drone is on and VIP is on, it does seem like people can get cramped. Would it
+        // help to pull the camera back as though there were more people to give them room?"): the main floor's crowd
+        // counts as many as would fill the whole floor as densely (those in the VIP have their own room), and the
+        // camera may pull back further then (to .5 instead of .6, by how much is taken).
+        int inVip = 0;
+        for (const auto& d : liveDancers_)
+            if (!d->leaving() && dancerVipState(*d) == "in") ++inVip;
+        const float share = std::max(0.35f, mingle_.floorShare(stage_.cam));
+        const float crowd = std::max(float(onStage), float(onStage - inVip) / share);
+        const float most = std::clamp(0.6f * std::sqrt(share), 0.5f, 0.6f);
+        const float want = crowd > 14 ? std::max(most, std::sqrt(14.0f / crowd)) : 1.0f;
         danceZoom_ += (want - danceZoom_) * float(std::min(1.0, dt * 1.2));
     }
     // Pulled back for a crowd: the floor reaches further back too (zoom .5: about twice as deep).
@@ -655,6 +666,7 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     for (auto& d : liveDancers_) crowd.push_back(d.get());
     if (vipBouncer_) crowd.push_back(vipBouncer_.get());
     engine::avoidEachOther(crowd);
+    steerOffRopes();
     for (std::size_t a = 0; a < act.size(); ++a) {
         auto& run = *liveDancers_[std::size_t(act[a])];
         const engine::StageSpot& sp = spots[a];

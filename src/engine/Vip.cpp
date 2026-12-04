@@ -84,8 +84,8 @@ Area area(const StageCamera& cam, float width) {
     a.edgeX = -float(cam.halfWidth) * 0.92f;  // (Mingle::leftAt at z 0)
     a.widenK = 1.0f / std::max(cam.eye.z, 0.1f);
     a.x1 = a.edgeX + std::clamp(width, kWidth, kWidthMax);
-    // (Deeper as it grows too, the back rope from -.45 to -.65: two rows of dancers instead of one.)
-    a.z0 = -0.45f - 0.2f * (std::clamp(width, kWidth, kWidthMax) - kWidth) / (kWidthMax - kWidth);
+    // (Deeper as it grows too, the back rope from -.45 to -.9: rows of dancers instead of one strip.)
+    a.z0 = -0.45f - 0.45f * (std::clamp(width, kWidth, kWidthMax) - kWidth) / (kWidthMax - kWidth);
     a.front = kFloorZMax;
     a.gateA = a.z0;
     a.gateB = a.z0 + kGate;
@@ -124,8 +124,9 @@ Mingle::Zone zone(const Area& a, bool inside, int line) {
     // ... and with a line, clear of where its first one stands (gateSpots out).
     z.x1 = inside ? a.x1 : a.x1 + kApron + (line > 0 ? 0.65f : 0.0f);
     z.z0 = inside ? a.z0 : a.z0 - 0.35f;  // (behind the hinge, where he stands holding it open)
-    z.padIn = kPadIn;
+    z.padIn = kPlanIn;
     z.padOut = kPadOut;
+    z.padEdge = kPadIn;
     return z;
 }
 

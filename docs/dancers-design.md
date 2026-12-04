@@ -1802,6 +1802,26 @@ bouncer should appear when VIP is needed and go away when the last person leaves
   dark panel hung on two cables) and a red velvet carpet with a gold trim inside the ropes (the floor shader:
   DancerStage::vipX1 / vipZ0 / vipShown into StageU.room.yzw; matte, no reflections at all: Peter 2026-12-03, "carpet
   is not reflective").
+- **Not stuck at the ropes** (Peter 2026-12-03: "a guy still seems jammed by himself against the ropes ... it would be
+  more natural for people to not just stay stuck up against the ropes, either inside or outside the VIP area"): a
+  move carries the body up to about .3 from its spot, and the VIP's spots were planned .2 from the ropes, so a dancer
+  there danced into the rope again and again and the wall held them on it. Now the VIP plans its spots kPlanIn .35
+  from the ropes (Mingle::Zone::padIn; the frame's left edge, no rope, padEdge .2 as before), the ropes push back
+  softly like a neighbor (Visualizer::steerOffRopes, with avoidEachOther: a body within .35 inside or .4 outside is
+  steered off at kBodyGain per unit closer), it grows from the third person and gets deeper (above). Measured, the
+  share of time a VIP's body is within .25 of a rope over 5 minutes (before -> after): 2 inside 9.7 % -> 0, 4 inside
+  10.3 % -> 0, 6 inside 31 % -> 3.6 %, 9 inside 7.3 % -> .5 %; the main floor's never (its spots keep .65 and more).
+- **Room for the crowd: the camera pulls back** (Peter 2026-12-03: "When the drone is on and VIP is on, it does seem
+  like people can get cramped. Would it help to pull the camera back as though there were more people to give them
+  room? Make sure to consider the 32 dancer state too."): the VIP takes a stripe of the main floor the whole way back
+  (its width plus the apron, as Mingle keeps the main floor out of it at every depth) and the drone's picture its
+  right side (pulled back for a crowd, the camera looks down from so far that the whole floor, back row too, is in
+  the bottom quarter of the frame, where the picture is). Mingle::floorShare measures what is left (by area, back to
+  front); the camera pulls back as for a crowd of (those on the main floor) / share when that is more than are on
+  stage (more than 14: sqrt(14 / crowd), as before), and as far as .5 instead of .6 then (.6 x sqrt(share)). Pulling
+  back gives room in stage units: the floor grows, the VIP's stripe doesn't, the picture's share stays. Measured over 3
+  minutes with the drone on, main-floor dancers with someone closer than .56 (the soft push): 12 on stage, 4 in the
+  VIP (share .35): 73 % -> 46 % (zoom 1 -> .78); 32 on stage, 9 in the VIP: 84 % -> 70 % (zoom .66 -> .5).
 - **Fully blocked off** (Peter 2026-12-03: the ropes should "fully block off" the VIP "as visible from the main camera
   (even with 32 dancers) and from the drone", and "the carpet should extend to the edge of the stage as well as the
   ropes"): the back rope runs from the drone's room's left wall (Area::wallX, 1.6 x the visible half width), the side
@@ -1809,7 +1829,9 @@ bouncer should appear when VIP is needed and go away when the last person leaves
   2.45; the floor fades out from 1.2 to 2.5). Its next post is at the first depth where a whole post is below the
   stage camera's frame (Area::hideZ, projected; about 1.5-1.9), so none looms up at the bottom edge, then about .6
   apart. The carpet rolls out to the floor quad's front (2.6) and fades with the floor; it had stopped 1.6 from the
-  back rope, and a camera pulled back for a crowd saw plain floor in front of it.
+  back rope, and a camera pulled back for a crowd saw plain floor in front of it. The covered tiles don't light the low
+  fog over the carpet either (floorlight_fs: Peter, "The floor under the carpet should not illuminate the fog above
+  the carpet"; vipCarpet, the floor's and the fog's one test).
 - **Coming and going** (vip::Ropes, 1.6 s): the posts pop up one by one with a cartoon overshoot (the corner first,
   then the gate's post and the front one, then out along the back rope), each rope stretches out once both its posts
   are up, the carpet rolls out from the back rope towards the camera, the sign drops in and flickers on. Going: the same
@@ -1848,8 +1870,9 @@ bouncer should appear when VIP is needed and go away when the last person leaves
   the area comes up) walks out at 1.5 units/s. The panel's dancer list says "VIP, ..." for those inside and "heading to the VIP",
   "waiting at the VIP rope", "going into the VIP", "leaving the VIP" on the way.
 - **A crowd** (Peter 2026-12-03, "What happens when too many dancers go in the VIP area?", then "Build all 3"):
-  - *It grows*: 1.8 wide for up to 4 people (vip::kRoomy), then .36 wider for each one more up to 9 (kCapacity,
-    3.6 wide: vip::widthFor), and deeper with it (the back rope from z -.45 back to -.65), counting those inside, on
+  - *It grows*: 1.8 wide for up to 2 people (vip::kRoomy; was 4), then about .26 wider for each one more up to 9
+    (kCapacity, 3.6 wide: vip::widthFor), and deeper with it (the back rope from z -.45 back to -.9; was -.65: a crowd
+    stood in a strip and was pressed into the ropes), counting those inside, on
     their way through and those at the rope who fit. It eases out (and back in once they leave) at .45 units/s; new
     back posts pop up as the corner passes them (Ropes::postGrow) and the rope runs on to them once they are up.
   - *Full*: with 9 in, the bouncer keeps the rope closed and, while anyone stands at it, holds his left hand up, palm
