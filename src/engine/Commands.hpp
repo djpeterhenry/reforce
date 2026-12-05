@@ -346,6 +346,7 @@ struct RhythmState {
     bool danceSheetsByDrop = false;
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceSparkDrops = false;     // beatset sparkdrops (session only)
+    bool dancePyroDrops = false;      // beatset pyrodrops (session only; off to start)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)
     bool danceBubbles = false;        // beatset bubbles (session only)

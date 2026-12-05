@@ -6,6 +6,7 @@
 //   - feet moving through the fog push it away and it fills back in; floor work sweeps it; determinism
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string>
@@ -849,4 +850,176 @@ TEST_CASE("stagefx: CO2 linger stats" * doctest::skip()) {
                       << " (top " << p.topY << "), r " << p.meanR << ", spread x " << p.spreadX << " z " << p.spreadZ
                       << ", low " << p.lowShare);
     }
+}
+
+TEST_CASE("stagefx: flame pyro fires on the next beat, every jet at once, burns out and lights the floor while it does") {
+    Pyro py(3);
+    const Stage st = stage();
+    double beat = 3.4;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            py.step(1.0 / 60.0, beat, 2.0, st);
+        }
+    };
+    CHECK(!py.active());
+    py.fire();
+    run(1.0 / 60.0);
+    CHECK(py.active());
+    std::vector<Flame> f;
+    py.flames(f);
+    CHECK(f.empty());
+    CHECK(py.shots() == 0);
+    while (beat < 3.98) run(1.0 / 60.0);
+    CHECK(py.shots() == 0);
+    run(0.1);
+    REQUIRE(py.shots() == kPyroJets);
+    REQUIRE(py.jets().size() == std::size_t(kPyroJets));
+    // Six along the back, left to right, in front of the wall, straight up.
+    for (std::size_t j = 0; j < py.jets().size(); ++j) {
+        CHECK(py.jets()[j].z > st.wallZ);
+        CHECK(py.jets()[j].z < st.wallZ + 0.5f);
+        if (j > 0) CHECK(py.jets()[j].x > py.jets()[j - 1].x);
+    }
+    f.clear();
+    py.flames(f);
+    REQUIRE(f.size() == std::size_t(kPyroJets));
+    for (const Flame& k : f) {
+        CHECK(k.age == doctest::Approx(f[0].age).epsilon(1e-6));  // all at once
+        CHECK(k.age < 0.12f);
+        CHECK(k.open == doctest::Approx(kPyroShot));
+        CHECK(k.axis.y == doctest::Approx(1.0f));
+    }
+    std::vector<SparkLight> lights;
+    py.lights(lights);
+    REQUIRE(lights.size() == std::size_t(kPyroJets));
+    for (const SparkLight& l : lights) {
+        CHECK(l.level > 0.5f);
+        CHECK(l.p.y > 0.3f);  // from the fire, not the nozzle
+    }
+    // Brightest while the valve is open, dying away after it closes, gone about kPyroBurn later.
+    CHECK(flameGlow(0.0f, 0.4f) == 0.0f);
+    CHECK(flameGlow(0.3f, 0.4f) > 0.95f);
+    CHECK(flameGlow(0.7f, 0.4f) < 0.4f * flameGlow(0.3f, 0.4f));
+    CHECK(flameGlow(0.4f + kPyroBurn, 0.4f) == 0.0f);
+    run(float(kPyroShot) + kPyroBurn + 0.1);
+    f.clear();
+    py.flames(f);
+    CHECK(f.empty());
+    lights.clear();
+    py.lights(lights);
+    CHECK(lights.empty());
+    // (Its last embers float on a little longer.)
+    run(1.6);
+    CHECK(!py.active());
+}
+
+TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back on the next beat, four sweeps") {
+    Pyro py(4);
+    const Stage st = stage();
+    double beat = 0.97;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < int(std::lround(seconds * 240)); ++i) {
+            beat += 2.0 / 240.0;
+            py.step(1.0 / 240.0, beat, 2.0, st);
+        }
+    };
+    py.fire(true);
+    run(0.02);  // the beat line
+    REQUIRE(py.shots() == kPyroJets);
+    // Each jet opens a sixteenth (.125 s at 120 BPM) after the one on its left: four open before the next beat.
+    run(0.43);
+    std::vector<Flame> f;
+    py.flames(f);
+    REQUIRE(f.size() == 4);
+    std::sort(f.begin(), f.end(), [](const Flame& a, const Flame& b) { return a.base.x < b.base.x; });
+    for (std::size_t j = 1; j < f.size(); ++j) CHECK(f[j - 1].age - f[j].age == doctest::Approx(0.125).epsilon(0.02));
+    CHECK(f[0].open == doctest::Approx(kPyroChaseShot));
+    // The next beat: the next sweep, right to left (the rightmost jet's newest shot first).
+    run(0.3);
+    CHECK(py.shots() == 2 * kPyroJets);
+    f.clear();
+    py.flames(f);
+    float rightNewest = 1e9f, leftNewest = 1e9f;
+    for (const Flame& k : f) {
+        if (k.base.x > 0.0f && k.base.x == py.jets().back().x) rightNewest = std::min(rightNewest, k.age);
+        if (k.base.x == py.jets().front().x) leftNewest = std::min(leftNewest, k.age);
+    }
+    CHECK(rightNewest < leftNewest);
+    run(2.0);
+    CHECK(py.shots() == kPyroChaseSweeps * kPyroJets);
+    run(3.0);
+    CHECK(!py.active());
+}
+
+TEST_CASE("stagefx: flame pyro throws embers up out of the fire, over the jets; they rise, cool and are gone") {
+    Pyro py(5);
+    const Stage st = stage();
+    double beat = 0.98;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            py.step(1.0 / 60.0, beat, 2.0, st);
+        }
+    };
+    CHECK(py.embers() == 0);
+    py.fire();
+    run(0.3);
+    REQUIRE(py.embers() > 20);
+    std::vector<Streak> s;
+    py.streaks(s);
+    REQUIRE(s.size() == py.embers());
+    // Sparks, warm, over the jets (between the outer two, above the floor), mostly going up.
+    float minX = 1e9f, maxX = -1e9f;
+    for (const auto& j : py.jets()) {
+        minX = std::min(minX, j.x);
+        maxX = std::max(maxX, j.x);
+    }
+    int rising = 0;
+    for (const Streak& k : s) {
+        CHECK(k.kind == Streak::Spark);
+        CHECK(k.color.r >= k.color.g);
+        CHECK(k.color.g >= k.color.b);
+        CHECK(k.b.y > 0.0f);
+        CHECK(k.b.x > minX - 0.8f);
+        CHECK(k.b.x < maxX + 0.8f);
+        if (k.b.y > k.a.y) ++rising;
+    }
+    CHECK(rising > int(s.size()) * 9 / 10);
+    // More as the fire lets go, then none: after the fire and the last ember, nothing left (and not active).
+    const std::size_t burning = py.embers();
+    run(0.25);
+    CHECK(py.embers() > burning);
+    run(3.0);
+    CHECK(py.embers() == 0);
+    CHECK(!py.active());
+    s.clear();
+    py.streaks(s);
+    CHECK(s.empty());
+    CHECK(int(burning) < kMaxEmbers);
+}
+
+TEST_CASE("stagefx: flame pyro called off with the dance floor: a shot waiting for its beat never fires") {
+    Pyro py(5);
+    const Stage st = stage();
+    double beat = 2.5;
+    py.fire();
+    py.step(1.0 / 60.0, beat, 2.0, st);
+    py.clear();
+    for (int i = 0; i < 120; ++i) {
+        beat += 2.0 / 60.0;
+        py.step(1.0 / 60.0, beat, 2.0, st);
+    }
+    CHECK(py.shots() == 0);
+    CHECK(!py.active());
+    // A longer shot (pyro SECONDS) holds its column that long.
+    py.fire(false, 1.5);
+    for (int i = 0; i < 60; ++i) {
+        beat += 2.0 / 60.0;
+        py.step(1.0 / 60.0, beat, 2.0, st);
+    }
+    std::vector<Flame> f;
+    py.flames(f);
+    REQUIRE(!f.empty());
+    CHECK(f[0].open == doctest::Approx(1.5f));
 }

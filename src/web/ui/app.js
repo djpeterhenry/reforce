@@ -2218,7 +2218,7 @@
             <option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="rgb">RGB</option></select></label>
       </article>
       <article class="card extra stagecard">
-        <header class="card-head"><h3 class="lname">CO₂ &amp; sparks</h3></header>
+        <header class="card-head"><h3 class="lname">CO₂, sparks &amp; flames</h3></header>
         <div class="dn-grid">
           <button id="dnCo2" title="CO2 jets blast up on the next beat for 1.6 s: four along the back, one at each front corner (beatset co2 fire)">CO₂</button>
           <button id="dnCo2Chase" title="Four sweeps of the CO2 jets, one every two beats from the next (each jet pauses between its blasts): each sweep the jets one after another, left to right, a sixteenth apart (beatset co2 chase)">Chase</button>
@@ -2227,6 +2227,11 @@
         <div class="dn-grid two">
           <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
           <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
+        </div>
+        <div class="dn-grid">
+          <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about a second and a half, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
+          <button id="dnPyroChase" title="Four sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
+          <button class="toggle" id="dnPyroDrops" aria-pressed="false" title="Fire the flame jets on every drop the beat tracker hears (beatset pyrodrops; not saved; off to start)">On drops</button>
         </div>
       </article>
       <article class="card extra stagecard">
@@ -2264,6 +2269,9 @@
     beatToggle($('#dnSparkDrops', stage), 'sparkdrops');
     beatToggle($('#dnLaserDrops', stage), 'laserdrops');
     $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
+    $('#dnPyro', stage).addEventListener('click', () => bset('pyro', 'fire'));
+    $('#dnPyroChase', stage).addEventListener('click', () => bset('pyro', 'chase'));
+    beatToggle($('#dnPyroDrops', stage), 'pyrodrops');
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {
@@ -2516,7 +2524,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
@@ -2529,6 +2537,7 @@
     $('#dnSheets').classList.toggle('by-drop', !!r.danceSheetsByDrop);
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
+    $('#dnPyroDrops').setAttribute('aria-pressed', String(!!r.dancePyroDrops));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
     setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'

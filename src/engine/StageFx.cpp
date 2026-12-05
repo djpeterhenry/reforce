@@ -1214,4 +1214,221 @@ void Sparks::lights(std::vector<SparkLight>& out) const {
     }
 }
 
+// ---- flame pyro
+
+float flameGlow(float age, float open) {
+    if (!flameBurning(age, open)) return 0.0f;
+    // Up as the column shoots up (about a tenth of a second), held while the valve is open, then dying away as the fire
+    // lets go, rises and breaks up.
+    const float up = 1.0f - std::exp(-age / 0.05f);
+    const float after = std::max(0.0f, age - open);
+    const float down = std::exp(-after / 0.28f) * (1.0f - smoother(after / kPyroBurn));
+    return up * down;
+}
+
+Pyro::Pyro(std::uint64_t seed) : rng_(mix64(seed ^ 0x7079726full)) {}
+
+float Pyro::rand01() {
+    rng_ = mix64(rng_);
+    return float(rng_ >> 40) / float(1u << 24);
+}
+
+void Pyro::fire(bool chase, double seconds) {
+    pending_ = true;
+    pendingChase_ = chase;
+    fresh_ = true;
+    pendingSeconds_ = std::clamp(seconds, 0.1, 4.0);
+}
+
+void Pyro::clear() {
+    pending_ = false;
+    chaseLeft_ = 0;
+}
+
+bool Pyro::active() const {
+    if (pending_ || chaseLeft_ > 0 || !embers_.empty()) return true;
+    for (const auto& j : shot_)
+        for (const Shot& s : j)
+            if (s.on >= 0 && flameBurning(float(time_ - s.on), s.open)) return true;
+    return false;
+}
+
+void Pyro::layout(const Stage& st) {
+    // Six along the back in front of the visuals, left to right, straight up. (Front corners, as the CO2's, sat on the
+    // frame's bottom corners, over the back row's outer ones.)
+    jets_.clear();
+    axes_.clear();
+    const float zb = st.wallZ + 0.3f, wb = st.halfWidthAt(zb) * 0.9f;
+    for (float f : {-0.9f, -0.54f, -0.18f, 0.18f, 0.54f, 0.9f}) {
+        jets_.push_back({f * wb, 0.0f, zb});
+        axes_.push_back({0.0f, 1.0f, 0.0f});
+    }
+}
+
+void Pyro::shoot(int jet, double on, double open) {
+    // In the slot that burned out first (or is free).
+    auto& slots = shot_[std::size_t(jet)];
+    Shot* slot = &slots[0];
+    for (Shot& s : slots)
+        if (s.on < 0 || s.on < slot->on) slot = &s;
+    slot->on = on;
+    slot->open = float(open);
+    slot->power = 0.88f + 0.24f * rand01();
+    slot->seed = rand01();
+    ++shots_;
+}
+
+void Pyro::sweep(double bps, bool leftToRight) {
+    const double sixteenth = 0.25 / bps;
+    const int n = int(jets_.size());
+    for (int k = 0; k < n; ++k) shoot(leftToRight ? k : n - 1 - k, time_ + sixteenth * k, kPyroChaseShot);
+}
+
+void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) {
+    dt = std::clamp(dt, 0.0, 0.25);
+    const double bps = beatsPerSecond > 0 ? beatsPerSecond : 2.0;
+    const bool beatLine = beatSeen_ && crossed(lastBeat_, beat, 1.0);
+    lastBeat_ = beat;
+    beatSeen_ = true;
+    if (jets_.empty()) layout(st);
+    time_ += dt;
+    if (pending_) {
+        const double ph = beat - std::floor(beat);
+        if ((fresh_ && ph < 1.0 / 6.0) || beatLine) {
+            layout(st);
+            if (pendingChase_) {
+                sweep(bps, true);
+                chaseRight_ = false;
+                chaseLeft_ = kPyroChaseSweeps - 1;
+            } else {
+                for (int j = 0; j < int(jets_.size()); ++j) shoot(j, time_, pendingSeconds_);
+                chaseLeft_ = 0;
+            }
+            pending_ = false;
+        }
+        fresh_ = false;
+    } else if (chaseLeft_ > 0 && beatLine) {
+        sweep(bps, chaseRight_);
+        chaseRight_ = !chaseRight_;
+        --chaseLeft_;
+    }
+    emitEmbers(dt);
+}
+
+void Pyro::emitEmbers(double dt) {
+    // Thrown up out of each burning shot: most while it roars (the valve open), a burst as the fire lets go of the
+    // nozzle, fewer as it burns out; from inside the fire, the head most, as the shader's flameShape grows it.
+    const float H = kPyroHeight;
+    for (std::size_t j = 0; j < jets_.size() && j < shot_.size(); ++j)
+        for (const Shot& s : shot_[j]) {
+            if (s.on < 0) continue;
+            const float age = float(time_ - s.on);
+            if (age < 0.05f || !flameBurning(age, s.open)) continue;
+            const float after = std::max(0.0f, age - s.open);
+            const float rate = (age < s.open ? 140.0f : 260.0f * std::exp(-after / 0.25f)) * s.power;
+            emberCarry_ += dt * rate;
+            const int n = int(emberCarry_);
+            emberCarry_ -= n;
+            const float yf = H * (1.0f - std::exp(-age / 0.07f)) + after * (0.7f + 1.2f * after);
+            const float yb = after * (2.0f + 3.0f * after);
+            const float R = H * (0.07f + 0.09f * std::min(1.0f, age / 0.3f) + 0.1f * after);
+            for (int i = 0; i < n && int(embers_.size()) < kMaxEmbers; ++i) {
+                Ember e;
+                const float head = rand01();
+                const float y = head < 0.6f ? yf - R * (0.2f + 1.4f * rand01())  // from the head
+                                            : yb + (yf - yb) * rand01();        // ... or up the column
+                const float a = 2.0f * float(kPi) * rand01(), r = R * (head < 0.6f ? 0.9f : 0.4f) * std::sqrt(rand01());
+                e.p = jets_[j] + axes_[j] * std::max(y, 0.05f) + dance::V3{std::cos(a) * r, 0.0f, std::sin(a) * r};
+                const float up = 1.2f + 2.4f * rand01() + (age < s.open ? 1.0f : 0.0f);
+                e.v = dance::V3{std::cos(a) * 0.5f * rand01(), up, std::sin(a) * 0.5f * rand01()};
+                e.life = 0.45f + 1.1f * rand01() * rand01();
+                e.heat = 0.6f + 0.6f * rand01();
+                e.phase = 6.2832f * rand01();
+                embers_.push_back(e);
+            }
+        }
+    // Fly: carried up on the hot air (slowing as it cools), drag, a wobble in the turbulence; gone when burned out.
+    const float h = float(dt);
+    for (Ember& e : embers_) {
+        e.age += h;
+        const float lift = 1.6f * std::max(0.0f, 1.0f - e.age / e.life) - 0.25f;
+        e.v.y += lift * h;
+        e.v = e.v * std::exp(-1.1f * h);
+        e.v.x += std::sin(e.phase + e.age * 9.0f) * 2.2f * h;
+        e.v.z += std::cos(e.phase * 1.7f + e.age * 7.0f) * 1.6f * h;
+        e.p = e.p + e.v * h;
+    }
+    embers_.erase(std::remove_if(embers_.begin(), embers_.end(), [](const Ember& e) { return e.age >= e.life; }),
+                  embers_.end());
+}
+
+void Pyro::streaks(std::vector<Streak>& out) const {
+    for (const Ember& e : embers_) {
+        const float t = e.age / e.life;
+        // Yellow-hot, orange, then a deep red ember winking out.
+        dance::Rgb c;
+        if (t < 0.3f) {
+            const float k = t / 0.3f;
+            c = {1.0f, 0.85f - 0.3f * k, 0.45f - 0.35f * k};
+        } else {
+            const float k = std::min(1.0f, (t - 0.3f) / 0.7f);
+            c = {1.0f, 0.55f - 0.35f * k, 0.1f - 0.08f * k};
+        }
+        // (A twinkle: embers tumble.)
+        const float tw = 0.75f + 0.25f * std::sin(e.phase * 3.0f + e.age * 31.0f);
+        Streak st;
+        st.kind = Streak::Spark;
+        st.b = e.p;
+        st.a = e.p - e.v * 0.022f;
+        st.widthA = 0.007f;
+        st.widthB = 0.013f;
+        st.color = c;
+        st.bright = e.heat * std::pow(1.0f - t, 1.1f) * tw * 2.4f;
+        out.push_back(st);
+    }
+}
+
+void Pyro::flames(std::vector<Flame>& out) const {
+    for (std::size_t j = 0; j < jets_.size() && j < shot_.size(); ++j)
+        for (const Shot& s : shot_[j]) {
+            if (s.on < 0) continue;
+            const float age = float(time_ - s.on);
+            if (!flameBurning(age, s.open)) continue;
+            Flame f;
+            f.base = jets_[j];
+            f.axis = axes_[j];
+            f.age = age;
+            f.open = s.open;
+            f.power = s.power;
+            f.seed = s.seed;
+            out.push_back(f);
+        }
+}
+
+void Pyro::lights(std::vector<SparkLight>& out) const {
+    for (std::size_t j = 0; j < jets_.size() && j < shot_.size(); ++j) {
+        // The jet's fire (its shots together), from about the middle of the brightest one; a quick seeded flicker.
+        float level = 0.0f, best = 0.0f, y = 0.0f;
+        for (const Shot& s : shot_[j]) {
+            if (s.on < 0) continue;
+            const float age = float(time_ - s.on), g = flameGlow(age, s.open) * s.power;
+            level += g;
+            if (g > best) {
+                best = g;
+                const float after = std::max(0.0f, age - s.open);
+                y = kPyroHeight * (0.45f + 0.5f * after);
+            }
+        }
+        if (level <= 0.002f) continue;
+        const double k = std::floor(time_ * 24.0);
+        const float flick = 0.85f + 0.3f * float(mix64(std::uint64_t(k) * 37u + j) >> 40) / float(1u << 24);
+        SparkLight l;
+        l.p = jets_[j] + axes_[j] * y;
+        l.level = std::min(level, 1.6f) * flick * 1.4f;
+        l.color = {1.0f, 0.5f, 0.17f};
+        l.falloff = 1.6f;
+        out.push_back(l);
+    }
+}
+
 }  // namespace reforce::engine::stagefx

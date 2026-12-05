@@ -256,8 +256,11 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone" || key == "dronebust" ||
         key == "droneheart" || key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
-    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops")
+    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops" ||
+        key == "pyrodrops")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "pyro")
+        return value == "fire" || value == "chase" || number(0.1, 4, v) ? std::string() : "pyro: fire | chase | seconds";
     if (key == "sparks") return value == "fire" || number(1, 64, v) ? std::string() : "sparks: fire | beats";
     if (key == "lasercolor")
         return stagefx::laserColorKnown(value) ? std::string()

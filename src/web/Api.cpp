@@ -696,7 +696,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceSheets", r.danceSheets);
         w.field("danceLasersByDrop", r.danceLasersByDrop).field("danceSheetsByDrop", r.danceSheetsByDrop);
         w.field("danceLaserColor", r.danceLaserColor);
-        w.field("danceSparkDrops", r.danceSparkDrops);
+        w.field("danceSparkDrops", r.danceSparkDrops).field("dancePyroDrops", r.dancePyroDrops);
         w.field("danceLaserDrops", r.danceLaserDrops).field("danceLaserDropBars", r.danceLaserDropBars);
         w.field("danceBubbles", r.danceBubbles);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)

@@ -61,7 +61,8 @@ struct StageU {
     float4 fogA;             // low fog: cover, density, -, time (s)
     float4 fogG;             // the stir grid's area: x0, x1, z0, z1
     float4 fogB;             // fog top, -, grid present, -
-    float4 lights[8];        // the spark fountains' warm light: position, level
+    float4 lights[16];       // the spark fountains' and the flames' warm light: position, level
+    float4 lightsC[16];      // ... its color, falloff (level / (1 + falloff r^2))
     float4 lightsN;          // how many, -, -, -
     // The view being drawn: the stage camera's (0), or the camera drone's (1; the picture in picture). The frame of
     // visuals is always what the stage camera sees (frameViewProj): the light, the wall of visuals.
@@ -517,17 +518,17 @@ static float3 ballSpots(float3 P, constant StageU& U, float3 c0, float3 c1, thre
     return out * (3.5f / (2.0f + dist));  // further away: bigger spots, dimmer
 }
 
-// The spark fountains' warm light at P (normal n; a zero normal: lit from every side, as fog).
+// The spark fountains' and the flames' warm light at P (normal n; a zero normal: lit from every side, as fog).
 static float3 sparkLight(float3 P, float3 n, constant StageU& U) {
     const int count = int(U.lightsN.x + 0.5f);
-    float s = 0.0f;
+    float3 s = float3(0.0f);
     for (int i = 0; i < count; ++i) {
         const float3 d = U.lights[i].xyz - P;
         const float r2 = dot(d, d);
         const float facing = dot(n, n) > 0.5f ? saturate(dot(n, d * rsqrt(max(r2, 1e-6f))) * 1.2f + 0.1f) : 1.0f;
-        s += U.lights[i].w * facing / (1.0f + 6.0f * r2);
+        s += U.lightsC[i].rgb * (U.lights[i].w * facing / (1.0f + U.lightsC[i].w * r2));
     }
-    return float3(1.0f, 0.62f, 0.3f) * s;
+    return s;
 }
 
 // ---- low fog and CO2 (engine/StageFx)
@@ -994,6 +995,27 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     col = col * (1.0f - dref.a * (1.0f - vip)) + dref.rgb * (1.0f - vip);
     // The spark fountains' warm pools.
     if (U.lightsN.x > 0.5f) col += sparkLight(P, float3(0.0f, 1.0f, 0.0f), U) * 0.7f;
+    // The flames mirrored in the glossy floor (not the carpet): each flame's light (the far-reaching ones) as a column
+    // of fire from the floor to twice its height, where the view ray bounced off the floor passes it: a streak towards
+    // the camera, blurred by the floor's gloss the further it goes.
+    if (U.lightsN.x > 0.5f && vip < 1.0f) {
+        const float3 V = normalize(E - P);
+        const float2 Rh = float2(-V.x, -V.z);
+        const float rh2 = max(dot(Rh, Rh), 1e-6f);
+        const float fres = 0.4f + 0.5f * pow(1.0f - saturate(V.y), 3.0f);
+        float3 glow = float3(0.0f);
+        for (int i = 0; i < int(U.lightsN.x + 0.5f); ++i) {
+            if (U.lightsC[i].w > 3.0f) continue;  // (the sparks: small and low)
+            const float3 L = U.lights[i].xyz;
+            const float s = dot(L.xz - P.xz, Rh) / rh2;
+            if (s <= 0.0f) continue;
+            const float d = length(P.xz + Rh * s - L.xz), y = s * V.y;
+            const float w = 0.07f + 0.06f * s;
+            glow += U.lightsC[i].rgb * U.lights[i].w * exp(-d * d / (w * w)) * (1.0f - smoothstep(1.2f * L.y, 2.2f * L.y, y)) /
+                    (1.0f + 0.6f * s);
+        }
+        col += glow * fres * 0.35f * (1.0f - vip);
+    }
     // The mirror ball's spots sweeping over the floor.
     if (U.ballP.w > 0.0f) {
         float3 tb;
@@ -1940,6 +1962,279 @@ fragment StreakOver beam_smoke_fs(BeamOut in [[stage_in]], constant StageU& U [[
     return StreakOver{float4(col, 0.0f), 0.0f};
 }
 
+// ---- flame pyro (engine/StageFx Flame; Peter 2026-12-05): each shot a volume of fire, marched per pixel at half size
+// into its own target (premultiplied, HDR) within a screen rectangle round its box, then laid over the stage after the
+// fog and smoke (pyro_over_fs).
+constant int kFlames = 16;
+// n: how many, -, -, -; v: full-size pixels per
+// pyro pixel (x, y), the view's share of the target (x, y). Per flame three float4s: its nozzle (xyz) and age (s);
+// its axis (xyz) and how long its valve is open (s); its full height, power, seed, -.
+struct PyroU { float4 n; float4 v; float4 f[kFlames * 3]; };
+constant float kPyroBurnS = 0.9f;  // (engine::stagefx::kPyroBurn)
+constant float kFireEmit = 4.5f;  // the fire's light per unit of path (times its color)
+constant float kFireSoot = 6.0f;   // how much it hides per unit of path (more where it is cooler: soot)
+static float fireSigma(float T) { return kFireSoot * (0.03f + 1.3f * T * T); }  // (a cool fringe hides next to nothing)
+// The fire's light leveled off per channel (the bright core goes yellow-white), linear up to .6.
+static float3 fireTone(float3 c) { return select(0.6f + 0.4f * (1.0f - exp(-(c - 0.6f) / 0.4f)), c, c < 0.6f); }
+
+// The fire's shape at its age (in its own frame: y up its axis from the nozzle; world units).
+struct FlameShape {
+    float yb, yf;   // the column's foot and head
+    float R, yc;    // the head's fireball: radius, center
+    float heat;     // 1 while fed .. towards 0 as it burns out
+    float breakup;  // 0 whole .. 1 broken into licks, gone
+    float flow;     // how far its texture has risen (it licks upward)
+};
+static FlameShape flameShape(float age, float open, float H) {
+    FlameShape s;
+    const float after = max(age - open, 0.0f);
+    // The column's head shoots up (most of the way in about .2 s) and, once the valve closes, rises on, buoyant;
+    // its foot stays on the nozzle while it is fed, then lets go and rises fast.
+    s.yf = H * (1.0f - exp(-age / 0.07f)) + after * (0.7f + 1.2f * after);
+    s.yb = after * (2.0f + 3.0f * after);
+    // The head rolls out into a fireball as the column slows, and grows on as it rises.
+    s.R = H * (0.07f + 0.09f * smoothstep(0.02f, 0.3f, age) + 0.1f * after);
+    s.yc = max(s.yf - s.R * 0.9f, s.R * 0.5f);
+    s.heat = 1.0f - 0.45f * smoothstep(0.0f, kPyroBurnS, after);  // what is left keeps burning, a little cooler
+    s.breakup = smoothstep(0.0f, 0.75f * kPyroBurnS, after);
+    s.flow = min(age, open) * 3.2f + after * 1.4f;
+    return s;
+}
+// Its box (its own frame): half width, bottom, top.
+static float3 flameBox(FlameShape s, float H) {
+    // (Wide enough for the tongues: fireAt's reach, kFireReach. Its top leaves room for the wisps licking up off the
+    // head: fireInside's plume. fireAt fades the fire out towards its sides, so it never ends on them.)
+    return float3(max(s.R * 2.0f, H * 0.27f), max(s.yb - 0.15f, -0.02f), s.yf + s.R * 0.5f + 0.1f + 0.3f * H);
+}
+// The flame's frame: x and z across, y its axis.
+static void flameFrame(float3 a, thread float3& ex, thread float3& ez) {
+    ex = normalize(cross(a, float3(0.0f, 0.0f, 1.0f)));
+    ez = cross(ex, a);
+}
+
+// The fire's turbulence: one shared noise field, rising with the flow, a gentle warp leaning and curling its big rolls.
+// x: the big billows (two octaves); y: tongues (ridged, stretched up the flame, rising faster: the licks); z: a fine
+// grain, stretched too. Each about -1 .. 1.
+static float3 fireNoise(float3 q, float flow, float seed, texture3d<float> noise) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    const float3 X = q + float3(seed * 5.3f, -flow, seed * 2.9f);
+    const float2 w = float2(noise.sample(s3, X * 0.22f).r, noise.sample(s3, X * 0.22f + float3(0.31f, 0.53f, 0.17f)).r) - 0.5f;
+    const float3 Y = X + float3(w.x, 0.0f, w.y) * 0.9f;
+    const float big = 0.65f * noise.sample(s3, Y * 0.42f).r +
+                      0.35f * noise.sample(s3, Y * 0.95f + float3(0.0f, -0.3f * flow, 0.0f)).r;
+    // (Stretched up the flame: features about 2.5 times taller than wide.)
+    const float3 S = float3(1.0f, 0.4f, 1.0f);
+    const float m = noise.sample(s3, Y * S * 0.85f + float3(0.37f, -0.7f * flow, 0.11f)).r;
+    const float tongue = 1.0f - abs(m - 0.5f) * 4.0f;  // ridges: thin bright sheets between the cells
+    const float fine = noise.sample(s3, Y * S * 2.2f + float3(0.0f, -1.3f * flow, 0.0f)).r;
+    return float3((big - 0.5f) * 4.0f, tongue, (fine - 0.5f) * 4.0f);
+}
+
+// How far inside the fire's envelope a point is (0 its middle, 1 its edge; more outside), before the turbulence.
+static float fireInside(float3 q, FlameShape s, float H) {
+    const float y = q.y;
+    // The column: a cone from the nozzle, from its foot to just under its head.
+    const float rc = H * (0.035f + 0.09f * saturate(y / H));
+    const float m = smoothstep(s.yb - 0.02f, s.yb + 0.22f, y) * (1.0f - smoothstep(s.yf - 0.1f * H, s.yf, y));
+    const float uc = length(q.xz) / rc / max(m, 1e-3f);
+    // The head's fireball, a little wider than tall.
+    const float3 d = q - float3(0.0f, s.yc, 0.0f);
+    const float ub = length(float3(d.x, d.y * 0.8f, d.z)) / s.R;
+    // (smooth union)
+    const float k = 0.25f;
+    const float h = saturate(0.5f + 0.5f * (ub - uc) / k);
+    const float u = mix(ub, uc, h) - k * h * (1.0f - h);
+    // Over the head, a narrow plume just outside the fire: only the strongest tongues reach into it (wisps licking up
+    // off the fireball and tearing away).
+    const float up = max(y - s.yc, 0.0f);
+    const float up2 = length(q.xz) / (s.R * 0.7f) + up / (0.8f * H) + 0.22f;
+    return min(u, mix(9.0f, up2, step(s.yc, y)));
+}
+
+// The fire's color at heat T (0..1): dark red, orange, yellow, nearly white, its light rising steeply with heat.
+static float3 fireColor(float T) {
+    float3 c = mix(float3(0.35f, 0.02f, 0.0f), float3(1.0f, 0.16f, 0.0f), smoothstep(0.0f, 0.35f, T));
+    c = mix(c, float3(1.0f, 0.36f, 0.02f), smoothstep(0.35f, 0.6f, T));
+    c = mix(c, float3(1.0f, 0.6f, 0.12f), smoothstep(0.6f, 0.85f, T));
+    c = mix(c, float3(1.0f, 0.8f, 0.32f), smoothstep(0.85f, 1.0f, T));
+    return c * (0.02f + 2.2f * pow(T, 3.0f));
+}
+
+// The fire at a point (its frame): how dense (0..1) and how hot.
+// How far out (fireInside) the tongues and billows can push the fire; it fades out over the last .45 (no hard edge).
+constant float kFireReach = 2.4f;
+static float2 fireAt(float3 q, FlameShape s, float H, float seed, texture3d<float> noise, float3 box) {
+    const float u = fireInside(q, s, H);
+    if (u > kFireReach) return float2(0.0f);
+    const float hy = saturate(q.y / H);
+    const float3 n = fireNoise(q, s.flow, seed, noise);
+    // The edge: rolled by the billows, torn into tongues (more higher up and as it burns out), a fine grain.
+    const float tg = 0.15f + 0.45f * hy + 0.35f * s.breakup;
+    const float un = u - n.x * (0.14f + 0.35f * hy * hy + 0.2f * s.breakup) - n.y * tg - n.z * 0.02f;
+    // A crisp edge; breaking up into licks as it burns out (only the strongest of the turbulence left).
+    const float e0 = mix(0.8f, -0.75f, s.breakup);
+    float den = 1.0f - smoothstep(e0, e0 + 0.12f, un);
+    // Inside, not solid: the burning sheets along the tongues dense, the gaps between them thin (see-through).
+    den *= mix(0.12f, 1.0f, smoothstep(-0.3f, 0.7f, n.y + 0.35f * n.z + 0.4f * (1.0f - hy)));
+    // Just over the nozzle the fuel has not caught yet: thin.
+    den *= mix(1.0f, smoothstep(0.0f, 0.1f * H, q.y), step(q.y, s.yb + 0.3f)) * (1.0f - s.breakup * s.breakup * s.breakup);
+    // Faded out towards the reach and the box's sides and top (the fire never ends on them in a straight line).
+    const float side = box.x - max(abs(q.x), abs(q.z)), top = box.z - q.y;
+    den *= (1.0f - smoothstep(kFireReach - 0.45f, kFireReach, u)) * smoothstep(0.0f, 0.3f * box.x, side) *
+           smoothstep(0.0f, 0.2f * H, top);
+    // Hot in the middle and along the tongues, the outer edge and the head cooler; cooling as it burns out.
+    // (Strongly varied: bright sheets along the tongues, darker orange folds between the billows.)
+    const float T = saturate(0.95f - 0.7f * un + 0.38f * n.y + (0.18f + 0.2f * hy) * n.x + 0.04f * n.z - 0.1f * hy) *
+                    s.heat;
+    return float2(den, T);
+}
+struct PyroOut {
+    float4 position [[position]];
+    uint k [[flat]];
+};
+
+// A rectangle on screen round flame k's box (the whole view when a corner is behind the eye: the drone close by).
+vertex PyroOut pyro_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                       constant PyroU& P [[buffer(3)]]) {
+    PyroOut o;
+    o.k = iid;
+    const float4 f0 = P.f[3 * iid], f1 = P.f[3 * iid + 1], f2 = P.f[3 * iid + 2];
+    const FlameShape s = flameShape(f0.w, f1.w, f2.x);
+    const float3 b = flameBox(s, f2.x);
+    float3 ex, ez;
+    flameFrame(f1.xyz, ex, ez);
+    float2 lo = float2(1e9f), hi = float2(-1e9f);
+    bool behind = false;
+    for (int c = 0; c < 8; ++c) {
+        const float3 w = f0.xyz + ex * ((c & 1) ? b.x : -b.x) + f1.xyz * ((c & 2) ? b.z : b.y) + ez * ((c & 4) ? b.x : -b.x);
+        const float4 p = U.viewProj * float4(w, 1.0f);
+        if (p.w < 0.05f) {
+            behind = true;
+            break;
+        }
+        lo = min(lo, p.xy / p.w);
+        hi = max(hi, p.xy / p.w);
+    }
+    if (behind) {
+        lo = float2(-1.0f);
+        hi = float2(1.0f);
+    }
+    lo = clamp(lo, -1.0f, 1.0f);
+    hi = clamp(hi, -1.0f, 1.0f);
+    const float2 k = float2((vid & 2u) != 0u ? 1.0f : 0.0f, (vid & 1u) != 0u ? 1.0f : 0.0f);
+    o.position = float4(mix(lo, hi, k), 0.0f, 1.0f);
+    return o;
+}
+
+// The fire (premultiplied: its light added, what it hides; HDR) and its distance from the eye weighted by its light.
+struct PyroFrag { float4 color [[color(0)]]; float2 depth [[color(1)]]; };
+
+fragment PyroFrag pyro_fs(PyroOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant PyroU& P [[buffer(2)]],
+                          texture2d<float> dist [[texture(0)]], texture3d<float> noise [[texture(1)]]) {
+    const uint k = in.k;
+    const float4 f0 = P.f[3 * k], f1 = P.f[3 * k + 1], f2 = P.f[3 * k + 2];
+    const float H = f2.x;
+    const FlameShape s = flameShape(f0.w, f1.w, H);
+    const float3 b = flameBox(s, H);
+    float3 ex, ez;
+    flameFrame(f1.xyz, ex, ez);
+    // This pixel's ray, in the flame's frame.
+    const float2 uv = in.position.xy / U.viewport.xy;
+    const float4 fp = U.invViewProj * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 1.0f, 1.0f);
+    const float3 E = U.eye.xyz, dir = normalize(fp.xyz / fp.w - E);
+    const float3 oe = E - f0.xyz;
+    const float3 ro = float3(dot(oe, ex), dot(oe, f1.xyz), dot(oe, ez)), rd = float3(dot(dir, ex), dot(dir, f1.xyz), dot(dir, ez));
+    const float3 inv = 1.0f / (rd + float3(1e-7f));
+    const float3 ta = (float3(-b.x, b.y, -b.x) - ro) * inv, tb = (float3(b.x, b.z, b.x) - ro) * inv;
+    const float3 tn = min(ta, tb), tx = max(ta, tb);
+    float t0 = max(max(max(tn.x, tn.y), tn.z), 0.0f), t1 = min(min(tx.x, tx.y), tx.z);
+    // Up to what the stage has nearer (the farthest of the full-size pixels under this one: their own composite hides
+    // the fire behind a dancer's edge).
+    {
+        const int2 q = int2(in.position.xy * P.v.xy);
+        const int2 m = int2(int(dist.get_width()) - 1, int(dist.get_height()) - 1);
+        float d = 0.0f;
+        for (int j = 0; j < 4; ++j) d = max(d, dist.read(uint2(clamp(q + int2(j & 1, j >> 1), int2(0), m))).r);
+        t1 = min(t1, d);
+    }
+    if (t1 <= t0) discard_fragment();
+    // Only where the fire can reach (its envelope without the turbulence, cheap): a coarse look along the ray finds
+    // where it goes in and comes out, so every step of the march falls on fire (the box is mostly air).
+    {
+        const int K = 16;
+        const float ct = (t1 - t0) / float(K);
+        float a = 1e9f, z = -1e9f;
+        for (int i = 0; i <= K; ++i) {
+            const float t = t0 + ct * float(i);
+            if (fireInside(ro + rd * t, s, H) < kFireReach + 0.35f) {
+                a = min(a, t);
+                z = max(z, t);
+            }
+        }
+        if (z < a) discard_fragment();
+        t0 = max(t0, a - ct);
+        t1 = min(t1, z + ct);
+    }
+    const float seed = f2.z, power = f2.y;
+    float3 C = float3(0.0f);
+    float Tr = 1.0f, dw = 0.0f, ww = 0.0f;
+    // Marched front to back, the start jittered per pixel (no banding; interleaved gradient noise drew diagonal
+    // hatching).
+    const int N = 32;
+    const float dt = (t1 - t0) / float(N);
+    float t = t0 + dt * hash21(in.position.xy + float2(seed * 91.0f, 0.0f));
+    for (int i = 0; i < N; ++i, t += dt) {
+        const float3 q = ro + rd * t;
+        const float2 f = fireAt(q, s, H, seed, noise, b);
+        if (f.x < 0.003f) continue;
+        const float3 e = fireColor(f.y) * (f.x * kFireEmit * power);
+        const float a = 1.0f - exp(-f.x * fireSigma(f.y) * dt);
+        const float3 add = Tr * e * dt;
+        C += add;
+        const float w = dot(add, float3(0.3f, 0.5f, 0.2f)) + Tr * a * 0.1f;
+        dw += t * w;
+        ww += w;
+        Tr *= 1.0f - a;
+        if (Tr < 0.01f) break;
+    }
+    if (ww <= 0.0f) discard_fragment();
+    return PyroFrag{float4(C, 1.0f - Tr), float2(dw, ww)};
+}
+// The fire over the stage: its light leveled off softly (each channel: the bright core goes yellow-white), hidden where
+// the stage (a dancer) is nearer than the fire and by the CO2 smoke in front of it.
+fragment FogOver pyro_over_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], constant PyroU& P [[buffer(1)]],
+                              texture2d<float> fire [[texture(0)]], texture2d<float> fireDepth [[texture(1)]],
+                              texture2d<float> dist [[texture(2)]], texture2d<float> smoke [[texture(3)]],
+                              texture2d<float> smokeDepth [[texture(4)]]) {
+    constexpr sampler sl(filter::linear, address::clamp_to_edge);
+    const float2 uv = in.uv * P.v.zw;
+    float4 c = fire.sample(sl, uv);
+    // Its glow: the fire's light spread round it (its mip levels: 8, 16 and 32 full-size pixels across, wider
+    // fainter), as a bright flame blooms in a camera and lights the air round it.
+    constexpr sampler sm(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float3 glow = fire.sample(sm, uv, level(2.0f)).rgb * 0.14f + fire.sample(sm, uv, level(3.3f)).rgb * 0.13f +
+                        fire.sample(sm, uv, level(4.6f)).rgb * 0.11f;
+    if (c.a < 1e-4f && max3(c.r, c.g, c.b) < 1e-4f && max3(glow.r, glow.g, glow.b) < 1e-4f) discard_fragment();
+    // (Crisper than the half-size march stretched up: sharpened against its next level down.)
+    // (Its light only: sharpening what it hides drew dark rims in the smoke; gently: more sharpened the march's
+    // grain.)
+    c.rgb = max(c.rgb + (c.rgb - fire.sample(sm, uv, level(1.0f)).rgb) * 0.1f, float3(0.0f));
+    const float2 dd = fireDepth.sample(sl, uv).rg;
+    const float fd = dd.x / max(dd.y, 1e-6f);
+    const float d = dist.read(uint2(in.position.xy)).r;
+    float keep = saturate((d - fd) / 0.25f + 0.5f);
+    if (U.smoke.z > 0.0f) {
+        const float2 su = in.position.xy / U.viewport.xy * U.smoke.zw;
+        const float sa = smoke.sample(sl, su).a;
+        // (A little of the fire's glare still shows through thick smoke: it is far brighter than what the smoke
+        // scatters.)
+        keep *= 1.0f - 0.8f * (1.0f - sheetHidden(sa, sa > 1e-3f ? smokeDepth.sample(sl, su).r / sa : 0.0f, fd));
+    }
+    const float3 col = (fireTone(c.rgb) + glow * float3(1.0f, 0.42f, 0.1f)) * keep;
+    const float a = c.a * keep;
+    return FogOver{float4(col, a), a};
+}
+
 // ---- the camera drone's view (engine/Drone; docs/dancers-design.md "Camera drone")
 // The room round the stage, seen only from the drone: a dark box (instance: the floor under the disco floor, the
 // wall of visuals, the left and right walls, the ceiling, the front), opaque, drawn first. The wall of visuals is a
@@ -2139,7 +2434,8 @@ struct StageU {
     float fogA[4];
     float fogG[4];
     float fogB[4];
-    float lights[8][4];
+    float lights[16][4];
+    float lightsC[16][4];
     float lightsN[4];
     float frameViewProj[16];
     float view[4];
@@ -2279,7 +2575,9 @@ constexpr float kLaserGlowWidth = 0.030f;   // a beam's glow in the smoke: its c
 constexpr int kVolX = 40, kVolY = 20, kVolZ = 26;
 constexpr float kVolCell = 0.2f;
 constexpr int kSheets = engine::stagefx::kMaxSheets;  // laser sheets (= kSheets in the MSL)
-constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + 256;  // sparks, laser beams and dots      // the low fog's height (about mid-shin; its top rolls a good bit above and below)
+constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + engine::stagefx::kMaxEmbers + 256;  // sparks, embers, beams, dots
+constexpr int kMaxLights = 16;  // the spark fountains' and the flames' light (= StageU.lights in the MSL)
+constexpr int kFlames = 16;     // flame pyro shots drawn at once (= kFlames in the MSL)
 
 // A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
 bool invert4(const float m[16], float out[16]) {
@@ -2441,6 +2739,36 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                             "dancer ball beams in the CO2 smoke", 2);
     stageHalfPso_ = makePso(device_, lib, "quad_vs", "stagehalf_fs", 1, false, false, "dancer stage (half)");
     sheetPso_ = makePso(device_, lib, "quad_vs", "sheet_fs", 1, false, true, "dancer laser sheets", 2);
+    pyroOverPso_ = makePso(device_, lib, "quad_vs", "pyro_over_fs", 1, false, true, "dancer flame pyro", 2);
+    {
+        // The fire at half size: premultiplied (its light added, what it hides) and its distance times its light,
+        // summed.
+        MTL::Function* vs = loadFunction(lib, "pyro_vs");
+        MTL::Function* fs = loadFunction(lib, "pyro_fs");
+        MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
+        d->setLabel(NS::String::string("dancer flame pyro (half)", NS::UTF8StringEncoding));
+        d->setVertexFunction(vs);
+        d->setFragmentFunction(fs);
+        for (int k = 0; k < 2; ++k) {
+            auto* ca = d->colorAttachments()->object(NS::UInteger(k));
+            ca->setPixelFormat(k == 0 ? MTL::PixelFormatRGBA16Float : MTL::PixelFormatRG16Float);
+            ca->setBlendingEnabled(true);
+            ca->setRgbBlendOperation(MTL::BlendOperationAdd);
+            ca->setAlphaBlendOperation(MTL::BlendOperationAdd);
+            ca->setSourceRGBBlendFactor(MTL::BlendFactorOne);
+            ca->setSourceAlphaBlendFactor(MTL::BlendFactorOne);
+            ca->setDestinationRGBBlendFactor(k == 0 ? MTL::BlendFactorOneMinusSourceAlpha : MTL::BlendFactorOne);
+            ca->setDestinationAlphaBlendFactor(k == 0 ? MTL::BlendFactorOneMinusSourceAlpha : MTL::BlendFactorOne);
+        }
+        NS::Error* err = nullptr;
+        pyroPso_ = device_->newRenderPipelineState(d, &err);
+        d->release();
+        vs->release();
+        fs->release();
+        if (!pyroPso_)
+            throw std::runtime_error(std::string("pipeline 'dancer flame pyro' failed: ") +
+                                     (err ? err->localizedDescription()->utf8String() : "?"));
+    }
     {
         // The smoke puffs into their own half-size target (half floats, premultiplied, back to front).
         MTL::Function* vs = loadFunction(lib, "puff_vs");
@@ -2542,6 +2870,9 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                       "dancer CO2 smoke distance");
     stageHalf_[0] = tex(MTL::PixelFormatBGRA8Unorm, (width_ + 1) / 2, (height_ + 1) / 2, false, true,
                         "dancer stage (half, behind the smoke)");
+    pyro_ = tex(MTL::PixelFormatRGBA16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, true, "dancer flame pyro");
+    pyroDepth_ = tex(MTL::PixelFormatRG16Float, (width_ + 1) / 2, (height_ + 1) / 2, false, false,
+                     "dancer flame pyro distance");
     // The camera drone's view: a quarter of the frame's width, 16:9.
     droneW_ = std::max(64u, uint32_t(std::lround(double(width_) * 0.25)));
     droneH_ = std::max(36u, uint32_t(std::lround(double(droneW_) * 9.0 / 16.0)));
@@ -2624,14 +2955,14 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : streakRing_) b->release();
     for (auto* b : puffRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
-                    floorLight_, noise_, smoke_, smokeDepth_, stageHalf_[0], stageHalf_[1], droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
+                    floorLight_, noise_, smoke_, smokeDepth_, pyro_, pyroDepth_, stageHalf_[0], stageHalf_[1], droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
                     droneMsaaDist_, frameCopy_})
         if (t) t->release();
     for (auto* t : droneFull_)
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
                     beamPso_, glintPso_, floorLightPso_, fogPso_, smokePso_, puffPso_, streakPso_, streakPostPso_,
-                    sheetPso_, stageHalfPso_, beamSmokePso_, roomPso_, pipPso_,
+                    sheetPso_, pyroPso_, pyroOverPso_, stageHalfPso_, beamSmokePso_, roomPso_, pipPso_,
                     pipAlphaPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
@@ -2815,7 +3146,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         sheetsU.n[1] = 1.0f;  // (shadows present)
     }
-    const bool keepDist = fog || sheets || keepDistance_;
+    const bool pyro = !fx.flames.empty();
+    const bool keepDist = fog || sheets || pyro || keepDistance_;
     if (ball) {
         put3(U.ballP, fx.ballCenter, fx.ballRadius);
         put3(U.ballX, fx.ballX, 0);
@@ -2850,8 +3182,12 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     }
     U.fogB[0] = kFogTop;
     {
-        const int nl = std::min<int>(int(fx.lights.size()), 8);
-        for (int i = 0; i < nl; ++i) put3(U.lights[i], fx.lights[std::size_t(i)].p, fx.lights[std::size_t(i)].level);
+        const int nl = std::min<int>(int(fx.lights.size()), kMaxLights);
+        for (int i = 0; i < nl; ++i) {
+            const auto& l = fx.lights[std::size_t(i)];
+            put3(U.lights[i], l.p, l.level);
+            put3(U.lightsC[i], {l.color.r, l.color.g, l.color.b}, l.falloff);
+        }
         U.lightsN[0] = float(nl);
     }
     int streaks = 0;
@@ -3261,6 +3597,71 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                             NS::UInteger(puffOrder_.size()));
         enc->endEncoding();
     };
+    // ---- 2b''. flame pyro: each shot marched at half size into pyro_ (back to front from this view's eye, within a
+    // rectangle round its box), laid over the stage by the fog pass.
+    struct {
+        float n[4];
+        float v[4];
+        float f[kFlames * 3][4];
+    } pyroU{};
+    auto pyroPass = [&](const ViewTargets& T, const StageU& V, uint32_t vw, uint32_t vh) {
+        const engine::dance::V3 E{V.eye[0], V.eye[1], V.eye[2]};
+        flameOrder_.clear();
+        for (std::size_t i = 0; i < fx.flames.size(); ++i) {
+            const auto& f = fx.flames[i];
+            const engine::dance::V3 d = f.base + f.axis * (0.5f * f.height) - E;
+            flameOrder_.emplace_back(-(d.x * d.x + d.y * d.y + d.z * d.z), int(i));
+        }
+        std::sort(flameOrder_.begin(), flameOrder_.end());
+        // (More than kFlames: the nearest kFlames.)
+        const int skip = std::max(0, int(flameOrder_.size()) - kFlames);
+        int fn = 0;
+        for (int i = skip; i < int(flameOrder_.size()); ++i) {
+            const auto& f = fx.flames[std::size_t(flameOrder_[std::size_t(i)].second)];
+            put3(pyroU.f[3 * fn], f.base, f.age);
+            put3(pyroU.f[3 * fn + 1], engine::dance::normalize(f.axis), f.open);
+            put3(pyroU.f[3 * fn + 2], {f.height, f.power, f.seed}, 0.0f);
+            ++fn;
+        }
+        const uint32_t hw = std::max(1u, (vw + 1) / 2), hh = std::max(1u, (vh + 1) / 2);
+        pyroU.n[0] = float(fn);
+        pyroU.v[0] = float(vw) / float(hw);
+        pyroU.v[1] = float(vh) / float(hh);
+        pyroU.v[2] = float(hw) / float(pyro_->width());
+        pyroU.v[3] = float(hh) / float(pyro_->height());
+        StageU H = V;
+        H.viewport[0] = float(hw);
+        H.viewport[1] = float(hh);
+        MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+        auto* att = pass->colorAttachments()->object(0);
+        att->setTexture(pyro_);
+        att->setLoadAction(MTL::LoadActionClear);
+        att->setClearColor(MTL::ClearColor(0, 0, 0, 0));
+        att->setStoreAction(MTL::StoreActionStore);
+        auto* da = pass->colorAttachments()->object(1);
+        da->setTexture(pyroDepth_);
+        da->setLoadAction(MTL::LoadActionClear);
+        da->setClearColor(MTL::ClearColor(0, 0, 0, 0));
+        da->setStoreAction(MTL::StoreActionStore);
+        MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, pass);
+        enc->setLabel(NS::String::string("dancer flame pyro (half)", NS::UTF8StringEncoding));
+        enc->setViewport(MTL::Viewport{0.0, 0.0, double(hw), double(hh), 0.0, 1.0});
+        enc->setRenderPipelineState(pyroPso_);
+        enc->setVertexBytes(&H, sizeof(H), 2);
+        enc->setVertexBytes(&pyroU, sizeof(pyroU), 3);
+        enc->setFragmentBytes(&H, sizeof(H), 1);
+        enc->setFragmentBytes(&pyroU, sizeof(pyroU), 2);
+        enc->setFragmentTexture(T.dist, 0);
+        enc->setFragmentTexture(noise_, 1);
+        if (fn > 0)
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4),
+                                NS::UInteger(fn));
+        enc->endEncoding();
+        // (Its mip levels: the fire's glow, pyro_over_fs.)
+        MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+        blit->generateMipmaps(pyro_);
+        blit->endEncoding();
+    };
     auto fogPass = [&](const ViewTargets& T, const StageU& U, bool smoked) {
         {
             MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -3290,6 +3691,18 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setFragmentTexture(light_, 1);
                 enc->setFragmentTexture(floorLight_, 2);
                 enc->setFragmentTexture(noise_, 3);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            }
+            if (pyro) {
+                // The fire, over the smoke and the fog (hidden by the smoke in front of it).
+                enc->setRenderPipelineState(pyroOverPso_);
+                enc->setFragmentBytes(&U, sizeof(U), 0);
+                enc->setFragmentBytes(&pyroU, sizeof(pyroU), 1);
+                enc->setFragmentTexture(pyro_, 0);
+                enc->setFragmentTexture(pyroDepth_, 1);
+                enc->setFragmentTexture(T.dist, 2);
+                enc->setFragmentTexture(smoke_, 3);  // (read only with the smoke: U.smoke)
+                enc->setFragmentTexture(smokeDepth_, 4);
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
             }
             if (streaks > 0 && fog) {
@@ -3338,9 +3751,10 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->endEncoding();
         }
     };
-    if (fog || sheets) {
+    if (fog || sheets || pyro) {
         const ViewTargets T{target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_};
         if (puffs) smokePass(T, U, width_, height_, 0);
+        if (pyro) pyroPass(T, U, width_, height_);
         fogPass(T, U, puffs);
     }
 
@@ -3371,8 +3785,9 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         D.floor2[2] = 0;  // no reflections of the dancers
         D.view[0] = 1;
         stagePass(T, D, true);
-        if (fog || sheets) {
+        if (fog || sheets || pyro) {
             if (puffs) smokePass(T, D, vw, vh, engine::stagefx::kMaxPuffs);
+            if (pyro) pyroPass(T, D, vw, vh);
             fogPass(T, D, puffs);
         }
         // What goes over its view (the guests' soap hearts), before it goes into the picture.

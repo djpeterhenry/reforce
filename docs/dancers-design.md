@@ -1669,6 +1669,99 @@ pick twice running (and never the same color); one on by hand is left alone (the
   the cloud lights none of it). Snapshot sheets of every pattern, in clear air and through a blast, and a short run of
   frames: `REFORCE_SHEET_VIEWS=dir [REFORCE_SHEET_MOVIE=dir] reforce_render_tests -tc="*laser sheet views*" --no-skip`.
 
+## Flame pyro (Peter 2026-12-05, a prototype)
+
+Peter: "prototype flame pyro effects, vaguely like the CO2. I want generative flames that look good, take your time."
+The CO₂ card (now **CO₂, sparks & flames**) has **Flames**, **Flame chase** and **On drops** (`beatset pyro
+fire|chase|SECONDS`, `pyrodrops on|off`; session only; on drops is off to start, so nothing changes until it is used).
+Follows the dance floor rule (refused with nobody dancing; a shot still waiting for its beat or a chase's next sweep is
+called off with the last dancer, fire already burning burns out). Previews (stills and a clip): ~/reforce/pyro_previews.
+
+- **engine::stagefx::Pyro** (pure, unit-tested): six flame jets along the back, in front of the visuals (.3 in front of
+  the wall, across .9 of the width there), straight up. (Front corners as the CO₂'s were tried: from the stage camera
+  their nozzles sit on the frame's bottom corners and their fire stood over the back row's outer jets.) A shot opens a
+  jet's valve for `open` seconds (kPyroShot .4; a chase kPyroChaseShot .18; `pyro SECONDS` .1-4 holds the column that
+  long); its fire burns on kPyroBurn (.9 s) after the valve closes. Fire: every jet at once on the next beat (at once
+  when pressed within a sixth of a beat after one); chase: left to right a sixteenth apart, back right to left on the
+  next beat, four sweeps (kPyroChaseSweeps), each jet up to three shots burning at once. Each shot a little stronger or
+  weaker and its own seed. Flame (one shot's fire for the renderer: nozzle, axis, age, open, height kPyroHeight 1.75 =
+  about 3 m, power, seed); flameGlow(age, open): how bright (up in about .1 s, held while open, dying away over about
+  .3 s, gone at kPyroBurn).
+- **Light**: one light a jet while its fire burns (Pyro::lights, from about the middle of its brightest shot, rising as
+  the fire rises; a quick flicker), deep orange, reaching further than the sparks' (SparkLight now has a color and a
+  falloff; the stage takes 16 lights, was 8). It lights the floor, the dancers, the low fog and the CO₂ smoke as the
+  sparks' lights do. The disco floor also mirrors the fire: each flame light as a column of fire from the floor up,
+  where the view ray bounced off the floor passes it, a soft warm streak towards the camera (floor_fs; not on the VIP's
+  carpet).
+- **Drawn** (render/DancerPipeline pyro_vs, pyro_fs, pyro_over_fs): each shot a volume of fire, marched per pixel (30
+  steps, jittered) at half size into its own RGBA16F target within a rectangle round its box on screen, back to front,
+  then laid over the stage after the CO₂ smoke and the low fog (before the lasers and sparks). The fire's shape at its
+  age (flameShape): a cone from the nozzle whose head shoots up (most of its height in about .2 s) and rolls out into a
+  fireball a little taller than wide; once the valve closes the foot lets go and rises fast, the head rises on, buoyant,
+  and it breaks up (only the strongest of the turbulence left: licks) and cools to dark red. Its turbulence: the fog's
+  tiling noise volume, rising with the fire (finer octaves faster), a gentle warp leaning the big rolls; it tears the
+  edge into billows (more higher up and as it burns out; little low in the column, which stays whole). Heat: hot through
+  most of it, the billows' tops hottest, the folds between them cooler, cooling at the edge and towards the head; color
+  from heat: dark red, orange, yellow, yellow-white, its light rising steeply with heat; the cooler parts hide more
+  (soot). Laid over the stage with each channel leveled off past .6 (the hottest go yellow-white, not flat), hidden
+  where the stage is nearer than the fire (a dancer in front: the fire's distance weighted by its light, kept in a
+  second target, against each full-size pixel's) and mostly by CO₂ smoke in front (a fifth of its glare still shows
+  through thick smoke, which the fire's light also lights orange). The drone's view gets it too (a true volume from
+  any side).
+- **More real, wisps and embers** (Peter 2026-12-05: "iterate to improve flame appearance. More realistic. More
+  notion of wisps of flame and spark upward?"; 15 rounds of snapshot sheets and clips, ~/reforce/pyro_previews
+  v2_*). The first look read as soft yellow cotton: one tone, no tongues, a brown haze as it burned out. Now:
+  - Tongues: a ridged octave of the noise stretched up the flame (features about 2.5 times taller than wide, rising
+    faster than the billows) tears the edge into licks, more higher up; the edge is crisp (a narrow band) and the
+    inside not solid (the sheets along the tongues dense, the gaps between them thin).
+  - Wisps: over the head a narrow plume just outside the fire (fireInside) that only the strongest tongues reach
+    into: licks curling up off the fireball and tearing away. The box reaches .3 H higher for them (it cut the heads
+    off flat).
+  - Color: heat varied strongly (bright sheets, darker orange folds), a more saturated ramp (deep red, orange,
+    yellow-orange, a yellow core) and less light (kFireEmit 12 -> 4.5): the core no longer flattens to cream.
+  - Burning out: what is left keeps burning (heat falls only to .55) while the threshold eats the fire down to its
+    strongest licks; a cool fringe hides next to nothing (fireSigma ~ T^2), so no brown haze and no dark rim.
+  - Glow: the fire's light bloomed round it from the half-size target's mip levels (8, 16, 32 pixels; one blit a
+    frame), and its light sharpened against the next level down (the color only: sharpening what it hides drew dark
+    rims in the smoke). 36 steps (30 left a sandy grain).
+  - Embers (engine::stagefx::Pyro::streaks, drawn as the sparks are): thrown up out of each burning shot, most from
+    the head (140 a second while the valve is open, a burst of 260 decaying over .25 s as the fire lets go), from
+    inside the fire as flameShape grows it; carried up on the hot air (slowing as they cool), a wobble in the
+    turbulence, .45-1.55 s, yellow-hot to orange to a deep red, twinkling. At most kMaxEmbers 2400 (the streak
+    buffer grew by as many). The pyro stays active until its last ember is gone.
+  - No hard edges (Peter: "the main 'texture' sometimes ends abruptly in a hard edge with the background"): the
+    tongues pushed the fire past two limits that cut it off, the box's sides (straight vertical edges) and fireAt's
+    early out at fireInside 1.7 (an arc round the fireball). Now the reach is kFireReach 2.4 with the fire fading out
+    over its last .45, the box is wider (R x 2, H x .27) and the fire fades out towards its sides and top. A coarse
+    look along each ray (16 points, the envelope only, no noise) finds where it can meet fire, and the 32 steps march
+    only that stretch. The sharpening is down to .1 (more of it brought out the march's grain at the fringes);
+    interleaved gradient noise for the jitter drew diagonal hatching, so the jitter stays random.
+  - Tried and left out: a lower opacity over the stage (to lose faint rims in thick CO2 smoke, which the first look
+    had too): over bright visuals the flames went see-through and pink.
+  - Cost now (same test): .83-.87 ms more on average over a shot's life (was .48 for the first look), about 1.4 with
+    a chase in full swing (was .71), about 1.05 through CO2 smoke.
+- **Three looks tried** (snapshot sheets kept in ~/reforce/pyro_previews: compare_A_volume, compare_B_sheet,
+  compare_C_puffs; the code of B and C is in the prototype's first commit): (A) the marched volume above; (B) the same
+  fire on one sheet through the jet's axis facing the camera, as thick as the envelope there: punchier and crisper, but
+  a cut-out (pale soot fringes at the heads where nothing glows) and flat from the drone; (C) billboard puffs: 48 soft
+  noisy blobs a shot, blown out while the valve is open and worked out from the age alone: a string of beads early, a
+  soft cartoon mushroom later, no tongues, and it would want many more puffs and sorting. A won: real tongues and
+  billows, depth, right from any side, at a cost like the CO₂'s.
+- Cost at 1080p, five dancers (tests/test_render_dancers.cpp): .48 ms GPU more on average over a shot's life (.36 as
+  it shoots up, .62 at its biggest), .71 with a chase in full swing (13 shots), .55 more than the smoke alone through a
+  CO₂ blast's clouds; CPU negligible.
+- Tests: tests/test_engine_stagefx.cpp (on the next beat, every jet at once, six along the back, lights while it
+  burns, gone after kPyroBurn; a chase's stagger and its way back, four sweeps; called off with the dance floor; a
+  longer shot); tests/test_render_dancers.cpp (fire up each jet, warm; nothing between two jets; the floor in front
+  warmer; a dancer in front not covered by it; no flames draws byte for byte as before; the cost). Snapshot sheet and a
+  clip: `REFORCE_PYRO_VIEWS=dir [REFORCE_PYRO_MOVIE=dir] [REFORCE_PYRO_SIZE=960] reforce_render_tests -tc="*flame pyro
+  views*" --no-skip` (a shot through its life, a chase, through CO₂ smoke, in the fog over bright visuals, the drone's
+  view).
+- For Peter to decide: whether to keep it; on drops off (as now) or on like the others; six along the back, or fewer,
+  or some at the front; height (kPyroHeight, now about 3 m: the heads reach the frame's top); a shot's length (.4 s)
+  and how long it burns on; color (now natural; a "colored flame" option is easy: the ramp in fireColor); how strongly
+  it lights the stage (Pyro::lights 1.4).
+
 ## Camera drone (Peter 2026-11-29)
 
 "Sometimes at a show there's a small drone that flies over the crowd": render the drone flying round the 3D dance

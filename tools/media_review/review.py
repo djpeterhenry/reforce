@@ -10,7 +10,8 @@
 Copies are APFS clones when possible (instant, no extra space until a side changes). The Finder tags in FOLDER
 are the switch: tag Keep + --copy adds, re-tag Maybe/Drop + --prune removes (or just delete the copy by hand,
 and re-tag the original so the next --copy does not bring it back). --prune only deletes files whose name
-matches a movie in FOLDER; anything else in ~/reforce/sprites/movies is never touched.
+matches a movie in FOLDER; anything else in ~/reforce/sprites/movies is never touched. --copy keeps a ColorKey changed
+in reforce's control panel (written to the copy) by taking it into the original first.
 
 Start / End (fields, or "here" buttons / keys [ ] from the preview's position) write "Start = s" / "End = s".
 Black / White / Gamma (small fields) write the movie sprite's luminance levels (PLAN 5K; Black 0..1, White 0..1 above
@@ -29,7 +30,15 @@ there is one) and Save, which writes BPM / BeatStart / BeatsPerBar to the movie'
 Serves http://127.0.0.1:8420 (this Mac only). One row per movie: a filmstrip of frames, duration,
 size, an inline preview player, "Open in QuickTime", "Show in Finder", and Keep / Maybe / Drop
 buttons that set real Finder tags (Green / Yellow / Red) on the file, so Finder shows the same
-decisions. Keys: j/k or arrows move, 1 Keep, 2 Maybe, 3 Drop, 0 clear, space play/pause, o QuickTime.
+decisions. Sort: Name, or Newest (Finder's "Date Added", newest first;
+remembered). Movies added in the last 14 days carry a NEW badge, so Untagged + Newest is the queue of new arrivals.
+Key (button or key c) turns the movie's color key off / on: "ColorKey = 0" in its .reforce.txt makes it opaque over
+Syphon alpha / the camera backdrop instead of keyed out where dark (only with full-color movie sprites). Written
+beside the original and its copy; the copy's value is shown, as reforce's control panel writes it there.
+Rename (button or key r) renames the movie and everything that goes by its name: its .txt / .reforce.txt, and its
+copy in ~/reforce/sprites/movies with that copy's option files and .rife4x (so collect still pairs them; reforce
+sees the new sprite name on its next scan). Tags and Date Added stay with the file.
+Keys: j/k or arrows move, 1 Keep, 2 Maybe, 3 Drop, 0 clear, r rename, space play/pause, o QuickTime.
 
 The originals are never modified except for their Finder tags. Thumbnails and small H.264
 previews (made on first play) are cached in ~/Library/Caches/reforce/review/.
@@ -95,9 +104,10 @@ def options_path(p: Path) -> Path:
 OPTION_NOTES = {"loop": "play on repeat (reforce)", "start": "seconds into the movie", "end": "stop / loop back here",
                 "bpm": "dancers' tempo (tools/dance_sync)", "beatstart": "seconds of a downbeat",
                 "beatsperbar": "beats per bar", "black": "sprite levels: luminance shown as black",
-                "white": "sprite levels: luminance shown as white", "gamma": "sprite levels: < 1 brightens"}
+                "white": "sprite levels: luminance shown as white", "gamma": "sprite levels: < 1 brightens",
+                "colorkey": "0 = opaque over Syphon alpha / the camera backdrop"}
 OPTION_NAMES = {"bpm": "BPM", "beatstart": "BeatStart", "beatsperbar": "BeatsPerBar", "black": "Black",
-                "white": "White", "gamma": "Gamma"}
+                "white": "White", "gamma": "Gamma", "colorkey": "ColorKey"}
 LEVEL_KEYS = ("black", "white", "gamma")
 
 
@@ -158,6 +168,23 @@ def set_option(p: Path, key: str, value: str | None) -> dict:
 def set_loop(p: Path, on: bool) -> bool:
     set_option(p, "loop", "1" if on else None)
     return read_loop(p)
+
+
+def read_colorkey(p: Path) -> bool:
+    """ColorKey (default on). The copy in ~/reforce/sprites/movies wins when there is one: reforce's control panel
+    writes it there ("play it the other way and remember")."""
+    copy = DEST / p.name
+    src = copy if copy.exists() else p
+    return read_options(src).get("colorkey", "1").lower() not in ("0", "off", "no", "false")
+
+
+def set_colorkey(p: Path, on: bool) -> bool:
+    """Writes ColorKey = 0 (or removes it: 1 is the default) beside the original and its copy, so reforce uses it
+    right away and collect --copy keeps it."""
+    copy = DEST / p.name
+    for t in [p] + ([copy] if copy.exists() and copy.resolve() != p.resolve() else []):
+        set_option(t, "colorkey", None if on else "0")
+    return read_colorkey(p)
 
 
 def set_time(p: Path, key: str, text: str) -> tuple[dict, str]:
@@ -273,6 +300,70 @@ def save_beats(p: Path, bpm: float | None, start: float | None, bpb: int) -> dic
     return beat_options(p)
 
 
+def date_added(paths: list[Path]) -> list[float]:
+    """When each file landed in its folder (Finder's "Date Added"), as epoch seconds. Not the modified date:
+    yt-dlp sets that to the upload date. Falls back to the file's creation date when Spotlight has none."""
+    from datetime import datetime
+    out = []
+    for k in range(0, len(paths), 400):
+        chunk = paths[k:k + 400]
+        r = subprocess.run(["mdls", "-name", "kMDItemDateAdded", "-raw", "--", *map(str, chunk)],
+                           capture_output=True, text=True)
+        vals = r.stdout.split("\0") if r.returncode == 0 else []
+        for i, p in enumerate(chunk):
+            try:
+                out.append(datetime.strptime(vals[i].strip(), "%Y-%m-%d %H:%M:%S %z").timestamp())
+            except (IndexError, ValueError):
+                st = p.stat()
+                out.append(getattr(st, "st_birthtime", st.st_mtime))
+    return out
+
+
+def rename_movie(it: dict, folder: Path, new_stem: str) -> str:
+    """Rename a movie in the source folder to new_stem (extension kept), with everything that goes by its name:
+    its .txt / .reforce.txt, its copy in ~/reforce/sprites/movies (+ .txt / .reforce.txt / .rife4x), and the
+    review cache. Finder tags and Date Added stay with the file. Returns an error message, or "" when done."""
+    src = it["path"]
+    new_stem = new_stem.strip("\n\r\t")
+    if new_stem.lower().endswith(src.suffix.lower()):
+        new_stem = new_stem[:-len(src.suffix)]
+    if not new_stem.strip() or "/" in new_stem or ":" in new_stem or new_stem.startswith("."):
+        return "Not a usable name (empty, starts with '.', or has / or :)"
+    if new_stem == src.stem:
+        return ""
+    dst = src.with_name(new_stem + src.suffix)
+
+    def family(d: Path, stem: str, copy: bool) -> list[str]:
+        names = [stem + src.suffix, stem + ".txt", stem + ".reforce.txt"]
+        return names + [f"{stem}.rife4x{src.suffix}"] if copy else names
+
+    moves = [(src.parent / a, src.parent / b) for a, b in zip(family(src.parent, src.stem, False),
+                                                              family(src.parent, new_stem, False))]
+    if (DEST / src.name).exists() and DEST.resolve() != src.parent.resolve():
+        moves += [(DEST / a, DEST / b) for a, b in zip(family(DEST, src.stem, True), family(DEST, new_stem, True))]
+    moves = [(a, b) for a, b in moves if a.exists()]
+    # A case-only rename (Foo -> foo) is the same file on APFS; anything else must not overwrite.
+    taken = [b for a, b in moves if b.exists() and not (b.samefile(a))]
+    if taken:
+        return "Already exists: " + ", ".join(str(b) for b in taken)
+    done = []
+    try:
+        for a, b in moves:
+            a.rename(b)
+            done.append((a, b))
+    except OSError as e:
+        for a, b in reversed(done):
+            b.rename(a)
+        return f"Rename failed, nothing changed: {e}"
+    st = dst.stat()
+    key = hashlib.sha1(f"{dst}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:16]
+    for f in CACHE.glob(it["key"] + ".*"):
+        with contextlib.suppress(OSError):
+            f.rename(CACHE / (key + f.suffix))
+    it.update(path=dst, rel=str(dst.relative_to(folder)), key=key, sidecar=dst.with_suffix(".txt").exists())
+    return ""
+
+
 def scan(folder: Path) -> list[dict]:
     items = []
     for p in sorted(folder.rglob("*"), key=lambda q: str(q.relative_to(folder)).strip().lower()):
@@ -281,6 +372,8 @@ def scan(folder: Path) -> list[dict]:
             key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:16]
             items.append({"id": len(items), "path": p, "rel": str(p.relative_to(folder)), "key": key,
                           "size": st.st_size, "sidecar": p.with_suffix(".txt").exists()})
+    for it, t in zip(items, date_added([it["path"] for it in items])):
+        it["added"] = t
     return items
 
 
@@ -359,11 +452,12 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>Movie review<
 body{margin:0;background:var(--bg);color:var(--fg);font:14px -apple-system,system-ui,sans-serif}
 header{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 16px;border-bottom:1px solid #2a2a30;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 header b{font-size:16px} .mut{color:var(--mut)} button{background:#2a2a31;color:var(--fg);border:1px solid #3a3a44;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
-button:hover{background:#34343d} .f.on{outline:2px solid #6e7bff}
+button:hover{background:#34343d} .f.on,.s.on{outline:2px solid #6e7bff}
+.new{background:#6e7bff;color:#000;font-weight:600}
 .row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 16px;border-bottom:1px solid #222;background:var(--row)}
 .row.sel{background:var(--sel)} .top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .name{font-weight:600;word-break:break-all} .strip{width:100%;max-width:1600px;aspect-ratio:1600/112;background:#000;border-radius:4px;cursor:pointer;object-fit:contain}
-.btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center} .lp.on{background:#6e7bff;color:#000}
+.btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center} .lp.on,.ck.off{background:#6e7bff;color:#000}
 .tm{width:6.5em;background:#101013;color:var(--fg);border:1px solid #3a3a44;border-radius:6px;padding:4px 6px;font:inherit}
 .tm.lv{width:3.8em} .tm.set{border-color:#6e7bff} .err{color:var(--drop)} #q{width:16em;background:#101013;color:var(--fg);border:1px solid #3a3a44;border-radius:6px;padding:4px 8px;font:inherit} .k.on{background:var(--keep);color:#000} .m.on{background:var(--maybe);color:#000} .d.on{background:var(--drop);color:#000}
 .row.v-keep{border-left:5px solid var(--keep)} .row.v-maybe{border-left:5px solid var(--maybe)} .row.v-drop{border-left:5px solid var(--drop);opacity:.55}
@@ -376,13 +470,17 @@ video{width:100%;max-width:960px;background:#000;border-radius:4px;outline-offse
 <header><b>Movie review</b><span class="mut" id="folder"></span><span id="counts"></span>
 <span>Show: <button class="f on" data-f="all">All</button> <button class="f" data-f="">Untagged</button>
 <button class="f" data-f="keep">Keep</button> <button class="f" data-f="maybe">Maybe</button> <button class="f" data-f="drop">Drop</button></span>
+<span>Sort: <button class="s" data-s="name">Name</button> <button class="s" data-s="new" title="By Finder's Date Added, newest first">Newest</button></span>
 <button id="collect" title="Copy Keep movies (and their Loop/Start/End options) into ~/reforce/sprites/movies = review.py collect --copy">Collect → ~/reforce/sprites/movies</button>
 <input id="q" type="search" placeholder="Search names (/)" autocomplete="off">
-<span class="mut">j/k move · 1 Keep · 2 Maybe · 3 Drop · 0 clear · l loop · [ ] start/end here · space play · o QuickTime</span></header>
+<span class="mut">j/k move · 1 Keep · 2 Maybe · 3 Drop · 0 clear · r rename · l loop · c key · [ ] start/end here · space play · o QuickTime</span></header>
 <pre id="collectOut" class="hide" style="margin:0;padding:10px 16px;background:#0d0d10;border-bottom:1px solid #2a2a30;white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
 <main id="list"></main>
 <script>
-let items=[],sel=0,filter='all';
+let items=[],sel=0,filter='all',sort=localStorage.getItem('reviewSort')||'name';
+const NEW_DAYS=14;  // the "new" badge: added to the folder within this many days
+const isNew=i=>i.added&&Date.now()/1000-i.added<NEW_DAYS*86400;
+const day=t=>new Date(t*1000).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
 const $=s=>document.querySelector(s);
 const fmt=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const fmt2=s=>{const m=Math.floor(s/60),r=s-60*m;let t=r.toFixed(2).replace(/\.?0+$/,'');if(r<10)t='0'+t;return m+':'+t};
@@ -395,17 +493,20 @@ async function refresh(){const r=await fetch('/api/list');const j=await r.json()
  if(j.pending)setTimeout(refresh,3000)}
 let query='';
 function visible(){const words=query.toLowerCase().split(/\s+/).filter(Boolean);
- return items.filter(i=>(filter==='all'||i.v===filter)&&words.every(w=>i.rel.toLowerCase().includes(w)))}
+ const v=items.filter(i=>(filter==='all'||i.v===filter)&&words.every(w=>i.rel.toLowerCase().includes(w)));
+ if(sort==='new')v.sort((a,b)=>b.added-a.added||a.id-b.id);
+ return v}
 function counts(){const c={keep:0,maybe:0,drop:0,'':0};items.forEach(i=>c[i.v]++);const n=visible().length;
- $('#counts').textContent=`${items.length} movies · ${c.keep} keep · ${c.maybe} maybe · ${c.drop} drop · ${c['']} untagged${n<items.length?' · showing '+n:''}`}
+ $('#counts').textContent=`${items.length} movies · ${c.keep} keep · ${c.maybe} maybe · ${c.drop} drop · ${c['']} untagged · ${items.filter(isNew).length} new${n<items.length?' · showing '+n:''}`}
 function rowEl(i){const d=document.createElement('div');d.className='row v-'+(i.v||'none');d.id='r'+i.id;
- d.innerHTML=`<div class="top"><span class="name"></span><span class="mut">${i.dur?fmt(i.dur):'…'} · ${i.w||'?'}×${i.h||'?'} · ${i.codec||''} · ${gb(i.size)}${i.sidecar?' · has .txt':''}${i.loop?' · loops':''}${i.bpm?' · ♪ '+i.bpm.toFixed(1)+' BPM':''}${i.start!=null||i.end!=null?' · plays '+fmt2(i.start||0)+'–'+(i.end!=null?fmt2(i.end):'end'):''}</span></div>
+ d.innerHTML=`<div class="top">${isNew(i)?'<span class="chip new" title="Added to the folder in the last '+NEW_DAYS+' days">NEW</span>':''}<span class="name"></span><span class="mut">added ${i.added?day(i.added):'?'} · ${i.dur?fmt(i.dur):'…'} · ${i.w||'?'}×${i.h||'?'} · ${i.codec||''} · ${gb(i.size)}${i.sidecar?' · has .txt':''}${i.loop?' · loops':''}${i.bpm?' · ♪ '+i.bpm.toFixed(1)+' BPM':''}${i.start!=null||i.end!=null?' · plays '+fmt2(i.start||0)+'–'+(i.end!=null?fmt2(i.end):'end'):''}</span></div>
  ${i.strip?`<img class="strip" loading="lazy" src="/thumb/${i.id}">`:'<div class="mut">making thumbnails…</div>'}
  <video class="hide" controls preload="none"></video>
- <div class="btns"><button class="play">▶ Play here</button><button class="qt">Open in QuickTime</button><button class="rev">Show in Finder</button>
+ <div class="btns"><button class="play">▶ Play here</button><button class="qt">Open in QuickTime</button><button class="rev">Show in Finder</button><button class="rn" title="Rename the movie, its option files and its copy in ~/reforce/sprites/movies (key r)">Rename</button>
  <span style="width:12px"></span><button class="k ${i.v==='keep'?'on':''}">Keep</button><button class="m ${i.v==='maybe'?'on':''}">Maybe</button><button class="d ${i.v==='drop'?'on':''}">Drop</button><button class="c">Clear</button>
  <span style="width:12px"></span><button class="bt" title="Beat grid: check, fix and save the dancers' tempo (key b)">♪ Beats</button>
  <button class="lp ${i.loop?'on':''}" title="Loop in reforce: writes Loop = 1 to the movie's .reforce.txt (key l)">⟳ Loop</button>
+ <button class="ck ${i.key?'':'off'}" title="Color key in reforce (with Syphon alpha / the camera backdrop): on = dark parts keyed out like the visuals (default); off = the movie stays opaque (ColorKey = 0 in .reforce.txt). Key c">${i.key?'Key: on':'Key: off'}</button>
  <span style="width:12px"></span>Start <input class="tm st ${i.start!=null?'set':''}" placeholder="0:00" value="${i.start!=null?fmt2(i.start):''}"><button class="stn" title="Start = the preview's current position (key [)">⇤ here</button>
  End <input class="tm en ${i.end!=null?'set':''}" placeholder="${i.dur?fmt2(i.dur):'end'}" value="${i.end!=null?fmt2(i.end):''}"><button class="enn" title="End = the preview's current position (key ])">here ⇥</button>
  <span style="width:12px"></span><span title="Movie sprite levels in reforce (.reforce.txt): l = ((l - Black) / (White - Black))^Gamma. Empty = default">Levels</span>
@@ -417,8 +518,10 @@ function rowEl(i){const d=document.createElement('div');d.className='row v-'+(i.
  d.querySelector('.play').onclick=play; const st=d.querySelector('.strip'); if(st)st.onclick=e=>{play();const f=e.offsetX/st.clientWidth;v.addEventListener('loadedmetadata',()=>{v.currentTime=f*v.duration},{once:true});if(v.readyState>0)v.currentTime=f*v.duration};
  d.querySelector('.qt').onclick=()=>post('/api/open',{id:i.id});
  d.querySelector('.rev').onclick=()=>post('/api/reveal',{id:i.id});
+ d.querySelector('.rn').onclick=()=>rename(i.id);
  for(const [c,t] of [['k','keep'],['m','maybe'],['d','drop'],['c','']]) d.querySelector('.'+c).onclick=()=>tag(i.id,t);
  d.querySelector('.lp').onclick=()=>loop(i.id);
+ d.querySelector('.ck').onclick=()=>colorKey(i.id);
  d.querySelector('.bt').onclick=()=>beats(i.id);
  for(const [cls,key] of [['st','start'],['en','end']]){const inp=d.querySelector('.'+cls);
   inp.onchange=()=>setTime(i.id,key,inp.value);inp.onkeydown=e=>{if(e.key==='Enter')inp.blur();e.stopPropagation()}}
@@ -435,6 +538,12 @@ async function tag(id,t){const j=await post('/api/tag',{id,tag:t});items[id].v=j
  const vid=el&&el.querySelector('video');const playing=vid&&!vid.classList.contains('hide');
  if(el&&!playing)el.replaceWith(rowEl(items[id]));else if(el){el.className='row sel v-'+(j.v||'none');for(const [c,tt] of [['k','keep'],['m','maybe'],['d','drop']])el.querySelector('.'+c).classList.toggle('on',j.v===tt)}
  counts();mark()}
+async function rename(id){const it=items[id];if(!it)return;const stem=it.rel.split('/').pop().replace(/\.[^.]*$/,'');
+ const name=prompt('Rename "'+stem+'" to (extension kept; its copy in ~/reforce/sprites/movies and option files follow):',stem);
+ if(name==null||name===stem)return;const j=await post('/api/rename',{id,name});
+ if(j.error){alert(j.error);return}it.rel=j.rel;const el=document.getElementById('r'+id);if(el)el.replaceWith(rowEl(it));mark()}
+async function colorKey(id){const j=await post('/api/colorkey',{id,key:!items[id].key});items[id].key=j.key;
+ const el=document.getElementById('r'+id);if(el){const b=el.querySelector('.ck');b.classList.toggle('off',!j.key);b.textContent=j.key?'Key: on':'Key: off'}}
 async function loop(id){const j=await post('/api/loop',{id,loop:!items[id].loop});items[id].loop=j.loop;
  const el=document.getElementById('r'+id);if(el)el.querySelector('.lp').classList.toggle('on',j.loop)}
 async function setTime(id,key,value){const j=await post('/api/time',{id,key,value});const it=items[id];it.start=j.start;it.end=j.end;
@@ -457,8 +566,10 @@ document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return
  if(k==='j'||k==='ArrowDown'){move(1);e.preventDefault()}else if(k==='k'||k==='ArrowUp'){move(-1);e.preventDefault()}
  else if(k==='1')tag(sel,'keep');else if(k==='2')tag(sel,'maybe');else if(k==='3')tag(sel,'drop');else if(k==='0')tag(sel,'');
  else if(k===' '){const el=document.getElementById('r'+sel);if(el){el.querySelector('.play').click();e.preventDefault()}}
- else if(k==='o')post('/api/open',{id:sel});else if(k==='l')loop(sel)
+ else if(k==='o')post('/api/open',{id:sel});else if(k==='r')rename(sel);else if(k==='l')loop(sel);else if(k==='c')colorKey(sel)
  else if(k==='b')beats(sel);else if(k==='t'&&BP[sel])BP[sel].tap();else if(k==='d'&&BP[sel])BP[sel].one()});
+document.querySelectorAll('.s').forEach(b=>{b.classList.toggle('on',b.dataset.s===sort);b.onclick=()=>{sort=b.dataset.s;localStorage.setItem('reviewSort',sort);
+ document.querySelectorAll('.s').forEach(x=>x.classList.toggle('on',x===b));render()}});
 document.querySelectorAll('.f').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.f').forEach(x=>x.classList.toggle('on',x===b));render()});
 $('#collect').onclick=async()=>{const b=$('#collect'),o=$('#collectOut');b.disabled=true;b.textContent='Collecting…';
  try{const j=await post('/api/collect',{});o.textContent=j.text+'\n(click to hide)';o.classList.remove('hide')}
@@ -573,9 +684,9 @@ class Review:
         out = []
         for it in self.items:
             out.append({"id": it["id"], "rel": it["rel"], "size": it["size"], "sidecar": it["sidecar"],
-                        "dur": it.get("dur", 0), "w": it.get("w", 0), "h": it.get("h", 0), "codec": it.get("codec", ""),
+                        "added": it["added"], "dur": it.get("dur", 0), "w": it.get("w", 0), "h": it.get("h", 0), "codec": it.get("codec", ""),
                         "strip": (CACHE / f"{it['key']}.jpg").exists(), "v": verdict(read_tags(it["path"])),
-                        "loop": read_loop(it["path"]), "start": parse_time(read_options(it["path"]).get("start", "")),
+                        "loop": read_loop(it["path"]), "key": read_colorkey(it["path"]), "start": parse_time(read_options(it["path"]).get("start", "")),
                         "end": parse_time(read_options(it["path"]).get("end", "")),
                         "bpm": beat_options(it["path"])["bpm"], "fps": it.get("fps", 0), **level_options(it["path"])})
         n = len(self.items)
@@ -706,6 +817,12 @@ def serve(rv: Review, open_browser: bool = True):
                 if bpm is not None and not (20 <= bpm <= 400) or not (1 <= bpb <= 32):
                     return self._send(400, b'{"error":"BPM 20-400, beats per bar 1-32"}')
                 return self._send(200, json.dumps({"options": save_beats(it["path"], bpm, start, bpb)}).encode())
+            if self.path == "/api/rename":
+                with collect_lock:
+                    err = rename_movie(it, rv.folder, str(body.get("name", "")))
+                return self._send(200, json.dumps({"error": err, "rel": it["rel"], "name": it["path"].stem}).encode())
+            if self.path == "/api/colorkey":
+                return self._send(200, json.dumps({"key": set_colorkey(it["path"], bool(body.get("key")))}).encode())
             if self.path == "/api/loop":
                 return self._send(200, json.dumps({"loop": set_loop(it["path"], bool(body.get("loop")))}).encode())
             if self.path == "/api/open":
@@ -756,11 +873,26 @@ def collect(folder: Path, mode: str):
                             shutil.move(str(a), str(b))
                         else:
                             copy_clone(a, b)
-    # Options files (.reforce.txt, e.g. Loop) of movies already copied follow the originals.
+    # Options files (.reforce.txt, e.g. Loop) of movies already copied follow the originals, except ColorKey: reforce's
+    # control panel writes that to the copy ("play it the other way and remember"), so a changed one goes back to the
+    # original first.
     if mode in ("dry", "copy"):
         for it in keep:
             if it in new:
                 continue
+            copy = DEST / it["path"].name
+            panel = read_options(copy).get("colorkey") if copy.exists() else None
+            if panel != read_options(it["path"]).get("colorkey"):
+                print(f"  ColorKey {'= ' + panel if panel else 'default'} from reforce's panel: {it['rel']}"
+                      f"{'' if mode == 'copy' else ' (--copy keeps it)'}")
+                if mode == "copy":
+                    set_option(it["path"], "colorkey", panel)
+                else:  # what --copy would do: with the panel's ColorKey taken in, is anything else different?
+                    want = {k: v for k, v in read_options(it["path"]).items() if k != "colorkey"}
+                    if panel:
+                        want["colorkey"] = panel
+                    if want == read_options(copy):
+                        continue
             src, dst = options_path(it["path"]), DEST / options_path(it["path"]).name
             want = src.read_bytes() if src.exists() else None
             have = dst.read_bytes() if dst.exists() else None

@@ -1818,3 +1818,263 @@ TEST_CASE("dancers: ball smoke view" * doctest::skip()) {
     out->release();
     q->release();
 }
+
+namespace {
+// The stage camera's stagefx::Stage for `st`.
+engine::stagefx::Stage fxStage(const render::DancerStage& st) {
+    engine::stagefx::Stage s;
+    s.halfWidth = float(st.cam.halfWidth);
+    s.eyeZ = st.cam.eye.z;
+    return s;
+}
+// Flame pyro `seconds` after a shot fired (on a beat; 120 BPM): its flames, its light and its clock, into `st`.
+void pyroAt(render::DancerStage& st, double seconds, bool chase = false, double open = engine::stagefx::kPyroShot) {
+    engine::stagefx::Pyro p(7);
+    const engine::stagefx::Stage s = fxStage(st);
+    double beat = 0.98;
+    p.step(1.0 / 60.0, beat, 2.0, s);
+    p.fire(chase, open);
+    const int steps = int(std::lround(seconds * 240.0));
+    for (int i = 0; i < steps; ++i) {
+        beat += 2.0 / 240.0;
+        p.step(1.0 / 240.0, beat, 2.0, s);
+    }
+    st.fx.flames.clear();
+    p.flames(st.fx.flames);
+    p.lights(st.fx.lights);
+    p.streaks(st.fx.streaks);
+}
+}  // namespace
+
+// Snapshot sheets of the flame pyro (Peter looks at them): REFORCE_PYRO_VIEWS=dir, three dancers, 3 x 3: a shot .06,
+// .15, .3, .5, .75 s into its life over dark visuals; a chase; a shot through a CO2 blast's smoke 5 s on, in the low
+// fog, over bright visuals; the drone's view of a shot (pyro.png). With REFORCE_PYRO_MOVIE=dir too: 60 frames a second
+// of a shot, then a chase. REFORCE_PYRO_SIZE=W (default 640).
+// Run: REFORCE_PYRO_VIEWS=/tmp/x reforce_render_tests -tc="*flame pyro views*" --no-skip
+TEST_CASE("dancers: flame pyro views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_PYRO_VIEWS");
+    if (!device() || !dir) return;
+    const int W = std::getenv("REFORCE_PYRO_SIZE") ? std::atoi(std::getenv("REFORCE_PYRO_SIZE")) : 640, H = W * 9 / 16;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(3, W, H, 1.0f);
+    auto frame = [&](const render::DancerStage& v, bool bright = false) {
+        if (bright) fillVisuals(out);
+        else fill(out, 22, 14, 10);
+        encodeOnce(p, q, out, v);
+        return read(out);
+    };
+    {
+        std::vector<std::uint8_t> sheet(std::size_t(W) * 3 * H * 3 * 4, 0);
+        const auto smoke = blastPuffs(base, 5.0);
+        for (int m = 0; m < 9; ++m) {
+            render::DancerStage v = base;
+            const double ages[] = {0.06, 0.15, 0.3, 0.5, 0.75};
+            bool bright = false;
+            if (m < 5) {
+                pyroAt(v, ages[m]);
+            } else if (m == 5) {
+                pyroAt(v, 0.9, true);
+            } else if (m == 6) {
+                v.fx.puffs = smoke;
+                addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+                pyroAt(v, 0.3);
+            } else if (m == 7) {
+                v.fx.fogCover = v.fx.fogDensity = 1.0f;
+                v.fx.fogTime = 3.0f;
+                addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+                pyroAt(v, 0.3);
+                bright = true;
+            } else {
+                pyroAt(v, 0.3);
+                v.droneCam.feed = 1.0f;
+                v.droneSwap = true;
+                v.droneCam.eye = {1.6f, 0.9f, 0.6f};
+                v.droneCam.forward = engine::dance::normalize(V3{-1.4f, 0.45f, -2.0f});
+            }
+            std::vector<std::uint8_t> px = frame(v, bright);
+            if (m == 8 && p.lastDroneSwap()) {
+                // (the drone's own view, at the frame's size)
+                MTL::CommandBuffer* cmd = q->commandBuffer();
+                MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+                blit->copyFromTexture(p.droneFullView(), out);
+                blit->endEncoding();
+                cmd->commit();
+                cmd->waitUntilCompleted();
+                px = read(out);
+            }
+            const int ox = (m % 3) * W, oy = (m / 3) * H;
+            for (int y = 0; y < H; ++y)
+                std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                            sheet.begin() + (std::ptrdiff_t(oy + y) * W * 3 + ox) * 4);
+        }
+        CHECK(render::writePngBgra8(std::string(dir) + "/pyro.png", sheet.data(), W * 3, H * 3, std::size_t(W) * 3 * 4));
+    }
+    if (const char* movie = std::getenv("REFORCE_PYRO_MOVIE")) {
+        for (int i = 0; i < 150; ++i) {
+            render::DancerStage v = base;
+            const double t = i / 60.0;
+            if (t < 1.4) pyroAt(v, t);
+            else pyroAt(v, t - 1.4, true);
+            const auto px = frame(v);
+            char name[32];
+            std::snprintf(name, sizeof name, "/f%03d.png", i);
+            CHECK(render::writePngBgra8(std::string(movie) + name, px.data(), W, H, std::size_t(W) * 4));
+        }
+    }
+    out->release();
+    q->release();
+}
+
+
+TEST_CASE("dancers: flame pyro: fire over each jet, warm; hidden behind a dancer in front; none, the stage as before") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 30, 12, 10);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto px = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{v[i + 2], v[i + 1], v[i]};
+    };
+    const auto plain = renderWith(base);
+    // An empty flame list draws exactly what was drawn before.
+    {
+        render::DancerStage none = base;
+        none.fx.flames.clear();
+        CHECK(renderWith(none) == plain);
+    }
+    render::DancerStage st = base;
+    pyroAt(st, 0.25);
+    REQUIRE(st.fx.flames.size() == std::size_t(engine::stagefx::kPyroJets));
+    const auto lit = renderWith(st);
+    // Up each jet's column: bright and warm (red over blue); between two jets, high up, the background (and the light
+    // on it: nothing, the visuals are not lit).
+    for (const auto& f : st.fx.flames) {
+        int best = 0;
+        std::array<int, 3> at{};
+        for (float y = 0.3f; y < 1.2f; y += 0.05f) {
+            const auto c = px(lit, f.base + V3{0.0f, y, 0.0f});
+            if (c[0] > best) {
+                best = c[0];
+                at = c;
+            }
+        }
+        INFO("jet at x " << f.base.x << ": " << at[0] << "," << at[1] << "," << at[2]);
+        CHECK(at[0] > 200);
+        CHECK(at[0] > at[2] + 60);
+    }
+    {
+        const auto& a = st.fx.flames[2];
+        const auto& b = st.fx.flames[3];
+        const V3 mid{0.5f * (a.base.x + b.base.x), 0.6f, a.base.z};
+        const auto c = px(lit, mid), c0 = px(plain, mid);
+        INFO("between jets " << c[0] << "," << c[1] << "," << c[2]);
+        CHECK(std::abs(c[2] - c0[2]) < 12);
+    }
+    // The floor in front of the jets warmer than before (the fire's light).
+    {
+        const auto& f = st.fx.flames[1];
+        const auto c = px(lit, {f.base.x, 0.0f, f.base.z + 0.8f}), c0 = px(plain, {f.base.x, 0.0f, f.base.z + 0.8f});
+        CHECK(c[0] > c0[0] + 25);
+        CHECK(c[0] - c[2] > c0[0] - c0[2] + 15);
+    }
+    // A dancer standing in front of a jet hides its fire (its own pixels stay the dancer's, if lit warmer).
+    {
+        render::DancerStage d = stageWith(1, W, H, 1.0f);
+        const auto& f = st.fx.flames[2];
+        const engine::DancerSpec spec = engine::generateDancer(engine::dance::Style(0), 0u);
+        const Skeleton sk = makeSkeleton(spec.look);
+        Frame place;
+        place.o = {f.base.x, 0, f.base.z + 1.2f};
+        buildBody(spec.look, sk, restPose(sk), place, 1.0f, d.bodies[0]);
+        const auto dancer = renderWith(d);
+        d.fx = st.fx;
+        const auto both = renderWith(d);
+        const V3 chest = d.bodies[0].headCenter + V3{0.0f, -0.3f, 0.0f};
+        const auto c = px(both, chest), c0 = px(dancer, chest);
+        INFO("chest " << c0[0] << "," << c0[1] << "," << c0[2] << " -> " << c[0] << "," << c[1] << "," << c[2]);
+        CHECK(c[2] > c0[2] - 15);  // not covered by the fire (that would be orange, its blue gone)
+        CHECK(c[2] < 235);
+    }
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: flame pyro costs at 1920x1080 (five dancers)") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    fill(out, 40, 80, 120);
+    const render::DancerStage st = stageWith(5, W, H, 1);
+    auto measure = [&](const render::DancerStage& s, double* worst = nullptr) {
+        double sum = 0, most = 0;
+        int n = 0;
+        for (int f = 0; f < 40; ++f) {
+            NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+            const double ms = encodeOnce(p, q, out, s);
+            if (f >= 8) {
+                sum += ms;
+                most = std::max(most, ms);
+                ++n;
+            }
+            pool->release();
+        }
+        if (worst) *worst = most;
+        return sum / n;
+    };
+    // (Warm up first: the GPU's clock ramps up, and a baseline measured cold made the fire look free.)
+    {
+        render::DancerStage s = st;
+        pyroAt(s, 0.3);
+        measure(s);
+        measure(st);
+    }
+    const double without = 0.5 * (measure(st) + measure(st));
+    double total = 0, worstExtra = 0;
+    int n = 0;
+    for (const double t : {0.05, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.2}) {
+        render::DancerStage s = st;
+        pyroAt(s, t);
+        double worst = 0;
+        const double ms = measure(s, &worst) - without;
+        MESSAGE("  a shot " << t << " s on: " << s.fx.flames.size() << " flames, " << ms << " ms more (worst frame "
+                            << worst << ")");
+        total += ms;
+        ++n;
+        worstExtra = std::max(worstExtra, ms);
+    }
+    // A chase in full swing (overlapping shots), and a shot through a CO2 blast's clouds.
+    {
+        render::DancerStage s = st;
+        pyroAt(s, 1.2, true);
+        const double ms = measure(s) - without;
+        MESSAGE("  a chase 1.2 s on: " << s.fx.flames.size() << " flames, " << ms << " ms more");
+        worstExtra = std::max(worstExtra, ms);
+        render::DancerStage smoky = st;
+        smoky.fx.puffs = blastPuffs(st, 3.0);
+        addPuffs(smoky, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        const double smokeOnly = measure(smoky);
+        pyroAt(smoky, 0.3);
+        const double both = measure(smoky) - smokeOnly;
+        MESSAGE("  a shot .3 s on through CO2 smoke: " << both << " ms more than the smoke alone");
+        worstExtra = std::max(worstExtra, both);
+    }
+    MESSAGE("1920x1080, 5 dancers: " << without << " ms GPU; flame pyro " << total / n
+                                     << " ms more on average over a shot's life, at most " << worstExtra);
+    PERF_BUDGET(total / n < 1.5);  // loose (shared GPU)
+    PERF_BUDGET(worstExtra < 3.0);
+    out->release();
+    q->release();
+}

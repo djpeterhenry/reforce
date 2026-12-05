@@ -382,7 +382,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
-    } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" ||
+    } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
                               ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "sheets" || key == "bubbles" ||
                                 key == "drone") &&
                                (value == "on" || value == "1")))) {
@@ -440,6 +440,13 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "sparks") {
         sparks_.fire(value == "fire" ? 8.0 : num);
         rlog("[reforce] cold sparks on the next beat\n");
+    } else if (key == "pyro") {
+        // Flame pyro (engine/StageFx Pyro; Peter 2026-12-05): every jet on the next beat, or a chase.
+        pyro_.fire(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kPyroShot : num);
+        rlog("[reforce] flames: %s on the next beat\n", value == "chase" ? "chase" : "shot");
+    } else if (key == "pyrodrops") {
+        pyroDrops_ = value == "on" || value == "1";
+        rlog("[reforce] flames on drops %s\n", pyroDrops_ ? "on" : "off");
     } else if (key == "sparkdrops") {
         sparkDrops_ = value == "on" || value == "1";
         rlog("[reforce] cold sparks on drops %s\n", sparkDrops_ ? "on" : "off");
@@ -579,6 +586,7 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     for (const sync::LiveDrop& d : liveDrops_.list())
         r.recentDrops.push_back({d.id, d.artist, d.title, d.position, d.epoch, d.verdict});
     r.danceSparkDrops = sparkDrops_;
+    r.dancePyroDrops = pyroDrops_;
     r.danceBubbles = bubbleMachine_;
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;

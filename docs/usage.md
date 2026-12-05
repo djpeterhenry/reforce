@@ -649,6 +649,11 @@ one after another a sixteenth apart, four such sweeps, one every two beats from 
 hears fires them; `beatset co2drops on|off`, on to start, not saved). The jets blow out puffs of smoke, and the same
 smoke slows, curls over, sinks and spreads out over the floor in billowing clouds around the dancers, thinning away
 over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
+**Flames** and **Flame chase** (a prototype, Peter 2026-12-05: flame jets, six along the back; on the next beat a
+column of fire shoots up about 3 m, rolls out at the top and burns out within about a second and a half, lighting the
+floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
+sweeps; `beatset pyro fire|chase|SECONDS`) and **On drops** (`beatset pyrodrops on|off`, off to start, not saved;
+docs/dancers-design.md "Flame pyro"),
 **♥** on each dancer in the list (three soap-bubble hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):

@@ -382,6 +382,8 @@ inline constexpr int kSparkFountains = 7;
 struct SparkLight {
     dance::V3 p;
     float level = 0;  // 0..~1.2 (flickering)
+    dance::Rgb color{1.0f, 0.62f, 0.3f};  // (the sparks' warm gold; the flames' deeper orange)
+    float falloff = 6.0f;                 // level / (1 + falloff x distance^2): the flames reach further
 };
 
 class Sparks {
@@ -418,6 +420,89 @@ private:
     double lastBeat_ = -1;
     bool beatSeen_ = false;
     std::int64_t emitted_ = 0, bounces_ = 0;
+};
+
+// ---- flame pyro (Peter 2026-12-05: "prototype flame pyro effects, vaguely like the CO2. I want generative flames that
+// look good")
+//
+// Flame projectors, the concert kind: six along the back in front of the visuals. A shot
+// opens a jet's valve for `open` seconds: a column of fire shoots up about 3 m in a fifth of a second, its head rolling
+// out into a fireball; when the valve closes the fire lets go of the nozzle, rises, breaks up into licks and is gone
+// about kPyroBurn s later. fire(): every jet at once on the next beat (now when pressed just after one); chase: left to
+// right a sixteenth apart, back right to left on the next beat, kPyroChaseSweeps sweeps. The renderer draws each shot
+// (Flame) as a volume of fire (render/DancerPipeline pyro_fs); lights() is the warm flash it throws on the floor, the
+// dancers, the fog and the smoke.
+inline constexpr int kPyroJets = 6;
+inline constexpr int kPyroShots = 3;            // shots a jet can have burning at once
+inline constexpr double kPyroShot = 0.4;        // seconds a valve stays open (fire)
+inline constexpr double kPyroChaseShot = 0.18;  // ... in a chase
+inline constexpr int kPyroChaseSweeps = 4;      // a chase: this many sweeps, one a beat, there and back
+inline constexpr float kPyroBurn = 0.9f;        // seconds the fire burns on after the valve closes
+inline constexpr float kPyroHeight = 1.75f;     // a column's full height (a dancer is about 1 tall: about 3 m)
+inline constexpr int kMaxEmbers = 2400;         // embers in the air at once (all jets)
+
+// One shot's fire, for the renderer.
+struct Flame {
+    dance::V3 base, axis{0, 1, 0};  // the nozzle, and the way it shoots (unit; the front corners lean in a little)
+    float age = 0;                  // seconds since the valve opened
+    float open = float(kPyroShot);  // seconds it stays open
+    float height = kPyroHeight;
+    float power = 1;  // each shot a little stronger or weaker
+    float seed = 0;   // 0..1: its own fire
+};
+// How bright a shot's fire is (0..~1): up as the column shoots up, held while the valve is open, dying away after.
+float flameGlow(float age, float open);
+// Whether a shot's fire is still burning.
+inline bool flameBurning(float age, float open) { return age >= 0.0f && age < open + kPyroBurn; }
+
+class Pyro {
+public:
+    explicit Pyro(std::uint64_t seed = 1);
+    // From the next beat: every jet for `seconds` (0.1..4), or a chase.
+    void fire(bool chase = false, double seconds = kPyroShot);
+    void step(double dt, double beat, double beatsPerSecond, const Stage& st);
+    // Gone with the dance floor: a shot still waiting for its beat or a chase's next sweep is called off (the fire
+    // burning burns out).
+    void clear();
+    bool active() const;
+    void flames(std::vector<Flame>& out) const;
+    void lights(std::vector<SparkLight>& out) const;  // one a jet while its fire burns
+    // The embers the fire throws up (Peter 2026-12-05: "More notion of wisps of flame and spark upward"): sparks
+    // rising on the heat, wobbling, cooling from yellow to deep red.
+    void streaks(std::vector<Streak>& out) const;
+    std::size_t embers() const { return embers_.size(); }
+    const std::vector<dance::V3>& jets() const { return jets_; }
+    int shots() const { return shots_; }  // shots fired so far (tests)
+
+private:
+    struct Shot {
+        double on = -1;  // when the valve opens (time_; < 0: unused)
+        float open = 0, power = 1, seed = 0;
+    };
+    struct Ember {
+        dance::V3 p, v;
+        float age = 0, life = 1, heat = 1, phase = 0;
+    };
+    float rand01();
+    void layout(const Stage& st);
+    void shoot(int jet, double on, double open);
+    void emitEmbers(double dt);
+    void sweep(double bps, bool leftToRight);
+
+    std::uint64_t rng_;
+    std::vector<dance::V3> jets_;
+    std::vector<dance::V3> axes_;
+    std::array<std::array<Shot, kPyroShots>, kPyroJets> shot_{};
+    std::vector<Ember> embers_;
+    double emberCarry_ = 0;
+    double time_ = 0;
+    bool pending_ = false, pendingChase_ = false, fresh_ = false;
+    double pendingSeconds_ = kPyroShot;
+    int chaseLeft_ = 0;
+    bool chaseRight_ = true;  // the next sweep's way
+    double lastBeat_ = -1;
+    bool beatSeen_ = false;
+    int shots_ = 0;
 };
 
 }  // namespace reforce::engine::stagefx

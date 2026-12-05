@@ -550,6 +550,10 @@ private:
     engine::stagefx::Sparks sparks_{0x53504152ull};
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
     bool sparkDrops_ = true;
+    // Flame pyro (beatset pyro fire|chase|SECONDS, pyrodrops on|off: every drop; session only, off to start; Peter
+    // 2026-12-05, a prototype).
+    engine::stagefx::Pyro pyro_{0x5059524full};
+    bool pyroDrops_ = false;
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
     // color (a new one each drop, not the last); lasers already on by hand stay as they are. Since 2026-12-01 each
     // drop also picks what: the beams, the sheets or both (never the same twice running; Peter: "I want laser sheets

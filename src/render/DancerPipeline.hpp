@@ -53,9 +53,12 @@ struct StageFxView {
     // The CO2 smoke puffs (at most engine::stagefx::kMaxPuffs) and their clock (s).
     std::vector<engine::stagefx::Puff> puffs;
     float puffTime = 0;
-    // Lasers, sparks and glow dots (the streak pass), and the spark fountains' warm light (at most 8).
+    // Lasers, sparks and glow dots (the streak pass), and the spark fountains' and the flames' warm light (at most 16).
     std::vector<engine::stagefx::Streak> streaks;
     std::vector<engine::stagefx::SparkLight> lights;
+    // Flame pyro (engine::stagefx::Pyro; at most 16 shots drawn): each a volume of fire, marched per pixel at half
+    // size and laid over the stage after the fog and smoke.
+    std::vector<engine::stagefx::Flame> flames;
     // Laser sheets (at most engine::stagefx::kMaxSheets): in the haze, cutting the dancers and the floor, lighting
     // slices of the CO2 smoke.
     std::vector<engine::stagefx::Sheet> sheets;
@@ -63,7 +66,9 @@ struct StageFxView {
     // The low fog's pass; and that or the CO2 smoke puffs.
     bool fogMarch() const { return fogDensity > 0.001f; }
     bool fog() const { return fogMarch() || !puffs.empty(); }
-    bool any() const { return ball() || fog() || !streaks.empty() || !lights.empty() || !sheets.empty(); }
+    bool any() const {
+        return ball() || fog() || !streaks.empty() || !lights.empty() || !sheets.empty() || !flames.empty();
+    }
 };
 
 }  // namespace reforce::render
@@ -218,6 +223,13 @@ private:
     // The laser sheets' shadows (engine::stagefx::sheetShadow: per sheet kSheetShadowBins distances), per frame.
     std::vector<MTL::Buffer*> sheetShadowRing_;
     MTL::RenderPipelineState* beamSmokePso_ = nullptr;  // the ball's beams again after the smoke, lit by it
+    // Flame pyro: marched at half size into pyro_ (premultiplied fire, HDR) and pyroDepth_ (its distance from the eye
+    // times its brightness, and its brightness, summed), then laid over the stage after the fog and smoke.
+    MTL::Texture* pyro_ = nullptr;
+    MTL::Texture* pyroDepth_ = nullptr;
+    MTL::RenderPipelineState* pyroPso_ = nullptr;
+    MTL::RenderPipelineState* pyroOverPso_ = nullptr;
+    std::vector<std::pair<float, int>> flameOrder_;
     std::vector<MTL::Buffer*> streakRing_;  // lasers, sparks, dots (engine::stagefx::Streak), per frame
     int spotFacets_ = 0, lookFacets_ = 0;
     MTL::RenderPipelineState* wallPso_ = nullptr;

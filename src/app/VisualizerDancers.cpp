@@ -1154,7 +1154,7 @@ void Visualizer::stepStageFx(double t) {
             stageGoneDone_ = true;
             const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty()) || lasers_.wanted() ||
                              sheets_.wanted() ||
-                             bubbleMachine_ || sparks_.active() || drone_.wanted();
+                             bubbleMachine_ || sparks_.active() || pyro_.active() || drone_.wanted();
             ball_.set(false);
             drone_.clearAway();
             fog_.clearAway();
@@ -1164,6 +1164,7 @@ void Visualizer::stepStageFx(double t) {
             laserByDrop_ = false;
             sheetByDrop_ = false;
             sparks_.clear();
+            pyro_.clear();
             bubbleMachine_ = false;
             popMachineBubbles();
             if (any) rlog("[reforce] the dancers are gone: the floor's effects and party cleared away\n");
@@ -1176,8 +1177,9 @@ void Visualizer::stepStageFx(double t) {
     fx.streaks.clear();
     fx.lights.clear();
     fx.sheets.clear();
+    fx.flames.clear();
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() && !sheets_.active() &&
-        !sparks_.active() && !sparkDrops_ && !co2Drops_ && !laserDrops_) {
+        !sparks_.active() && !pyro_.active() && !sparkDrops_ && !co2Drops_ && !laserDrops_ && !pyroDrops_) {
         fxDrop_ = 0;
         return;
     }
@@ -1206,6 +1208,10 @@ void Visualizer::stepStageFx(double t) {
         if (sparkDrops_) {
             sparks_.fire(8.0);
             rlog("[reforce] cold sparks on the drop\n");
+        }
+        if (pyroDrops_) {
+            pyro_.fire(false);
+            rlog("[reforce] flames on the drop\n");
         }
         // Lasers on drops: on for kLaserDropBars from the drop in a random color (never the same twice running): the
         // beams, the sheets or both (never the same pick twice running either); lasers or sheets on by hand are left
@@ -1269,12 +1275,16 @@ void Visualizer::stepStageFx(double t) {
     lasers_.step(dt, beat, s.drop);
     sheets_.step(dt, beat, s.drop);
     sparks_.step(dt, beat, bps, st);
+    pyro_.step(dt, beat, bps, st);
     if (!lasers_.active()) laserDropFade_ = false;
     if (!sheets_.active()) sheetDropFade_ = false;
     lasers_.streaks(st, laserByDrop_ || laserDropFade_ ? laserDropColor_ : laserColor_, fx.streaks);
     sheets_.sheets(st, sheetByDrop_ || sheetDropFade_ ? laserDropColor_ : laserColor_, fx.sheets, fx.streaks);
     sparks_.streaks(fx.streaks);
     sparks_.lights(fx.lights);
+    pyro_.flames(fx.flames);
+    pyro_.streaks(fx.streaks);
+    pyro_.lights(fx.lights);
     const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
     fog_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
 
