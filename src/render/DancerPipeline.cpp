@@ -576,6 +576,21 @@ struct StageOut {
 };
 constant float kFarDist = 60.0f;
 
+// The dancers' color past kBodyKnee eases towards kBodyCeiling (its brightest channel; the color scaled as a whole,
+// its hue kept) instead of clipping in the 8-bit stage (Peter 2026-12-05: bright visuals, with lasers or other light on
+// top, blew the dancers out to flat white in places). Lit from bright visuals a surface takes up to about 2.4 times the
+// studio light, plus the rim, the highlights and the stage's lights: over a white frame white shirts, skin and blond
+// hair clipped to flat white, over a saturated one a channel clipped across the whole body (skin flat pink, hair a
+// different color). Below the knee nothing changes (dark visuals: as before).
+constant float kBodyKnee = 0.75f;
+constant float kBodyCeiling = 1.0f;
+static float3 bodyShoulder(float3 c) {
+    const float m = max(c.r, max(c.g, c.b));
+    if (m <= kBodyKnee) return c;
+    const float over = m - kBodyKnee, room = kBodyCeiling - kBodyKnee;
+    return c * ((kBodyKnee + over / (1.0f + over / room)) / m);
+}
+
 static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, constant StageU& U,
                           texture2d<float> light, bool spots) {
     const Inst I = inst[in.iid];
@@ -749,7 +764,7 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
     const float3 rimC = light.sample(smp, clamp(uv + ns * 0.08f, 0.0f, 1.0f), level(2.0f)).rgb * 1.8f * lighting +
                         float3(0.3f) * (1.0f - lighting);
     col += fres * rimC * (fabric == 3 ? 0.25f : 0.7f);
-    return StageOut{float4(col, 1.0f), 1.0f, camDist};
+    return StageOut{float4(bodyShoulder(col), 1.0f), 1.0f, camDist};
 }
 
 // Hair (and a skirt: the two-sided materials) never shows under the floor (y 0): in floor work hanging hair lies on it
@@ -2496,10 +2511,13 @@ CapMesh capsuleMesh(int segments = 32, int rings = 12, int bandRings = 0) {
 }
 
 // stage: 0, or the stage pass's targets: 2 (and a second, R8 "opaque" target, blended with max), 3 (and a third,
-// R16F distance from the eye, written as is when `dist`). mask: the color write mask.
+// R16F distance from the eye, written as is when `dist`). mask: the color write mask. screen: light (alpha 0) added
+// as a screen, dst + src x (1 - dst): the same over the clear target (the visuals behind), but never clipping what is
+// already bright (a lit dancer).
 MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const char* vsName, const char* fsName,
                                   int samples, bool depth, bool blend, const char* label, int stage = 0,
-                                  MTL::ColorWriteMask mask = MTL::ColorWriteMaskAll, bool dist = true) {
+                                  MTL::ColorWriteMask mask = MTL::ColorWriteMaskAll, bool dist = true,
+                                  bool screen = false) {
     MTL::Function* vs = loadFunction(lib, vsName);
     MTL::Function* fs = loadFunction(lib, fsName);
     MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
@@ -2512,7 +2530,7 @@ MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const cha
         ca->setBlendingEnabled(true);
         ca->setRgbBlendOperation(MTL::BlendOperationAdd);
         ca->setAlphaBlendOperation(MTL::BlendOperationAdd);
-        ca->setSourceRGBBlendFactor(MTL::BlendFactorOne);
+        ca->setSourceRGBBlendFactor(screen ? MTL::BlendFactorOneMinusDestinationColor : MTL::BlendFactorOne);
         ca->setSourceAlphaBlendFactor(MTL::BlendFactorOne);
         ca->setDestinationRGBBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
         ca->setDestinationAlphaBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
@@ -2724,8 +2742,10 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     // The mirror ball's light (added: alpha 0; the distance left as it is) and the fog.
     wallPso_ = makePso(device_, lib, "wall_vs", "wall_fs", msaa_, true, true, "dancer ball spots", 3,
                        MTL::ColorWriteMaskAll, false);
+    // (The beams in the haze as a screen: one crossing in front of a dancer lit by bright visuals striped it white,
+    // Peter 2026-12-05.)
     beamPso_ = makePso(device_, lib, "beam_vs", "beam_fs", msaa_, true, true, "dancer ball beams", 3,
-                       MTL::ColorWriteMaskAll, false);
+                       MTL::ColorWriteMaskAll, false, true);
     glintPso_ = makePso(device_, lib, "glint_vs", "glint_fs", msaa_, true, true, "dancer ball glints", 3,
                         MTL::ColorWriteMaskAll, false);
     streakPso_ = makePso(device_, lib, "streak_vs", "streak_fs", msaa_, true, true, "dancer lasers and sparks", 3,

@@ -720,6 +720,22 @@ each dancer is an agent:
   the head in a smooth hairline: five dancers + floor at 1080p 0.66 -> 0.83 ms GPU.
 - Lighting: the visuals tint the dancers (a red frame makes them clearly redder than a blue one, test); they never go
   darker than 60 % of the studio light so they read on a black frame.
+- Bright visuals (Peter 2026-12-05: "sometimes a combination of bright background, and maybe lasers or other
+  illumination, can make them too white and blown out in places"): lit from bright visuals a surface takes up to
+  about 2.4 times the studio light, plus the rim, the highlights and the stage's lights, and the 8-bit stage clipped it.
+  Five dancers over a white frame: 58 % of their pixels clipped a channel and 13 % went flat white (white shirts,
+  skin, blond hair, no shading left); over saturated magenta or green 40-57 % clipped a channel (skin flat pink or
+  lime, green hair turned yellow). The ball, lasers and sparks added a point or two (the ball's beams in the haze
+  striped them white).
+  - shadeBody's color past kBodyKnee .75 eases towards kBodyCeiling 1 (its brightest channel; the color scaled as a
+    whole, its hue kept), the lens and the self-lit neon and mirror ball aside. Below the knee nothing changes: on dark
+    visuals they are as before (mean luma 53 both).
+  - The ball's beams in the haze go on as a screen (dst + beam x (1 - dst)): the same over the visuals (the stage
+    target is clear there), but never clipping a lit dancer they pass in front of.
+  - Clipping over the six frames of the test, alone and with the ball, the lasers or the sparks: at most 1.1 % (white
+    frame with the ball; .3 % is the self-lit glow sticks). Tried and left out: compressing the visuals' light before the toon shading as well (more
+    form on a white frame, but murky over saturated green). Snapshot sheets: the "bright visuals views" test
+    (REFORCE_BRIGHT_VIEWS=dir); ~/reforce/blowout_previews.
 - Not done yet: `Face=` images, per-dancer trails into the feedback. (Hair in motion: 2026-11-20, below.)
 
 ## Later

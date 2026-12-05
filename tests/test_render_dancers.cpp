@@ -2078,3 +2078,135 @@ TEST_CASE("dancers: flame pyro costs at 1920x1080 (five dancers)") {
     out->release();
     q->release();
 }
+
+// ---- bright visuals (Peter 2026-12-05: "a combination of bright background, and maybe lasers or other illumination,
+// can make them too white and blown out in places"): the dancers' color eases into white (shadeBody's bodyShoulder)
+namespace {
+struct BrightBg { const char* name; int b, g, r; };  // b < 0: fillVisuals
+constexpr BrightBg kBrightBgs[] = {{"dark", 22, 10, 14},     {"visuals", -1, 0, 0}, {"magenta", 200, 0, 255},
+                                   {"green", 60, 255, 0},    {"pale", 200, 240, 255}, {"white", 255, 255, 255}};
+void paintBg(MTL::Texture* t, const BrightBg& b) {
+    if (b.b < 0) fillVisuals(t);
+    else fill(t, std::uint8_t(b.b), std::uint8_t(b.g), std::uint8_t(b.r));
+}
+// The pixels the stage changed over the frame (the dancers, no floor).
+std::vector<char> stageMask(const std::vector<std::uint8_t>& bg, const std::vector<std::uint8_t>& px) {
+    std::vector<char> m(bg.size() / 4);
+    for (std::size_t i = 0; i < m.size(); ++i)
+        m[i] = std::abs(px[i * 4] - bg[i * 4]) + std::abs(px[i * 4 + 1] - bg[i * 4 + 1]) +
+                   std::abs(px[i * 4 + 2] - bg[i * 4 + 2]) > 6;
+    return m;
+}
+// With the mirror ball (which & 1), lasers (& 2) and two spark lights (& 4) on as well.
+render::DancerStage withStageLights(render::DancerStage s, int which = 7) {
+    if (which & 1) {
+        s.fx.ballCenter = {0.0f, 2.0f, -0.9f};
+        s.fx.ballRadius = 0.2f;
+        s.fx.ballLight[0] = s.fx.ballLight[1] = 1.0f;
+    }
+    if (which & 2) {
+    engine::stagefx::Stage fst;
+    fst.halfWidth = float(s.cam.halfWidth);
+    fst.eyeZ = float(s.cam.eye.z);
+    engine::stagefx::Lasers l;
+    l.set(true);
+    for (double b = 0.0; b <= 17.5; b += 1.0 / 60.0) {
+        l.step(1.0 / 120.0, b, 0.0);
+        l.setPattern(engine::stagefx::Lasers::Pattern(1));
+    }
+    l.streaks(fst, "rgb", s.fx.streaks);
+    }
+    for (int k = 0; k < ((which & 4) ? 2 : 0); ++k) {
+        engine::stagefx::SparkLight sl;
+        sl.p = {k ? 1.5f : -1.5f, 0.3f, -0.6f};
+        sl.level = 1.1f;
+        s.fx.lights.push_back(sl);
+    }
+    return s;
+}
+}  // namespace
+
+TEST_CASE("dancers: bright visuals don't blow them out; still bright, dark visuals as before") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(5, W, H, 0.0f);
+    for (const BrightBg& b : kBrightBgs) {
+        paintBg(out, b);
+        const auto bg = read(out);
+        encodeOnce(p, q, out, base);
+        const auto mask = stageMask(bg, read(out));
+        for (const int lights : {0, 1, 2, 4}) {
+            paintBg(out, b);
+            encodeOnce(p, q, out, lights ? withStageLights(base, lights) : base);
+            const auto px = read(out);
+            int n = 0, clipped = 0;
+            double luma = 0;
+            for (std::size_t i = 0; i < mask.size(); ++i) {
+                if (!mask[i]) continue;
+                ++n;
+                const int bl = px[i * 4], g = px[i * 4 + 1], r = px[i * 4 + 2];
+                clipped += std::max({r, g, bl}) >= 253;
+                luma += 0.3 * r + 0.6 * g + 0.1 * bl;
+            }
+            REQUIRE(n > 20000);
+            luma /= n;
+            const std::string label = std::string(b.name) + " lights " + std::to_string(lights);
+            INFO(label << ": clipped " << 100.0 * clipped / n
+                        << " %, mean luma " << luma);
+            // Before: 40-60 % of the body clipped a channel over the saturated and the bright frames.
+            CHECK(clipped < n / 50);
+            // Not dimmed across the board: brighter frames still light them brighter (dark ~53, white ~155).
+            if (std::string(b.name) == "dark") CHECK(luma < 70);
+            if (std::string(b.name) == "pale" || std::string(b.name) == "white") CHECK(luma > 135);
+        }
+    }
+    out->release();
+    q->release();
+}
+
+// Snapshot sheets of the dancers over bright visuals (Peter looks at them): REFORCE_BRIGHT_VIEWS=dir, five dancers,
+// a row a frame (dark, visuals, magenta, green, pale, white), plain | with the ball, lasers and sparks; bright.png and
+// bright_clip.png (cyan: a channel at 250+, magenta: near white, the rest dimmed). REFORCE_BRIGHT_LIGHTING=0..1.
+// Run: REFORCE_BRIGHT_VIEWS=/tmp/x reforce_render_tests -tc="*bright visuals views*" --no-skip
+TEST_CASE("dancers: bright visuals views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_BRIGHT_VIEWS");
+    if (!device() || !dir) return;
+    const int W = 640, H = 360, nb = int(std::size(kBrightBgs));
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    render::DancerStage base = stageWith(5, W, H, 0.0f);
+    if (const char* l = std::getenv("REFORCE_BRIGHT_LIGHTING")) base.lighting = float(std::atof(l));
+    std::vector<std::uint8_t> sheet(std::size_t(W) * 2 * H * nb * 4, 0), clip = sheet;
+    for (int bi = 0; bi < nb; ++bi) {
+        paintBg(out, kBrightBgs[bi]);
+        const auto bg = read(out);
+        encodeOnce(p, q, out, base);
+        const auto mask = stageMask(bg, read(out));
+        for (int v = 0; v < 2; ++v) {
+            paintBg(out, kBrightBgs[bi]);
+            encodeOnce(p, q, out, v ? withStageLights(base) : base);
+            const auto px = read(out);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const std::size_t si = std::size_t(y * W + x) * 4;
+                    const std::size_t di = (std::size_t(bi * H + y) * W * 2 + std::size_t(v * W + x)) * 4;
+                    std::copy_n(px.begin() + std::ptrdiff_t(si), 4, sheet.begin() + std::ptrdiff_t(di));
+                    const int b = px[si], g = px[si + 1], r = px[si + 2], k = mask[si / 4] ? 2 : 4;
+                    const bool m = mask[si / 4];
+                    const std::array<int, 3> c = m && std::min({r, g, b}) >= 230   ? std::array<int, 3>{255, 0, 255}
+                                                 : m && std::max({r, g, b}) >= 250 ? std::array<int, 3>{255, 255, 0}
+                                                                                   : std::array<int, 3>{b / k, g / k, r / k};
+                    for (int j = 0; j < 3; ++j) clip[di + std::size_t(j)] = std::uint8_t(c[std::size_t(j)]);
+                    clip[di + 3] = 255;
+                }
+        }
+    }
+    CHECK(render::writePngBgra8(std::string(dir) + "/bright.png", sheet.data(), W * 2, H * nb, std::size_t(W) * 2 * 4));
+    CHECK(render::writePngBgra8(std::string(dir) + "/bright_clip.png", clip.data(), W * 2, H * nb, std::size_t(W) * 2 * 4));
+    out->release();
+    q->release();
+}
