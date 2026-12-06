@@ -42,6 +42,11 @@ struct TextBlockSpec {
     // ellipsis; `spans` reports where each word of the first line lies (TextImage::spans, TextOverlay::spans).
     bool fit = false;
     bool spans = false;
+    // Each line centered in the block (messages to the guests' big type) instead of left-aligned.
+    bool center = false;
+    // A bubble's tail: where its tip is across the box, 0..1 (0.5 = the bottom center, pointing straight down;
+    // towards a side it leans out that way). The tip's x (px from the image's left) is the image's only span.
+    double tail = 0.5;
     bool operator==(const TextBlockSpec& o) const;
 };
 

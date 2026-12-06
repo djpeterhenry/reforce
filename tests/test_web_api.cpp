@@ -729,4 +729,9 @@ TEST_CASE("dancers: commands and the Dancers card's settings") {
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"spotlights"})").ok());  // dropped 2026-11-28
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"auto"})").ok());
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dancevibe","value":"lava"})").ok());
+    // What drops set off (engine::stagefx::DropLook): none, all or a list; the old single toggles still work.
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"droplooks","value":"co2sparks,flamechase"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"droplooks","value":"none"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"droplooks","value":"co2,lava"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"pyrodrops","value":"on"})").ok());
 }

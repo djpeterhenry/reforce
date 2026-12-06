@@ -75,6 +75,9 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         lyricsPosition_ = opts.prefs.lyricsPosition;
         lyricsOffsetMs_ = opts.prefs.lyricsOffsetMs;
         lyricsReviewedOnly_ = opts.prefs.lyricsReviewedOnly;
+        sayStyle_ = engine::say::parseStyle(opts.prefs.sayStyle).value_or(engine::say::Style::Big);
+        sayTime_ = opts.prefs.sayTime;
+        saySize_ = opts.prefs.saySize;
     }
     {
         const render::ScenePipelineOptions& po = opts.pipeline;
@@ -163,6 +166,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         try {
             text_ = std::make_unique<render::TextOverlay>(pipeline_->device());
             lyricsText_ = std::make_unique<render::TextOverlay>(pipeline_->device(), kLyricSlots);
+            sayText_ = std::make_unique<render::TextOverlay>(pipeline_->device(), 2);
         } catch (const std::exception& e) {
             rlog("[reforce] now playing text unavailable: %s\n", e.what());
         }
@@ -241,6 +245,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         floorVibes_.setMusicEvents(opts.prefs.dancerFloorMusic);
         danceFloorLights_ = opts.prefs.dancerFloorLights;
         ballColor_ = opts.prefs.dancerBallColor;
+        dropLooks_ = engine::stagefx::parseDropLooks(opts.prefs.dancerDropLooks).value_or(engine::stagefx::kDefaultDropLooks);
         laserColor_ = opts.prefs.dancerLaserColor;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
@@ -780,6 +785,7 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // dancers were laid over it); the lyrics and now playing still go on top.
     if (dancersDrawn) dancers_->encodeDronePicture(cmd, output, stage_, trackAlpha && !backdrop);
     encodeLyrics(cmd, output);
+    encodeSay(cmd, output);
     encodeNowPlaying(cmd, output);
 }
 

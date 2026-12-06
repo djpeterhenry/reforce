@@ -148,6 +148,7 @@ void Visualizer::resetBody() {
 void Visualizer::stepBody(double t) {
     const double dt = bodyLastT_ < 0 ? 0 : std::clamp(t - bodyLastT_, 0.0, 0.25);
     bodyLastT_ = t;
+    sayHead_ = {};  // found below while the pose runs
     // Backdrop frames per second (shown next to the tracker's rate).
     if (bdSrc_) {
         const std::uint64_t dec = bdSrc_->stats().decoded;
@@ -175,7 +176,8 @@ void Visualizer::stepBody(double t) {
         rlog("[reforce] body tracking on %s\n", bdSrc_->label().c_str());
     }
     tracker_->setQuality(body_.fast ? video::BodyQuality::Fast : video::BodyQuality::Balanced);
-    tracker_->setPose(body_.trails > 0 || body_.show);  // the silhouette alone is about half the work
+    // The silhouette alone is about half the work; the pose only while something uses it.
+    tracker_->setPose(body_.trails > 0 || body_.show || sayWantsHead());
     if (trackedSrc_ != bdSrc_.get()) {  // a new backdrop source: forget the old one's body
         tracker_->reset();
         trackedSrc_ = bdSrc_.get();
@@ -215,6 +217,12 @@ void Visualizer::stepBody(double t) {
         o[1] = float(scr[std::size_t(j)][1]);
         o[2] = float(J.weight);
         o[3] = 0;
+    }
+    {
+        engine::say::ScreenJoints sj{};
+        for (int j = 0; j < engine::kPoseJoints; ++j)
+            sj[std::size_t(j)] = {scr[std::size_t(j)][0], scr[std::size_t(j)][1], pose_.joint(j).weight};
+        sayHead_ = engine::say::headFrom(sj, W, H);
     }
     if (body_.trails > 0) {
         std::array<std::array<double, 3>, 2> hands{};

@@ -110,7 +110,7 @@ CTLineRef makeLine(const std::string& text, CTFontRef font, bool upper) {
 
 bool TextBlockSpec::operator==(const TextBlockSpec& o) const {
     if (maxWidth != o.maxWidth || uppercase != o.uppercase || bubble != o.bubble || fit != o.fit || spans != o.spans ||
-        lines.size() != o.lines.size())
+        center != o.center || tail != o.tail || lines.size() != o.lines.size())
         return false;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const TextLine &a = lines[i], &b = o.lines[i];
@@ -126,7 +126,7 @@ TextImage rasterizeText(const TextBlockSpec& spec) {
     struct Laid {
         CTLineRef line = nullptr;
         CTFontRef font = nullptr;
-        double top = 0, box = 0, ascent = 0, descent = 0;
+        double top = 0, box = 0, ascent = 0, descent = 0, width = 0;
     };
     std::vector<Laid> laid;
     double y = 0, width = 0, prevBottom = 0;
@@ -166,6 +166,7 @@ TextImage rasterizeText(const TextBlockSpec& spec) {
             }
         }
         d.line = line;
+        d.width = w;
         d.ascent = asc;
         d.descent = desc;
         d.box = 1.2 * size;
@@ -221,7 +222,8 @@ TextImage rasterizeText(const TextBlockSpec& spec) {
         for (const Laid& d : laid) {
             // Baseline: the glyphs centered in the line box (as a browser does); CG's y runs up from the bottom.
             const double baseline = pad + d.top + (d.box - (d.ascent + d.descent)) / 2 + d.ascent;
-            CGContextSetTextPosition(ctx, pad, CGFloat(img.height - baseline));
+            const double x = spec.center ? pad + std::floor((width - d.width) / 2) : pad;
+            CGContextSetTextPosition(ctx, CGFloat(x), CGFloat(img.height - baseline));
             CTLineDraw(d.line, ctx);
         }
         CGContextRelease(ctx);
@@ -277,14 +279,20 @@ TextImage rasterizeBubble(const TextBlockSpec& spec) {
         CGContextSetShouldAntialias(ctx, true);
         // The bubble: a rounded box (CG's y up: the box above the tail) with the tail at the bottom center, one path
         // so the outline runs round both.
-        const double x0 = o, x1 = img.width - o, y0 = o + tail, y1 = img.height - o, cx = img.width * 0.5;
+        const double x0 = o, x1 = img.width - o, y0 = o + tail, y1 = img.height - o;
         const double r = std::min(radius, std::min(x1 - x0, y1 - y0) * 0.5);
+        // The tail's base on the box's straight bottom edge; its tip leans out towards the side it is on.
+        const double want = x0 + std::clamp(spec.tail, 0.0, 1.0) * (x1 - x0);
+        const double lo = x0 + r + tailHalf, hi = std::max(lo, x1 - r - tailHalf);
+        const double cx = std::clamp(want, lo, hi);
+        const double tipX = cx + (std::clamp(spec.tail, 0.0, 1.0) - 0.5) * 2.0 * tailHalf;
+        img.spans = {float(tipX)};
         CGMutablePathRef p = CGPathCreateMutable();
         CGPathMoveToPoint(p, nullptr, x0 + r, y1);
         CGPathAddArcToPoint(p, nullptr, x1, y1, x1, y0, r);
         CGPathAddArcToPoint(p, nullptr, x1, y0, x0, y0, r);
         CGPathAddLineToPoint(p, nullptr, cx + tailHalf, y0);
-        CGPathAddLineToPoint(p, nullptr, cx, o);
+        CGPathAddLineToPoint(p, nullptr, tipX, o);
         CGPathAddLineToPoint(p, nullptr, cx - tailHalf, y0);
         CGPathAddArcToPoint(p, nullptr, x0, y0, x0, y1, r);
         CGPathAddArcToPoint(p, nullptr, x0, y1, x1, y1, r);

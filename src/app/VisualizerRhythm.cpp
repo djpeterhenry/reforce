@@ -308,6 +308,20 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         npShadow_.strength = num;
     } else if (key == "nowplayingshadowfrom") {
         npShadow_.from = num;
+    } else if (key == "say") {
+        say_ = value;
+        sayStart_ = -1;
+        if (!value.empty()) {
+            sayShown_ = value;  // a new message replaces the one showing at once
+            sayAlpha_ = 0;
+        }
+        rlog("[reforce] message to guests: %s\n", value.empty() ? "(cleared)" : value.c_str());
+    } else if (key == "saystyle") {
+        sayStyle_ = engine::say::parseStyle(value).value_or(engine::say::Style::Big);
+    } else if (key == "saytime") {
+        sayTime_ = value;
+    } else if (key == "saysize") {
+        saySize_ = num;
     } else if (key == "lyrics") {
         lyricsOn_ = value == "on" || value == "1";
     } else if (key == "lyricssize") {
@@ -444,12 +458,16 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         // Flame pyro (engine/StageFx Pyro; Peter 2026-12-05): every jet on the next beat, or a chase.
         pyro_.fire(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kPyroShot : num);
         rlog("[reforce] flames: %s on the next beat\n", value == "chase" ? "chase" : "shot");
-    } else if (key == "pyrodrops") {
-        pyroDrops_ = value == "on" || value == "1";
-        rlog("[reforce] flames on drops %s\n", pyroDrops_ ? "on" : "off");
-    } else if (key == "sparkdrops") {
-        sparkDrops_ = value == "on" || value == "1";
-        rlog("[reforce] cold sparks on drops %s\n", sparkDrops_ ? "on" : "off");
+    } else if (key == "droplooks") {
+        if (const auto m = engine::stagefx::parseDropLooks(value)) dropLooks_ = *m;
+        rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());
+    } else if (key == "co2drops" || key == "sparkdrops" || key == "pyrodrops") {
+        // (Before the drop looks: each on drops or not. Now they tick or untick that one look.)
+        using engine::stagefx::DropLook;
+        const DropLook l = key == "co2drops" ? DropLook::Co2 : key == "sparkdrops" ? DropLook::Sparks : DropLook::Flames;
+        if (value == "on" || value == "1") dropLooks_ |= 1u << int(l);
+        else dropLooks_ &= ~(1u << int(l));
+        rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());
     } else if (key == "bubbles") {
         bubbleMachine_ = value == "on" || value == "1";
         rlog("[reforce] bubble machine %s\n", bubbleMachine_ ? "on" : "off");
@@ -491,9 +509,6 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             sheetDropFade_ = true;
         }
         rlog("[reforce] lasers on drops %s\n", laserDrops_ ? "on" : "off");
-    } else if (key == "co2drops") {
-        co2Drops_ = value == "on" || value == "1";
-        rlog("[reforce] CO2 on drops %s\n", co2Drops_ ? "on" : "off");
     } else if (key == "dancehide") {
         danceHidden_ = value == "on" || value == "1";
         rlog("[reforce] dancers %s\n", danceHidden_ ? "hidden (still dancing behind the scenes)" : "shown");
@@ -570,7 +585,8 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceDroneBust = droneBust_;
     r.danceDroneHearts = droneHearts_;
     r.danceDroneSwap = droneSwap_;
-    r.danceCo2Drops = co2Drops_;
+    r.danceDropLooks = engine::stagefx::dropLooksText(dropLooks_);
+    r.danceDropLook = dropLook_ >= 0 ? engine::stagefx::dropLookName(engine::stagefx::DropLook(dropLook_)) : "";
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
     // Lit whenever on, a drop's run too (Peter 2026-12-02: unlit during a run, pressing Sheets to turn them off turned
@@ -585,8 +601,6 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.recentDrops.clear();
     for (const sync::LiveDrop& d : liveDrops_.list())
         r.recentDrops.push_back({d.id, d.artist, d.title, d.position, d.epoch, d.verdict});
-    r.danceSparkDrops = sparkDrops_;
-    r.dancePyroDrops = pyroDrops_;
     r.danceBubbles = bubbleMachine_;
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
@@ -683,6 +697,25 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
         }
         r.lyricsLine = line;
     }
+    r.say = say_;
+    r.sayStyle = engine::say::styleName(sayStyle_);
+    r.sayTime = sayTime_;
+    r.saySize = saySize_;
+    {
+        std::string line;
+        if (!say_.empty()) {
+            const double left = engine::say::showSeconds(engine::say::parseTime(sayTime_).value_or(0), say_) -
+                                (sayStart_ < 0 ? 0 : sync::DeckFeed::now() - sayStart_);
+            const bool head = sayStyle_ == engine::say::Style::Head;
+            if (head && sayHead_.found) line = "over your head";
+            else if (head && !tracker_) line = "big: no head (turn on Body tracking)";
+            else if (head) line = "big: no head in view";
+            else line = "big";
+            if (std::isfinite(left)) line += " · " + std::to_string(int(std::ceil(std::max(0.0, left)))) + " s left";
+            else line += " · until cleared";
+        }
+        r.sayLine = line;
+    }
     r.kick = kick_;
     r.breakdown = drop_.state().breakdown;
     r.build = drop_.state().build;
@@ -702,7 +735,13 @@ std::string Visualizer::beatSummary() const {
 scene::SyncInput Visualizer::syncInput() const {
     const sync::BeatClockState& s = beatClock_.state();
     scene::SyncInput in;
-    if (s.source == sync::BeatSource::None) return in;
+    // A drop without a beat clock too (Peter 2026-12-05: Drop! with rekordbox not playing yet set off nothing on the
+    // stage): the drop detector keeps a clock of its own, and the Director's scene switch (takeDrop) already took
+    // those drops; now the stage's drop looks, lasers on drops, the dancers and SYNC_DROP do as well.
+    if (s.source == sync::BeatSource::None) {
+        in.drop = drop_.state().drop;
+        return in;
+    }
     in.on = s.confident ? 1.0 : 0.0;
     in.bpm = s.bpm;
     in.beat = s.beat;
@@ -904,6 +943,104 @@ void Visualizer::encodeLyrics(MTL::CommandBuffer* cmd, MTL::Texture* output) {
         draws.push_back(d);
     }
     if (!draws.empty()) lyricsText_->encode(cmd, output, draws.data(), int(draws.size()), npShadow_, dt);
+}
+
+void Visualizer::encodeSay(MTL::CommandBuffer* cmd, MTL::Texture* output) {
+    // A message to the guests (docs/say.md). Big: bold white type in the middle, up to three centered lines, popping
+    // in and pulsing a little on the beat, with the name tags' soft shadow. Head: a speech bubble beside and above
+    // the DJ's tracked head, its tail pointing at the head, following it (smoothed); while no head is tracked the
+    // message shows big, crossfading when the head comes or goes.
+    if (!sayText_ || !output) return;
+    const double now = sync::DeckFeed::now();
+    const double dt = sayLastT_ < 0 ? 0 : std::clamp(now - sayLastT_, 0.0, 0.25);
+    sayLastT_ = now;
+    if (!say_.empty() && sayStart_ < 0) sayStart_ = now;
+    const double age = sayStart_ < 0 ? 0 : now - sayStart_;
+    if (!say_.empty() && age > engine::say::showSeconds(engine::say::parseTime(sayTime_).value_or(0), say_)) {
+        rlog("[reforce] message to guests: done\n");
+        say_.clear();
+    }
+    const bool on = !say_.empty() && say_ == sayShown_;
+    sayAlpha_ = on ? std::min(1.0, sayAlpha_ + dt / 0.2) : std::max(0.0, sayAlpha_ - dt / 0.5);
+    if (sayAlpha_ <= 0 && !on) {
+        sayShown_.clear();
+        sayTip_.primed = false;
+        sayHeadMix_ = sayStyle_ == engine::say::Style::Head && sayHead_.found ? 1 : 0;
+        return;
+    }
+    if (sayShown_.empty()) return;
+    const double H = double(output->height()), W = double(output->width());
+    const double s = H / 1080.0 * saySize_ / 100.0, m = 12 * H / 1080.0;
+    const bool head = sayStyle_ == engine::say::Style::Head && sayHead_.found;
+    sayHeadMix_ = head ? std::min(1.0, sayHeadMix_ + dt / 0.3) : std::max(0.0, sayHeadMix_ - dt / 0.3);
+
+    // Pop in: a little overshoot (easeOutBack); out: fades, growing a touch.
+    const double in = std::clamp(age / 0.35, 0.0, 1.0), k = in - 1, c1 = 1.70158;
+    const double pop = on ? 0.5 + 0.5 * (1 + (c1 + 1) * k * k * k + c1 * k * k) : 1 + 0.06 * (1 - sayAlpha_);
+    const scene::SyncInput sync = syncInput();
+    const double phase = sync.on > 0 && std::isfinite(sync.beat) ? sync.beat - std::floor(sync.beat) : 1.0;
+    const double pulse = 1 + 0.03 * std::exp(-6 * phase);
+
+    std::vector<render::TextOverlay::Draw> draws;
+    if (sayHeadMix_ < 1) {
+        render::TextBlockSpec b;
+        const double em = std::round(96 * s);
+        for (const std::string& l : engine::say::wrap(sayShown_, 22, 3)) b.lines.push_back({l, em, true, 0, 0});
+        b.maxWidth = std::max(100.0, 0.86 * W);
+        b.fit = true;
+        b.center = true;
+        sayText_->set(0, b);
+    }
+    if (sayStyle_ == engine::say::Style::Head) {
+        // The bubble's side: kept while it fits beside the head (laid out again only when it flips).
+        const double bw = sayText_->width(1) > 0 ? sayText_->width(1) : 400 * s;
+        if (sayHead_.found) saySide_ = engine::say::pickSide(saySide_, sayHead_.x, bw, W, m);
+        render::TextBlockSpec b;
+        b.lines = {{sayShown_, std::round(48 * s), true, 0, 0}};
+        b.maxWidth = std::round(600 * s);
+        b.bubble = true;
+        b.tail = saySide_ > 0 ? 0.15 : 0.85;
+        sayText_->set(1, b);
+    }
+    sayText_->adoptReady();
+    if (sayHeadMix_ < 1 && sayText_->ready(0) && sayText_->width(0) > 0) {
+        const double w = sayText_->width(0), h = sayText_->height(0);
+        render::TextOverlay::Draw d;
+        d.slot = 0;
+        d.x = 0.5 * (W - w);
+        d.y = 0.5 * (H - h);
+        d.scale = pop * pulse;
+        d.opacity = sayAlpha_ * (1 - sayHeadMix_);
+        draws.push_back(d);
+    }
+    if (sayHeadMix_ > 0 && sayText_->ready(1) && sayText_->width(1) > 0) {
+        const double w = sayText_->width(1), h = sayText_->height(1);
+        const std::vector<float>& tip = sayText_->spans(1);
+        const double tipX = tip.empty() ? w / 2 : tip[0];
+        // The tail's tip just above the head, a little towards the bubble's side.
+        if (sayHead_.found)
+            sayTip_.step(sayHead_.x + saySide_ * 0.2 * sayHead_.size, sayHead_.top - 0.05 * sayHead_.size, dt, 0.2);
+        render::TextOverlay::Draw d;
+        d.slot = 1;
+        d.image = true;
+        d.x = sayTip_.x - tipX;
+        d.y = sayTip_.y - h;
+        if (d.y < m) {
+            // No room above the head: beside it instead, level with its top.
+            d.y = m;
+            d.x = saySide_ > 0 ? std::max(d.x, sayTip_.x + 0.45 * sayHead_.size)
+                               : std::min(d.x, sayTip_.x - 0.45 * sayHead_.size - w);
+        }
+        d.x = std::clamp(d.x, m, std::max(m, W - w - m));
+        d.y = std::clamp(d.y, m, std::max(m, H - h - m));
+        d.scale = pop;
+        d.opacity = sayAlpha_ * sayHeadMix_;
+        draws.push_back(d);
+    }
+    render::TextOverlay::Shadow shadow;
+    shadow.strength = 0.9;
+    shadow.from = 0.0;
+    if (!draws.empty()) sayText_->encode(cmd, output, draws.data(), int(draws.size()), shadow, dt);
 }
 
 }  // namespace reforce::app

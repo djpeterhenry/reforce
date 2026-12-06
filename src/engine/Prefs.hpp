@@ -243,6 +243,8 @@ struct Settings {
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
     std::string dancerLaserColor = "green";   // reforce.Dancer.LaserColor: the lasers (engine::stagefx::laserColorNames)
     std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
+    std::string dancerDropLooks = "co2sparks";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
+                                                // (engine::stagefx::DropLook; one at random each drop)
     bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)
     double dancerHeight = 0.24;               // reforce.Dancer.Height: dancer height, fraction of the frame height
@@ -308,6 +310,10 @@ struct Settings {
     double lyricsOffsetMs = 0;                // reforce.Lyrics.OffsetMs: + = words later (on top of the beat offset)
     bool lyricsReviewedOnly = false;          // reforce.Lyrics.ReviewedOnly: only lyrics marked reviewed in djtools
     std::string lyricsFolder;                 // reforce.Lyrics.Folder ("" = ~/Music/PioneerDJ/LocalSamples/Lyrics)
+    // Messages to the guests (engine/Say, docs/say.md); the text itself is never saved.
+    std::string sayStyle = "big";             // reforce.Say.Style: big | head (a bubble over the tracked head)
+    std::string sayTime = "30";             // reforce.Say.Time: seconds 3..120 | hold | auto (Peter: 30 s)
+    double saySize = 100;                     // reforce.Say.Size: % (big: 96 px type at 1080 p; bubble: 48 px)
     std::string phraseRestartsFile;           // reforce.Phrase.RestartsFile: songs' mid-song phrase restarts ("" =
                                               //   ~/reforce/phrases.json, from tools/drop_review)
     // Drops (PLAN 5O.5, sync/DropDetector.hpp).

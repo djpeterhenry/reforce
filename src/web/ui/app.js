@@ -1308,11 +1308,12 @@
     activate(active);
     // The top bar and the favorites bar stay at the top while scrolling (both sticky); the phone tabs stick below
     // them. Their heights follow resizes and favorites wrapping onto more lines.
-    const bar = $('.bar'), favs = $('#favs');
+    const bar = $('.bar'), favs = $('#favs'), say = $('#sayForm');
     const setBarH = () => {
       const root = document.documentElement.style;
       root.setProperty('--barh', `${bar.offsetHeight}px`);
       root.setProperty('--favh', `${favs ? favs.offsetHeight : 0}px`);
+      root.setProperty('--sayh', `${say ? say.offsetHeight : 0}px`);
     };
     setBarH();
     window.addEventListener('resize', setBarH);
@@ -1320,6 +1321,7 @@
       const ro = new ResizeObserver(setBarH);
       ro.observe(bar);
       if (favs) ro.observe(favs);
+      if (say) ro.observe(say);
     }
   }
 
@@ -2086,8 +2088,37 @@
       ['rhNpShadowFrom', 'rhNpShadowFromVal', 'nowplayingshadowfrom', (v) => v.toFixed(2)],
       ['rhLySize', 'rhLySizeVal', 'lyricssize', (v) => v.toFixed(0) + ' %'],
       ['rhLyOffset', 'rhLyOffsetVal', 'lyricsoffset', (v) => (v > 0 ? '+' : '') + v.toFixed(0) + ' ms'],
+      ['saySize', 'saySizeVal', 'saysize', (v) => v.toFixed(0) + ' %'],
     ];
     for (const [id, lbl, key, fmt] of sliders) beatSlider($('#' + id), lbl, key, fmt);
+    setupSay();
+  }
+  // Messages to the guests (docs/say.md): beatset say (not saved), saystyle / saytime / saysize (saved).
+  const SAY_QUICK = ['Welcome! 👋', 'Thanks for coming! 💖', 'Join the dance floor: djpeterhenry.com/dance',
+    'Send a heart 💖', 'One more song!', 'Requests? Type them in the chat'];
+  function setupSay() {
+    rememberOpen($('#sayWrap'), 'reforce.sayOpen');
+    const text = $('#sayText');
+    const show = (msg) => { if (msg.trim()) bset('say', msg.trim()); };
+    $('#sayForm').addEventListener('submit', (e) => { e.preventDefault(); show(text.value); });
+    text.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); bset('say', ''); }
+    });
+    $('#sayClear').addEventListener('click', () => bset('say', ''));
+    $('#sayStyle').addEventListener('change', (e) => bset('saystyle', e.target.value));
+    $('#sayTime').addEventListener('change', (e) => bset('saytime', e.target.value));
+    const quick = $('#sayQuick');
+    const list = $('#sayQuickList');  // the quick messages offered in the bar's text box too
+    for (const q of SAY_QUICK) {
+      const o = document.createElement('option');
+      o.value = q;
+      list.appendChild(o);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = q;
+      b.addEventListener('click', () => { text.value = q; show(q); });
+      quick.appendChild(b);
+    }
   }
   // ------------------------------------------------------------ dancers (PLAN 5P)
   // Floor, lighting, size and outline go out as beatset (saved to settings.json); the live list shows who
@@ -2225,13 +2256,19 @@
           <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
         </div>
         <div class="dn-grid two">
-          <button class="toggle" id="dnCo2Drops" aria-pressed="false" title="Fire the CO2 jets on every drop the beat tracker hears (beatset co2drops; not saved)">CO₂ on drops</button>
-          <button class="toggle" id="dnSparkDrops" aria-pressed="false" title="Fire the cold sparks on every drop the beat tracker hears (beatset sparkdrops; not saved)">Sparks on drops</button>
-        </div>
-        <div class="dn-grid">
           <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about a second and a half, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
           <button id="dnPyroChase" title="Four sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
-          <button class="toggle" id="dnPyroDrops" aria-pressed="false" title="Fire the flame jets on every drop the beat tracker hears (beatset pyrodrops; not saved; off to start)">On drops</button>
+        </div>
+        <div class="dn-sec" id="dnDropLooks" title="What each drop the beat tracker hears sets off: one of the lit looks, picked at random, never the same one twice running (while another is lit). One lit: every drop fires that one. None: nothing on drops. The flames are looks of their own, so they never go off with the CO₂ or the sparks. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropLooks; beatset droplooks)">
+          <span>On drops · one at random</span>
+          <div class="dn-grid two">
+            <button class="toggle" data-look="co2" aria-pressed="false" title="A CO₂ blast on the drop">CO₂</button>
+            <button class="toggle" data-look="co2chase" aria-pressed="false" title="Four sweeps of the CO₂ jets from the drop, left to right">CO₂ chase</button>
+            <button class="toggle" data-look="sparks" aria-pressed="false" title="Cold sparks for 2 bars from the drop">Sparks</button>
+            <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks together">CO₂ + sparks</button>
+            <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Flames</button>
+            <button class="toggle" data-look="flamechase" aria-pressed="false" title="Four sweeps of flame shots from the drop">Flame chase</button>
+          </div>
         </div>
       </article>
       <article class="card extra stagecard">
@@ -2258,7 +2295,14 @@
     beatToggle($('#dnDroneBust', stage), 'dronebust');
     beatToggle($('#dnDroneHearts', stage), 'droneheart');
     beatToggle($('#dnDroneSwap', stage), 'droneswap');
-    beatToggle($('#dnCo2Drops', stage), 'co2drops');
+    // On drops: each chip ticks or unticks its look; the whole list goes (saved).
+    for (const b of stage.querySelectorAll('#dnDropLooks [data-look]')) {
+      b.addEventListener('click', () => {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        const on = [...stage.querySelectorAll('#dnDropLooks [data-look][aria-pressed="true"]')].map((x) => x.dataset.look);
+        bset('droplooks', on.length ? on.join(',') : 'none');
+      });
+    }
     $('#dnCo2', stage).addEventListener('click', () => bset('co2', 'fire'));
     $('#dnCo2Chase', stage).addEventListener('click', () => bset('co2', 'chase'));
     $('#dnBallColor', stage).addEventListener('change', (e) => bset('ballcolor', e.target.value));
@@ -2266,12 +2310,10 @@
     beatToggle($('#dnLasers', stage), 'lasers');
     beatToggle($('#dnSheets', stage), 'sheets');
     beatToggle($('#dnBubbles', stage), 'bubbles');
-    beatToggle($('#dnSparkDrops', stage), 'sparkdrops');
     beatToggle($('#dnLaserDrops', stage), 'laserdrops');
     $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
     $('#dnPyro', stage).addEventListener('click', () => bset('pyro', 'fire'));
     $('#dnPyroChase', stage).addEventListener('click', () => bset('pyro', 'chase'));
-    beatToggle($('#dnPyroDrops', stage), 'pyrodrops');
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {
@@ -2512,7 +2554,13 @@
     $('#dnDroneBust').setAttribute('aria-pressed', String(!!r.danceDroneBust));
     $('#dnDroneHearts').setAttribute('aria-pressed', String(!!r.danceDroneHearts));
     $('#dnDroneSwap').setAttribute('aria-pressed', String(!!r.danceDroneSwap));
-    $('#dnCo2Drops').setAttribute('aria-pressed', String(!!r.danceCo2Drops));
+    {
+      const looks = new Set((r.danceDropLooks || 'none').split(','));
+      for (const b of document.querySelectorAll('#dnDropLooks [data-look]')) {
+        b.setAttribute('aria-pressed', String(looks.has(b.dataset.look)));
+        b.classList.toggle('dn-last', b.dataset.look === r.danceDropLook);
+      }
+    }
     // Max dancers 0: no new characters (stream guests only).
     for (const b of document.querySelectorAll('#dnNew button')) {
       b.disabled = r.danceMax === 0;
@@ -2536,8 +2584,6 @@
     $('#dnLasers').classList.toggle('by-drop', !!r.danceLasersByDrop);
     $('#dnSheets').classList.toggle('by-drop', !!r.danceSheetsByDrop);
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
-    $('#dnSparkDrops').setAttribute('aria-pressed', String(!!r.danceSparkDrops));
-    $('#dnPyroDrops').setAttribute('aria-pressed', String(!!r.dancePyroDrops));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
     setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
@@ -2581,6 +2627,14 @@
       : (r.drops ? `${r.drops} drop${r.drops === 1 ? '' : 's'} so far` : 'waiting for a breakdown'));
     if (r.recentDrops !== undefined) renderRecentDrops(r.recentDrops);
     if (r.nowPlayingLine !== undefined) setText($('#rhNpLine'), r.nowPlayingLine || 'nothing yet (needs rkbx_link)');
+    if (r.sayLine !== undefined) {
+      setText($('#sayLine'), r.say ? `“${r.say}” · ${r.sayLine}` : '');
+      setText($('#saySummary'), r.say ? 'showing' : 'none');
+      setText($('#sayStatus'), r.say ? r.sayLine : '');
+      $('#sayStatus').title = r.say ? `“${r.say}” · ${r.sayLine}` : 'What shows now';
+      $('#sayStatus').classList.toggle('on', !!r.say);
+      $('#saySummary').classList.toggle('on', !!r.say);
+    }
     if (r.lyricsLine !== undefined)
       setText($('#rhLyLine'), (r.lyricsLine || 'no lyrics for what is loaded') + (r.lyricsLibrary ? ' · ' + r.lyricsLibrary : ''));
     if (r.deckInputs !== undefined) {
@@ -2633,10 +2687,12 @@
     sel('rhQuantizeSpawn', r.quantizeSpawn);
     sel('rhNpCorner', r.nowPlayingCorner);
     sel('rhLyPosition', r.lyricsPosition);
+    sel('sayStyle', r.sayStyle);
+    sel('sayTime', r.sayTime);
     for (const [id, v] of [['rhZoom', r.kickZoom], ['rhRot', r.kickRotate], ['rhDecay', r.kickDecayMs],
                            ['rhNpSize', r.nowPlayingSize], ['rhNpSwitch', r.nowPlayingSwitch],
                            ['rhNpShadow', r.nowPlayingShadow], ['rhNpShadowFrom', r.nowPlayingShadowFrom],
-                           ['rhLySize', r.lyricsSize], ['rhLyOffset', r.lyricsOffsetMs]])
+                           ['rhLySize', r.lyricsSize], ['rhLyOffset', r.lyricsOffsetMs], ['saySize', r.saySize]])
       beatSliderShow(id, v);
   }
 

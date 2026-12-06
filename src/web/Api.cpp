@@ -582,6 +582,7 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     w.field("breakdown", r.breakdown).field("build", r.build).field("drop", r.drop).field("drops", r.drops);
     w.field("decks", r.decks).field("deckInputs", r.deckInputs).field("nowPlayingLine", r.nowPlayingLine);
     w.field("lyricsLine", r.lyricsLine).field("lyricsLibrary", r.lyricsLibrary);
+    w.field("say", r.say).field("sayLine", r.sayLine);
     w.key("dancing").stringArray(r.dancing);
     w.key("danceRuns").beginArray();
     for (const auto& d : r.danceRuns)
@@ -676,6 +677,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("nowPlayingShadow", r.nowPlayingShadow).field("nowPlayingShadowFrom", r.nowPlayingShadowFrom);
         w.field("lyrics", r.lyrics).field("lyricsSize", r.lyricsSize).field("lyricsPosition", r.lyricsPosition);
         w.field("lyricsOffsetMs", r.lyricsOffsetMs).field("lyricsReviewedOnly", r.lyricsReviewedOnly);
+        w.field("sayStyle", r.sayStyle).field("sayTime", r.sayTime).field("saySize", r.saySize);
         w.field("danceFloor", r.danceFloor).field("danceLighting", r.danceLighting);
         w.field("danceReflection", r.danceReflection);
         w.field("danceFloorLights", r.danceFloorLights).field("danceFloorHold", r.danceFloorHold);
@@ -689,14 +691,13 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceDroneBust", r.danceDroneBust).field("danceDroneHearts", r.danceDroneHearts);
         w.field("danceDroneSwap", r.danceDroneSwap);
         w.field("danceFog", r.danceFog);
-        w.field("danceCo2Drops", r.danceCo2Drops);
+        w.field("danceDropLooks", r.danceDropLooks).field("danceDropLook", r.danceDropLook);
         w.field("danceStage", r.danceStage);
         w.field("danceBallColor", r.danceBallColor);
         w.field("danceLasers", r.danceLasers);
         w.field("danceSheets", r.danceSheets);
         w.field("danceLasersByDrop", r.danceLasersByDrop).field("danceSheetsByDrop", r.danceSheetsByDrop);
         w.field("danceLaserColor", r.danceLaserColor);
-        w.field("danceSparkDrops", r.danceSparkDrops).field("dancePyroDrops", r.dancePyroDrops);
         w.field("danceLaserDrops", r.danceLaserDrops).field("danceLaserDropBars", r.danceLaserDropBars);
         w.field("danceBubbles", r.danceBubbles);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)

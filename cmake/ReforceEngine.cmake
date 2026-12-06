@@ -67,6 +67,7 @@ add_library(reforce_engine STATIC
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
     src/engine/Body.cpp
+    src/engine/Say.cpp
     src/engine/LightsSettings.cpp
 )
 target_include_directories(reforce_engine PUBLIC src)
@@ -164,6 +165,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_vip.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
+        tests/test_engine_say.cpp
         tests/test_hotkeys.cpp
         tests/test_packaging.cpp
         tests/test_perf.cpp

@@ -2,6 +2,7 @@
 #include "engine/StageFx.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace reforce::engine::stagefx {
@@ -1429,6 +1430,78 @@ void Pyro::lights(std::vector<SparkLight>& out) const {
         l.falloff = 1.6f;
         out.push_back(l);
     }
+}
+
+// ---- drop looks
+namespace {
+constexpr const char* kDropLookNames[kDropLookCount] = {"co2", "sparks", "co2sparks", "co2chase", "flames", "flamechase"};
+}  // namespace
+
+const char* dropLookName(DropLook l) {
+    const int i = int(l);
+    return i >= 0 && i < kDropLookCount ? kDropLookNames[i] : "";
+}
+
+std::string dropLookNames() {
+    std::string s;
+    for (int i = 0; i < kDropLookCount; ++i) {
+        if (i) s += ", ";
+        s += kDropLookNames[i];
+    }
+    return s;
+}
+
+std::optional<std::uint32_t> parseDropLooks(std::string_view list) {
+    std::string all;
+    for (char c : list)
+        if (!std::isspace(static_cast<unsigned char>(c))) all.push_back(char(std::tolower(static_cast<unsigned char>(c))));
+    if (all == "none") return 0u;
+    if (all == "all") return kAllDropLooks;
+    if (all.empty()) return std::nullopt;
+    std::uint32_t mask = 0;
+    std::size_t at = 0;
+    while (at <= all.size()) {
+        const std::size_t comma = std::min(all.find(',', at), all.size());
+        if (comma > at) {
+            const std::string_view name = std::string_view(all).substr(at, comma - at);
+            int found = -1;
+            for (int i = 0; i < kDropLookCount; ++i)
+                if (name == kDropLookNames[i]) found = i;
+            if (found < 0) return std::nullopt;
+            mask |= 1u << found;
+        }
+        at = comma + 1;
+    }
+    return mask;
+}
+
+std::string dropLooksText(std::uint32_t mask) {
+    mask &= kAllDropLooks;
+    if (!mask) return "none";
+    std::string s;
+    for (int i = 0; i < kDropLookCount; ++i)
+        if (mask & (1u << i)) {
+            if (!s.empty()) s += ',';
+            s += kDropLookNames[i];
+        }
+    return s;
+}
+
+int pickDropLook(std::uint32_t mask, int last, std::uint32_t& rng) {
+    mask &= kAllDropLooks;
+    if (!mask) return -1;
+    std::uint32_t from = mask;
+    if (last >= 0 && last < kDropLookCount && (mask & ~(1u << last))) from &= ~(1u << last);
+    int n = 0;
+    for (int i = 0; i < kDropLookCount; ++i) n += (from >> i) & 1u;
+    rng = rng * 1664525u + 1013904223u;
+    int k = int((rng >> 16) % std::uint32_t(n));
+    for (int i = 0; i < kDropLookCount; ++i)
+        if ((from >> i) & 1u) {
+            if (k == 0) return i;
+            --k;
+        }
+    return -1;
 }
 
 }  // namespace reforce::engine::stagefx

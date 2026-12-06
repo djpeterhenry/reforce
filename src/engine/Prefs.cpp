@@ -2,6 +2,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/Say.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -275,6 +276,8 @@ void Settings::apply(const PrefsTable& t) {
         if (engine::stagefx::spotColors(c)) dancerBallColor = c;
         const std::string l = t.string("reforce.Dancer.LaserColor", dancerLaserColor);
         if (engine::stagefx::laserColorKnown(l)) dancerLaserColor = l;
+        if (const auto m = engine::stagefx::parseDropLooks(t.string("reforce.Dancer.DropLooks", dancerDropLooks)))
+            dancerDropLooks = engine::stagefx::dropLooksText(*m);
     }
     dancerFloorVibes = engine::floorVibeListText(
         engine::parseFloorVibeList(t.string("reforce.Dancer.FloorVibes", dancerFloorVibes)).value_or(engine::kAllFloorVibes));
@@ -330,6 +333,11 @@ void Settings::apply(const PrefsTable& t) {
     lyricsOffsetMs = std::clamp(t.number("reforce.Lyrics.OffsetMs", lyricsOffsetMs), -1000.0, 1000.0);
     lyricsReviewedOnly = t.flag("reforce.Lyrics.ReviewedOnly", lyricsReviewedOnly);
     lyricsFolder = t.string("reforce.Lyrics.Folder", lyricsFolder);
+    sayStyle = t.string("reforce.Say.Style", sayStyle);
+    if (!say::parseStyle(sayStyle)) sayStyle = "big";
+    sayTime = t.string("reforce.Say.Time", sayTime);
+    if (!say::parseTime(sayTime)) sayTime = "30";
+    saySize = std::clamp(t.number("reforce.Say.Size", saySize), 25.0, 300.0);
     phraseRestartsFile = t.string("reforce.Phrase.RestartsFile", phraseRestartsFile);
     dropSwitch = t.flag("reforce.Drop.Switch", dropSwitch);
     linkTransitionBeats = std::max(0.0, t.number("reforce.Link.TransitionBeats", linkTransitionBeats));

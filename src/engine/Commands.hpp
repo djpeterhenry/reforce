@@ -306,6 +306,11 @@ struct RhythmState {
     bool lyricsReviewedOnly = false;    // reforce.Lyrics.ReviewedOnly
     std::string lyricsLine;             // live: "deck 2 · ARTIST – TITLE · line 12 of 38" / which decks have lyrics
     std::string lyricsLibrary;          // "12 songs in ..." / what went wrong
+    std::string say;                    // the message showing ("" = none; engine/Say, docs/say.md)
+    std::string sayStyle = "big";       // reforce.Say.Style
+    std::string sayTime = "30";       // reforce.Say.Time
+    double saySize = 100;               // reforce.Say.Size (%)
+    std::string sayLine;                // live: "big, 6 s left" / "over your head" / "no head: shown big (...)"
     double confidence = 0;              // auto: how clear the peak is (live)
     bool autoAlign = true;              // reforce.Phrase.AutoAlign
     std::string quantize = "bar", quantizeManual = "beat", quantizeSpawn = "off";
@@ -337,7 +342,8 @@ struct RhythmState {
     bool danceDroneBust = false;      // beatset dronebust: it follows a dancer busting a move (session only)
     bool danceDroneHearts = false;    // beatset droneheart: it glances at whoever sends a heart (session only)
     bool danceDroneSwap = false;      // beatset droneswap: its view is the frame, the stage camera's in the picture
-    bool danceCo2Drops = false;       // beatset co2drops (session only)
+    std::string danceDropLooks = "co2sparks";  // reforce.Dancer.DropLooks (beatset droplooks): "none" or a comma list
+    std::string danceDropLook;        // the last drop's look ("" none yet)
     bool danceStage = false;          // someone is dancing (the floor's things work only then)
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)
     bool danceLasers = false;         // beatset lasers (session only)
@@ -345,8 +351,6 @@ struct RhythmState {
     bool danceLasersByDrop = false;   // ... on because of a drop (off at the end of its run)
     bool danceSheetsByDrop = false;
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
-    bool danceSparkDrops = false;     // beatset sparkdrops (session only)
-    bool dancePyroDrops = false;      // beatset pyrodrops (session only; off to start)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)
     bool danceBubbles = false;        // beatset bubbles (session only)

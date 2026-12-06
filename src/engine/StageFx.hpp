@@ -1,6 +1,6 @@
 #pragma once
 // reforce extension (Peter 2026-11-28, docs/dancers-design.md "Mirror ball, low fog and CO2"): special moments for the
-// dance floor, set off by hand (the Dancers card; beatset mirrorball, fog, co2, co2drops). Pure C++ (no Metal),
+// dance floor, set off by hand (the Dancers card; beatset mirrorball, fog, co2, droplooks). Pure C++ (no Metal),
 // seeded by nothing (no randomness), unit-tested (tests/test_engine_stagefx.cpp). The stage pass draws them
 // (render/DancerPipeline): this module only decides where things are and when.
 //
@@ -504,5 +504,24 @@ private:
     bool beatSeen_ = false;
     int shots_ = 0;
 };
+
+// What a drop sets off (reforce.Dancer.DropLooks, beatset droplooks; the Dancers card's "On drops" chips; Peter
+// 2026-12-05: "Having either CO2 or sparks at the same time as flames on drops seems like overkill. I also want a way
+// to sometimes get CO2 chase and pyro chase on drops. CO2 and sparks at the same time is fine."). Each drop fires one
+// look, picked at random from the ones ticked, never the one before while there is another; the flames are looks of
+// their own, so they never go off with the CO2 or the sparks. (Before: CO2, sparks and flames each on drops or not,
+// all of those on together.)
+enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase };
+inline constexpr int kDropLookCount = 6;
+inline constexpr std::uint32_t kAllDropLooks = (1u << kDropLookCount) - 1;
+// CO2 + sparks: what the drops fired before (CO2 and sparks on drops on, flames off).
+inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks);
+const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase
+std::string dropLookNames();           // "co2, sparks, ..." (for messages)
+// "none" (0), "all", or a comma list of names; nullopt when a name is unknown.
+std::optional<std::uint32_t> parseDropLooks(std::string_view list);
+std::string dropLooksText(std::uint32_t mask);  // "none" or "co2sparks,flames,..."
+// The next drop's look: one of `mask` at random (`rng` steps), not `last` while another is ticked; -1: none ticked.
+int pickDropLook(std::uint32_t mask, int last, std::uint32_t& rng);
 
 }  // namespace reforce::engine::stagefx

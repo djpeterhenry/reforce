@@ -1023,3 +1023,43 @@ TEST_CASE("stagefx: flame pyro called off with the dance floor: a shot waiting f
     REQUIRE(!f.empty());
     CHECK(f[0].open == doctest::Approx(1.5f));
 }
+
+// ---- drop looks (reforce.Dancer.DropLooks; Peter 2026-12-05: flames never with the CO2 or the sparks, chases now and
+// then, one look at random each drop)
+TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the last twice running") {
+    CHECK(parseDropLooks("none") == 0u);
+    CHECK(parseDropLooks("all") == kAllDropLooks);
+    CHECK(parseDropLooks("co2sparks") == kDefaultDropLooks);
+    CHECK(parseDropLooks(" CO2Chase , flamechase") == ((1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase))));
+    CHECK_FALSE(parseDropLooks("co2,lava").has_value());
+    CHECK_FALSE(parseDropLooks("").has_value());
+    CHECK(dropLooksText(0) == "none");
+    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase");
+    for (std::uint32_t m = 0; m <= kAllDropLooks; ++m) CHECK(parseDropLooks(dropLooksText(m)) == m);
+
+    std::uint32_t rng = 7;
+    CHECK(pickDropLook(0, -1, rng) == -1);
+    // One ticked: always that one (also right after itself).
+    const std::uint32_t flames = 1u << int(DropLook::Flames);
+    for (int i = 0; i < 10; ++i) CHECK(pickDropLook(flames, int(DropLook::Flames), rng) == int(DropLook::Flames));
+    // Several: only ticked ones, never the one before, and each of them comes up.
+    const std::uint32_t some = kDefaultDropLooks | (1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase));
+    int last = -1;
+    std::set<int> seen;
+    for (int i = 0; i < 300; ++i) {
+        const int l = pickDropLook(some, last, rng);
+        REQUIRE(l >= 0);
+        CHECK(((some >> l) & 1u) == 1u);
+        CHECK(l != last);
+        seen.insert(l);
+        last = l;
+    }
+    CHECK(seen.size() == 3);
+    // Roughly even (equal odds): each of three about a third of the time.
+    int counts[kDropLookCount] = {};
+    for (int i = 0; i < 3000; ++i) ++counts[pickDropLook(some, -1, rng)];
+    for (int l : {int(DropLook::Co2Sparks), int(DropLook::Co2Chase), int(DropLook::FlameChase)}) {
+        CHECK(counts[l] > 800);
+        CHECK(counts[l] < 1200);
+    }
+}

@@ -1179,7 +1179,7 @@ void Visualizer::stepStageFx(double t) {
     fx.sheets.clear();
     fx.flames.clear();
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() && !sheets_.active() &&
-        !sparks_.active() && !pyro_.active() && !sparkDrops_ && !co2Drops_ && !laserDrops_ && !pyroDrops_) {
+        !sparks_.active() && !pyro_.active() && !dropLooks_ && !laserDrops_) {
         fxDrop_ = 0;
         return;
     }
@@ -1199,19 +1199,19 @@ void Visualizer::stepStageFx(double t) {
     float hy = 2.5f;
     if (stageAt(stage_.cam, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
 
-    // CO2 on every drop (co2drops): the drop is on a beat, so it fires at once.
+    // Each drop one of the ticked looks (droplooks): the drop is on a beat, so it fires at once.
     if (s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
-        if (co2Drops_) {
-            fog_.fireCo2(false);
-            rlog("[reforce] CO2 on the drop\n");
-        }
-        if (sparkDrops_) {
-            sparks_.fire(8.0);
-            rlog("[reforce] cold sparks on the drop\n");
-        }
-        if (pyroDrops_) {
-            pyro_.fire(false);
-            rlog("[reforce] flames on the drop\n");
+        using engine::stagefx::DropLook;
+        const int look = engine::stagefx::pickDropLook(dropLooks_, dropLook_, dropLookPicks_);
+        if (look >= 0) {
+            dropLook_ = look;
+            const DropLook l = DropLook(look);
+            if (l == DropLook::Co2 || l == DropLook::Co2Sparks) fog_.fireCo2(false);
+            if (l == DropLook::Co2Chase) fog_.fireCo2(true);
+            if (l == DropLook::Sparks || l == DropLook::Co2Sparks) sparks_.fire(8.0);
+            if (l == DropLook::Flames) pyro_.fire(false);
+            if (l == DropLook::FlameChase) pyro_.fire(true);
+            rlog("[reforce] on the drop: %s\n", engine::stagefx::dropLookName(l));
         }
         // Lasers on drops: on for kLaserDropBars from the drop in a random color (never the same twice running): the
         // beams, the sheets or both (never the same pick twice running either); lasers or sheets on by hand are left

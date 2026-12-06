@@ -624,8 +624,7 @@ lasercolor NAME`), **Sheets** (laser sheets: flat planes of laser light across t
 ceiling, layers, lift, stairs, rock, blades and cross patterns, 4 bars each, a new one on a drop; faint in the haze, a
 bright line where they cut the dancers and the floor, swirling slices where they cut the CO₂ smoke; on from the next
 beat; `beatset sheets on|off`, not saved), **Sparks** (cold-spark fountains, five along the back and one at each front corner, spray for 2 bars
-from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`) and **Sparks on
-drops** (`beatset sparkdrops on|off`, on to start, not saved), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
+from the next beat and light the floor, the dancers and the fog warm; `beatset sparks fire|BEATS`), **Lasers on drops** (every drop turns the lasers on for 16 bars in a
 random color, a different one each drop, fading out in it: the beams, the sheets or both, a different pick each drop;
 lasers or sheets turned on by hand stay as they are; during a run its Lasers / Sheets button is lit with a dashed
 edge, and pressing it turns them off;
@@ -645,15 +644,18 @@ bar before until the bust ends; `beatset dronebust on|off`, on to start, not sav
 someone on stage turns its camera to the heart and them for a few seconds, the guests' soap hearts showing in its picture too; `beatset droneheart on|off`, on to start, not saved) and **Swap drone view** (while it flies, its camera fills the frame and
 the usual view goes in the corner picture; `beatset droneswap on|off`, not saved), **CO₂ Blast** and
 **Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
-one after another a sixteenth apart, four such sweeps, one every two beats from the next; `beatset co2 fire|chase|SECONDS`) and **On drops** (every drop the beat tracker
-hears fires them; `beatset co2drops on|off`, on to start, not saved). The jets blow out puffs of smoke, and the same
+one after another a sixteenth apart, four such sweeps, one every two beats from the next; `beatset co2 fire|chase|SECONDS`). The jets blow out puffs of smoke, and the same
 smoke slows, curls over, sinks and spreads out over the floor in billowing clouds around the dancers, thinning away
 over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
 **Flames** and **Flame chase** (a prototype, Peter 2026-12-05: flame jets, six along the back; on the next beat a
 column of fire shoots up about 3 m, rolls out at the top and burns out within about a second and a half, lighting the
 floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
-sweeps; `beatset pyro fire|chase|SECONDS`) and **On drops** (`beatset pyrodrops on|off`, off to start, not saved;
-docs/dancers-design.md "Flame pyro"),
+sweeps; `beatset pyro fire|chase|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
+tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, picked at
+random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
+never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks to start;
+`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase`; the older
+`beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look, not saved),
 **♥** on each dancer in the list (three soap-bubble hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
@@ -667,6 +669,12 @@ docs/scene-format.md §5.9): colors, `HairStyle`, `Outfit`, `Hat`, `Build`, `Tal
 moves), `Snap`. Test hook: `--dancer-test pop,hiphop,disco` (generated characters, the same each run, from the first frame; `pop@afro` forces a
 hairstyle, to look at one; `pop@bob@cap` a hairstyle and a hat); `--name-tags` puts a name tag over every dancer, generated
 ones too (normally only guests have one), for trying things.
+
+## Message to guests
+
+The control panel's message bar at the top (under the favorites; settings in the **Message to guests** fold): type a
+message, Enter shows it over the output as big type or as a
+speech bubble that follows your head on the camera (Body tracking). See [say.md](say.md).
 
 ## Rhythm: phrases, kick zoom, drops (PLAN 5O)
 

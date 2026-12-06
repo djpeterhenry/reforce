@@ -5,6 +5,7 @@
 
 #include "engine/Body.hpp"
 #include "engine/LightsSettings.hpp"
+#include "engine/Say.hpp"
 
 #include <cctype>
 #include <cmath>
@@ -186,7 +187,7 @@ Command Command::beatSet(std::string key, std::string value) {
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
     if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
-        c.text == "danceheart" || c.text == "dancevip")
+        c.text == "danceheart" || c.text == "dancevip" || c.text == "say")
         c.arg = value;
     else
         for (char ch : value) c.arg.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
@@ -230,6 +231,11 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "lyricsposition")
         return value == "bottom" || value == "center" || value == "top" ? std::string()
                                                                          : "lyricsposition: bottom | center | top";
+    // Messages to the guests (engine/Say, docs/say.md): the text itself ("" clears it) and how it shows.
+    if (key == "say") return value.size() <= say::kMaxBytes ? std::string() : "say: at most 280 bytes";
+    if (key == "saystyle") return say::parseStyle(value) ? std::string() : "saystyle: big | head";
+    if (key == "saytime") return say::parseTime(value) ? std::string() : "saytime: auto | hold | 3..120 s";
+    if (key == "saysize") return number(25, 300, v) ? std::string() : "saysize: 25..300 %";
     if (key == "nowplayingcorner")
         return value == "bl" || value == "br" || value == "tl" || value == "tr" ? std::string()
                                                                                  : "nowplayingcorner: bl | br | tl | tr";
@@ -253,6 +259,9 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         return value == "overhead" || value == "fly-through" || value == "orbit" || value == "reveal" || value == "follow"
                    ? std::string()
                    : "droneshot: overhead | fly-through | orbit | reveal | follow";
+    if (key == "droplooks")
+        return stagefx::parseDropLooks(value) ? std::string()
+                                              : "droplooks: none | all | a comma list of " + stagefx::dropLookNames();
     if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone" || key == "dronebust" ||
         key == "droneheart" || key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
@@ -549,6 +558,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
         if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
         if (c.text == "lasercolor") t.set("reforce.Dancer.LaserColor", v, true);
+        if (c.text == "droplooks") t.set("reforce.Dancer.DropLooks", stagefx::dropLooksText(*stagefx::parseDropLooks(v)), true);
         if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
         if (c.text == "dancefloorvibes")
             t.set("reforce.Dancer.FloorVibes", floorVibeListText(parseFloorVibeList(v).value_or(kAllFloorVibes)), true);
@@ -571,6 +581,9 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "lyricsposition") t.set("reforce.Lyrics.Position", v, true);
         if (c.text == "lyricsoffset") t.set("reforce.Lyrics.OffsetMs", v, false);
         if (c.text == "lyricsreviewed") t.set("reforce.Lyrics.ReviewedOnly", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "saystyle") t.set("reforce.Say.Style", v, true);
+        if (c.text == "saytime") t.set("reforce.Say.Time", v, true);
+        if (c.text == "saysize") t.set("reforce.Say.Size", v, false);
         return t;
     }
     if (c.type == CommandType::VideoSet) {  // panel toggles saved like the slideshow sliders

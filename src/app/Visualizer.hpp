@@ -83,6 +83,7 @@
 #include "video/BodyTracker.hpp"
 #include "video/VideoSource.hpp"
 #include "engine/Body.hpp"
+#include "engine/Say.hpp"
 
 namespace MTL { class Device; class Texture; class CommandBuffer; }
 namespace reforce::audio { struct AudioFrame; }
@@ -529,12 +530,17 @@ private:
     std::unique_ptr<engine::party::Party> party_;
     double partyT_ = -1;
     void stepParty(double t);
-    // The floor's special moments (engine/StageFx; beatset mirrorball, fog, co2, co2drops; session only): the mirror
-    // ball (its parts join the props), low fog and CO2 jets (co2drops: fired by every detected drop). After stepParty.
+    // The floor's special moments (engine/StageFx; beatset mirrorball, fog, co2; session only): the mirror ball (its
+    // parts join the props), low fog and CO2 jets. After stepParty.
     engine::stagefx::MirrorBall ball_;
     engine::stagefx::Fog fog_;
     double fxT_ = -1, fxDrop_ = 0;
-    bool co2Drops_ = true;  // on to start (Peter 2026-11-30), as sparkDrops_ and laserDrops_
+    // What each drop sets off (engine::stagefx::DropLook; beatset droplooks, saved as reforce.Dancer.DropLooks; the
+    // old co2drops / sparkdrops / pyrodrops tick or untick the CO2, Sparks and Flames looks): one of the ticked looks
+    // at random, never the last one twice running while another is ticked.
+    std::uint32_t dropLooks_ = engine::stagefx::kDefaultDropLooks;
+    int dropLook_ = -1;  // the last drop's look (-1: none yet)
+    std::uint32_t dropLookPicks_ = 0x44524f50u;
     // The floor's things (confetti, balloons, the mirror ball, fog, CO2) belong to the dance floor (Peter 2026-11-28):
     // without anyone on stage they are refused, and half a second after the last dancer leaves they go too (the ball goes up,
     // the fog thins away, the party is swept up, a waiting CO2 blast is called off).
@@ -543,17 +549,14 @@ private:
     bool stageGoneDone_ = true;
     std::string ballColor_ = engine::stagefx::kDefaultSpotColor;  // reforce.Dancer.BallColor
     // Lasers (beatset lasers, session; lasercolor, saved as reforce.Dancer.LaserColor) and cold sparks (beatset sparks
-    // fire|BEATS, sparkdrops on|off: every drop, session only).
+    // fire|BEATS).
     engine::stagefx::Lasers lasers_;
     // Laser sheets (beatset sheets on|off, session only; in the lasers' color).
     engine::stagefx::Sheets sheets_;
     engine::stagefx::Sparks sparks_{0x53504152ull};
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
-    bool sparkDrops_ = true;
-    // Flame pyro (beatset pyro fire|chase|SECONDS, pyrodrops on|off: every drop; session only, off to start; Peter
-    // 2026-12-05, a prototype).
+    // Flame pyro (beatset pyro fire|chase|SECONDS; Peter 2026-12-05).
     engine::stagefx::Pyro pyro_{0x5059524full};
-    bool pyroDrops_ = false;
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
     // color (a new one each drop, not the last); lasers already on by hand stay as they are. Since 2026-12-01 each
     // drop also picks what: the beams, the sheets or both (never the same twice running; Peter: "I want laser sheets
@@ -959,6 +962,25 @@ private:
     void stepLyrics(double now);
     void encodeLyrics(MTL::CommandBuffer* cmd, MTL::Texture* output);
     double lyricsSongTime(int deck, const sync::LyricsSong& song, double now) const;
+    // Messages to the guests (engine/Say, docs/say.md): typed in the panel (beatset say), shown as big type in the
+    // middle of the output or as a speech bubble over the DJ's tracked head (big when no head is tracked).
+    std::unique_ptr<render::TextOverlay> sayText_;   // slot 0: the big type; slot 1: the bubble
+    std::string say_;                         // the message ("" = none)
+    std::string sayShown_;                    // the one drawn (kept while it fades out)
+    double sayStart_ = -1;                    // when it came (DeckFeed::now; -1 = on the next draw)
+    double sayAlpha_ = 0;                     // in / out
+    double sayHeadMix_ = 0;                   // 0 = big type, 1 = the bubble (eased)
+    double sayLastT_ = -1;
+    engine::say::Style sayStyle_ = engine::say::Style::Big;  // reforce.Say.Style
+    std::string sayTime_ = "30";            // reforce.Say.Time
+    double saySize_ = 100;                    // reforce.Say.Size (%)
+    engine::say::Head sayHead_;               // from the pose each step (stepBody)
+    int saySide_ = 1;                         // the bubble right (+1) or left (-1) of the head
+    engine::say::Follow sayTip_;              // where the bubble's tail points (smoothed)
+    // The pose runs while the bubble style is picked (not only while a message shows), so a message finds the head at
+    // once; next to the silhouette it costs no extra time (docs/body.md).
+    bool sayWantsHead() const { return sayStyle_ == engine::say::Style::Head; }
+    void encodeSay(MTL::CommandBuffer* cmd, MTL::Texture* output);
     std::vector<std::pair<double, sync::DeckCommit>> deckPending_;  // (apply at, commit): waits for Link to settle
     void stepDeckStarts(const sync::BeatClockState& s);
     bool dropPending_ = false;  // a drop the Director has not taken yet

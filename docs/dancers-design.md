@@ -1405,7 +1405,7 @@ with the guests' hearts; kMaxShadows 160).
 ## Mirror ball, low fog and CO2 (Peter 2026-11-28)
 
 Special moments for the dance floor, set off by hand from the Dancers card (**Mirror ball**, **Fog**, **CO₂**, **CO₂
-chase**, **CO₂ on drops**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`, `co2drops`; session only; CO₂, sparks and lasers on drops are on to start, Peter 2026-11-30). Picked
+chase**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`; session only; on drops: "Drop looks" below). Picked
 by Peter from a list of ideas ("make them cool"). `engine/StageFx` decides where things are and when (pure, unit-tested:
 tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pass and one pass after it
 (tests/test_render_dancers.cpp checks the spots, the fog and a jet on the GPU).
@@ -1688,8 +1688,8 @@ pick twice running (and never the same color); one on by hand is left alone (the
 ## Flame pyro (Peter 2026-12-05, a prototype)
 
 Peter: "prototype flame pyro effects, vaguely like the CO2. I want generative flames that look good, take your time."
-The CO₂ card (now **CO₂, sparks & flames**) has **Flames**, **Flame chase** and **On drops** (`beatset pyro
-fire|chase|SECONDS`, `pyrodrops on|off`; session only; on drops is off to start, so nothing changes until it is used).
+The CO₂ card (now **CO₂, sparks & flames**) has **Flames** and **Flame chase** (`beatset pyro fire|chase|SECONDS`;
+session only); on drops: "Drop looks" below.
 Follows the dance floor rule (refused with nobody dancing; a shot still waiting for its beat or a chase's next sweep is
 called off with the last dancer, fire already burning burns out). Previews (stills and a clip): ~/reforce/pyro_previews.
 
@@ -1777,6 +1777,28 @@ called off with the last dancer, fire already burning burns out). Previews (stil
   or some at the front; height (kPyroHeight, now about 3 m: the heads reach the frame's top); a shot's length (.4 s)
   and how long it burns on; color (now natural; a "colored flame" option is easy: the ramp in fireColor); how strongly
   it lights the stage (Pyro::lights 1.4).
+
+## Drop looks (Peter 2026-12-05)
+
+Peter: "Having either CO2 or sparks at the same time as flames on drops seems like overkill. I also want a way to
+sometimes get CO2 chase and pyro chase on drops. CO2 and sparks at the same time is fine. ... I would be fine with
+randomly selecting different behavior per drop." Before, CO₂, sparks and flames were each on drops or not
+(co2drops, sparkdrops, pyrodrops), and all those on went off together.
+
+- Six looks (engine::stagefx::DropLook): **CO₂**, **Sparks**, **CO₂ + sparks**, **CO₂ chase**, **Flames**, **Flame
+  chase**. The flames are looks of their own, so they never go off with the CO₂ or the sparks.
+- Each drop fires one of the lit looks, picked at random (equal odds, pickDropLook), never the one before while another
+  is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
+  last pick with a dot.
+- The card's **On drops · one at random** chips (in CO₂, sparks & flames); saved (Peter: "Save between sessions"):
+  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks to start (what the drops
+  fired before). The older `co2drops`, `sparkdrops`, `pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look
+  (not saved). Lasers on drops is apart, as before, and goes with any look.
+- Without a beat clock (rekordbox not playing yet) a drop by hand (Drop!) or a heard one set off nothing on the stage:
+  syncInput left SYNC_DROP at 0 with no clock (the Director's scene switch took the drop anyway). It passes the drop
+  now (not SYNC_BUILD), so the drop looks, lasers on drops and the dancers go off without a clock too.
+- Tests: test_engine_stagefx.cpp (parse / print every mask, one lit always it, never twice running, about even),
+  test_web_api.cpp, test_engine_m6.cpp (saved in its own words).
 
 ## Camera drone (Peter 2026-11-29)
 
