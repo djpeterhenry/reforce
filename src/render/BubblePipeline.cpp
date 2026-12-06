@@ -929,16 +929,21 @@ void BubblePipeline::copyFrame(MTL::CommandBuffer* cmd, MTL::Texture* output) {
 }
 
 BubbleGpu prismGemGpu(const engine::StageCamera& cam, const engine::stagefx::PrismGem& g, double W, double H) {
-    BubbleGpu b{};
     const engine::dance::V3 s = engine::projectStage(cam, g.center);
-    if (!std::isfinite(s.x) || !std::isfinite(s.y) || !(g.opacity > 0.0f) || !(g.radius > 0.0f)) return b;
+    if (!std::isfinite(s.x) || !std::isfinite(s.y)) return {};
     // Its radius in pixels: the projection of a radius straight up at its center (the eye is about level with it).
     const engine::dance::V3 up = engine::projectStage(cam, g.center + engine::dance::V3{0.0f, g.radius, 0.0f});
     const double r = std::hypot((up.x - s.x) * W, (up.y - s.y) * H);
+    return prismGemGpuAt(g, s.x * W, s.y * H, r, engine::dance::length(g.center - cam.eye));
+}
+
+BubbleGpu prismGemGpuAt(const engine::stagefx::PrismGem& g, double x, double y, double r, float d) {
+    BubbleGpu b{};
+    if (!std::isfinite(x) || !std::isfinite(y) || !(g.opacity > 0.0f) || !(g.radius > 0.0f)) return b;
     if (!std::isfinite(r) || r < 0.5) return b;
     const engine::bubbles::GemOptics op = engine::bubbles::gemOptics(engine::bubbles::Gem::Diamond);
-    b.a[0] = float(s.x * W);
-    b.a[1] = float(s.y * H);
+    b.a[0] = float(x);
+    b.a[1] = float(y);
     b.a[2] = float(r);
     b.a[3] = std::clamp(g.opacity, 0.0f, 1.0f);
     b.m[0] = std::isfinite(g.spin) ? std::fmod(g.spin, 6.2831853f) : 0.0f;
@@ -947,7 +952,6 @@ BubbleGpu prismGemGpu(const engine::StageCamera& cam, const engine::stagefx::Pri
     b.f[1] = op.dispersion;
     for (int k = 0; k < 3; ++k) b.h[k] = std::pow(op.rgb[k], 2.2f);
     b.h[3] = float(int(engine::bubbles::Cut::Round));
-    const float d = engine::dance::length(g.center - cam.eye);
     b.o[0] = std::isfinite(d) ? d : 0.0f;
     b.o[1] = g.radius;
     b.o[2] = 1.0f;  // upright

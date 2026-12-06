@@ -561,6 +561,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
         if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
         if (c.text == "lasercolor") t.set("reforce.Dancer.LaserColor", v, true);
+        if (c.text == "prism") t.set("reforce.Dancer.Prism", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "droplooks") t.set("reforce.Dancer.DropLooks", stagefx::dropLooksText(*stagefx::parseDropLooks(v)), true);
         if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
         if (c.text == "dancefloorvibes")

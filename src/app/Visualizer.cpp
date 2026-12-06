@@ -256,6 +256,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         ballColor_ = opts.prefs.dancerBallColor;
         dropLooks_ = engine::stagefx::parseDropLooks(opts.prefs.dancerDropLooks).value_or(engine::stagefx::kDefaultDropLooks);
         laserColor_ = opts.prefs.dancerLaserColor;
+        prismPref_ = opts.prefs.dancerPrism;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
         for (const auto& spec : opts.solidTests) {

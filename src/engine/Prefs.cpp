@@ -276,6 +276,7 @@ void Settings::apply(const PrefsTable& t) {
         if (engine::stagefx::spotColors(c)) dancerBallColor = c;
         const std::string l = t.string("reforce.Dancer.LaserColor", dancerLaserColor);
         if (engine::stagefx::laserColorKnown(l)) dancerLaserColor = l;
+        dancerPrism = t.flag("reforce.Dancer.Prism", dancerPrism);
         if (const auto m = engine::stagefx::parseDropLooks(t.string("reforce.Dancer.DropLooks", dancerDropLooks)))
             dancerDropLooks = engine::stagefx::dropLooksText(*m);
     }

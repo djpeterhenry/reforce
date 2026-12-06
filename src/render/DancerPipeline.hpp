@@ -125,6 +125,9 @@ struct DancerStage {
     // The views swapped (Peter 2026-11-30): the drone's view, drawn at the frame's size, is the frame, and the stage
     // camera's finished frame (with all that encodeDronePicture's caller laid over it) goes in the picture.
     bool droneSwap = false;
+    // The dancers' reflections in the floor in the drone's view too (Peter 2026-12-06: on; off: the floor there mirrors
+    // only the wall).
+    bool droneReflections = true;
     struct DroneCam {
         float feed = 0;  // 0..1: the picture coming in (static, torn lines) .. clear
         engine::dance::V3 eye{0, 1.5f, 2.0f}, forward{0, 0, -1}, up{0, 1, 0};
@@ -199,6 +202,8 @@ private:
     MTL::Texture* light_ = nullptr;
     MTL::Texture* reflect_ = nullptr;       // the dancers mirrored under the floor (half size, premultiplied)
     MTL::Texture* reflectDepth_ = nullptr;
+    MTL::Texture* droneReflect_ = nullptr;       // the same for the drone's view (half its size; DancerStage::droneReflections)
+    MTL::Texture* droneReflectDepth_ = nullptr;
     // The mirror ball and the fog: each pixel's distance from the eye (the stage pass's third target), the floor's
     // tile light from above, a tiling noise volume, and a ring of buffers for the stir grid.
     MTL::Texture* dist_ = nullptr;

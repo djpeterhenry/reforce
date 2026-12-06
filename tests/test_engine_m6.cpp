@@ -833,7 +833,18 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
           "co2sparks,flamechase");
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "none")), "reforce.Dancer.DropLooks") == "none");
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "prism,co2")), "reforce.Dancer.DropLooks") == "co2,prism");
-    CHECK(slideshowSaveEntries(Command::beatSet("prism", "on")).entries().empty());  // (session only)
+    // The prism over the floor: saved (Peter 2026-12-06); off to start; drops fire it by default.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "on")), "reforce.Dancer.Prism") == "1");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "off")), "reforce.Dancer.Prism") == "0");
+    {
+        Settings d;
+        CHECK_FALSE(d.dancerPrism);
+        CHECK(d.dancerDropLooks == "co2sparks,prism");
+        PrefsTable t;
+        t.set("reforce.Dancer.Prism", "1", false);
+        d.apply(t);
+        CHECK(d.dancerPrism);
+    }
     CHECK(slideshowSaveEntries(Command::beatSet("droplooks", "lava")).entries().empty());
     // What a guest's heart sends (Peter 2026-12-05): gems or the soap hearts, saved; gems to start, a bad saved value
     // gems too.

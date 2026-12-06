@@ -401,7 +401,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
                               ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "sheets" || key == "bubbles" ||
-                                key == "drone" || key == "prism") &&
+                                key == "drone") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
         return key + ": nobody is dancing (bring on a dancer first)";
@@ -454,8 +454,11 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "prism") {
         // Lasers through a prism (engine/StageFx Prism; Peter 2026-12-05): the diamond comes down and hangs there, every
         // drop firing it; off: it goes back up.
-        prism_.set(value == "on" || value == "1");
-        rlog("[reforce] prism %s\n", prism_.wanted() ? "coming down (every drop fires it)" : "going up");
+        // Saved (Peter 2026-12-06): on with nobody dancing, it comes down when the floor does.
+        prismPref_ = value == "on" || value == "1";
+        prism_.set(prismPref_ && stageUp());
+        rlog("[reforce] prism %s\n", !prismPref_ ? "going up" : stageUp() ? "coming down (every drop fires it)"
+                                                                             : "on (comes down with the dance floor)");
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
         rlog("[reforce] lasers: %s\n", laserColor_.c_str());
@@ -605,7 +608,7 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceSheets = sheets_.wanted();
     r.danceSheetsByDrop = sheetByDrop_;
     r.danceLaserDrops = laserDrops_;
-    r.dancePrism = prism_.wanted();
+    r.dancePrism = prismPref_;
     r.dancePrismFiring = prism_.firing();
     r.danceLaserDropBars = laserByDrop_ || sheetByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
     r.recentDrops.clear();

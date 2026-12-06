@@ -1029,7 +1029,7 @@ TEST_CASE("stagefx: flame pyro called off with the dance floor: a shot waiting f
 TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the last twice running") {
     CHECK(parseDropLooks("none") == 0u);
     CHECK(parseDropLooks("all") == kAllDropLooks);
-    CHECK(parseDropLooks("co2sparks") == kDefaultDropLooks);
+    CHECK(parseDropLooks("co2sparks,prism") == kDefaultDropLooks);  // the prism too (Peter 2026-12-06)
     CHECK(parseDropLooks(" CO2Chase , flamechase") == ((1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase))));
     CHECK_FALSE(parseDropLooks("co2,lava").has_value());
     CHECK_FALSE(parseDropLooks("").has_value());
@@ -1044,7 +1044,7 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
     const std::uint32_t flames = 1u << int(DropLook::Flames);
     for (int i = 0; i < 10; ++i) CHECK(pickDropLook(flames, int(DropLook::Flames), rng) == int(DropLook::Flames));
     // Several: only ticked ones, never the one before, and each of them comes up.
-    const std::uint32_t some = kDefaultDropLooks | (1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase));
+    const std::uint32_t some = (1u << int(DropLook::Co2Sparks)) | (1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase));
     int last = -1;
     std::set<int> seen;
     for (int i = 0; i < 300; ++i) {

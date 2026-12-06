@@ -1824,7 +1824,7 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
   is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
   last pick with a dot.
 - The card's **On drops · one at random** chips (in CO₂, sparks & flames); saved (Peter: "Save between sessions"):
-  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks to start (what the drops
+  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks and Prism to start (Prism added 2026-12-06; CO₂ + sparks is what the drops
   fired before). The older `co2drops`, `sparkdrops`, `pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look
   (not saved). Lasers on drops is apart, as before, and goes with any look.
 - Without a beat clock (rekordbox not playing yet) a drop by hand (Drop!) or a heard one set off nothing on the stage:
@@ -1870,14 +1870,20 @@ and fan out into rainbow beams. This would be a strong drop moment."
   projector hunts for it, circling round it (up to .9 rad off at the start of the build, closing in as the build
   rises), and finds it at the top (build .95): three faint fans leave it and it lights a little. The drop then fires
   the whole moment.
-- **How it's turned on**: the Lasers card's **Prism** (`beatset prism on|off`, session only like the lasers): it comes
-  down and stays, every drop fires it (with whatever drop look fires too), shown as "Prism · firing" while a moment
+- **How it's turned on**: the Lasers card's **Prism** (`beatset prism on|off`; saved since 2026-12-06,
+  reforce.Dancer.Prism, Peter: "save prism's setting"): it comes down and stays (on with nobody dancing: it comes down
+  with the dance floor, and again whenever the floor comes back), every drop fires it (with whatever drop look fires too), shown as "Prism · firing" while a moment
   runs; off: it goes back up. And the **Prism** drop look (the "On drops · one at random" chips; `beatset droplooks
   ...,prism`, saved in reforce.Dancer.DropLooks): on a drop that picks it the diamond drops in and fires, and goes back
-  up after the moment. Follows the dance floor rule (refused with nobody dancing; with the last dancer it goes up, a
-  moment cut short).
-- Not in the camera drone's picture (the diamond is drawn after the stage, in the stage camera's view only; the drone
-  sees the beams meet in the air).
+  up after the moment. The Prism drop look is one of the default drop looks (with CO₂ + sparks; Peter 2026-12-06). With
+  the last dancer it goes up, a moment cut short.
+- **In the camera drone's picture** (Peter 2026-12-06: it was missing): Visualizer::stepDroneSoap projects it with
+  the drone's camera (render::projectDroneView, render::prismGemGpuAt) and draws it over its view with the guests'
+  hearts, hidden where the stage is nearer; not when the drone is right by it (over half its view's height: up against
+  the lens it would be a flat disc). The drone filmed the dancers from above and almost never had the diamond in
+  shot, so when the prism fires (by hand or the drop look) the drone glances at it for 6 s (Visualizer::dronePrismGlance,
+  Drone::glance with the diamond as its point and no dancer): it turns and drifts to just in front of it, the rainbow
+  fans round it, then back to its shot. A guest's heart glance takes over from it.
 - Cost at 1080p, five dancers (tests/test_render_dancers.cpp, the prism cost test): about .25 ms GPU quiet (mostly
   the gem pass's copy of the frame with its mips), about .3 on the drop and fading (some 130 streaks; the gem a few
   hundred pixels across).
@@ -1886,8 +1892,7 @@ and fan out into rainbow beams. This would be a strong drop moment."
   gone, the diamond staying; the drop look alone drops it in and takes it back up; to the side with the ball; gone
   with the floor; a build's beam hunting round it, then on it with three fans), tests/test_render_dancers.cpp (none
   draws the stage as before; quiet: big, over the heads, bright facets, no beams; the drop: red, green and blue beams
-  below it, the diamond much brighter; cost), test_web_api.cpp, test_engine_m6.cpp (the drop look saved, the toggle
-  not). Snapshot sheet and a clip: `REFORCE_PRISM_VIEWS=dir [REFORCE_PRISM_MOVIE=dir] [REFORCE_PRISM_SIZE=960]
+  below it, the diamond much brighter; cost), test_web_api.cpp, test_engine_m6.cpp (the drop look and the toggle saved). Snapshot sheet and a clip: `REFORCE_PRISM_VIEWS=dir [REFORCE_PRISM_MOVIE=dir] [REFORCE_PRISM_SIZE=960]
   reforce_render_tests -tc="*prism views*" --no-skip` (quiet, a build hunting, found, the drop .1, 1, 4 and 20 beats
   on, over bright visuals, in the low fog; the clip: a build's end and a drop, 12 s).
 - For Peter to decide: on drops by default (now only by hand or ticked); its size and height; how long the moment
@@ -1931,8 +1936,12 @@ rule above (refused with nobody dancing, gone with the last dancer).
   + .25, about its props' reach) pops.
 - **Its view** (render/DancerPipeline): the same stage drawn a second time from its camera (54 degrees high) into its
   own targets, a quarter of the frame's width, 16:9, 4x MSAA, before the stage is composited (so the visuals are still
-  alone in the frame). Its own parts are left out; the dancers' reflections are left out (the floor still mirrors the
-  wall); the mirror ball, its spots and beams, the lasers, sparks, low fog and CO2 are all there. What the stage camera
+  alone in the frame). Its own parts are left out; the dancers' reflections in the floor are drawn at half its view's
+  size (DancerStage::droneReflections, on since 2026-12-06, Peter: measured at 1080p, five dancers, about +.07 ms GPU
+  in the picture in picture and +.13 ms swapped; faint from its mostly steep look down); the mirror ball, its spots and beams, the lasers, sparks, low fog and CO2 are all there. Over its
+  view (droneOverlay, Visualizer::stepDroneSoap, each moved to where its camera sees it): the guests' hearts and gems,
+  the bubble machine's bubbles, Bubbles objects' bubbles on stage (2026-12-06) and the prism's diamond. Not the name
+  tags (labels on the frame, not on stage; Peter 2026-12-06: leave them out). What the stage camera
   sees is decoupled from the camera drawing the view (StageU frameViewProj, frameUV): the visuals' light on the dancers,
   the fog and the floor's reflection of the wall all look up the frame by where a point is in the stage camera's view
   (in the stage camera's own view, exactly the pixel as before; the floor reflection's dancers-only half-size pass now

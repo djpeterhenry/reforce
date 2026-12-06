@@ -584,7 +584,7 @@ enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase, Pris
 inline constexpr int kDropLookCount = 7;
 inline constexpr std::uint32_t kAllDropLooks = (1u << kDropLookCount) - 1;
 // CO2 + sparks: what the drops fired before (CO2 and sparks on drops on, flames off).
-inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks);
+inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks) | 1u << int(DropLook::Prism);
 const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase, prism
 std::string dropLookNames();           // "co2, sparks, ..." (for messages)
 // "none" (0), "all", or a comma list of names; nullopt when a name is unknown.

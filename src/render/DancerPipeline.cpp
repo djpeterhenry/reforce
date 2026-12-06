@@ -2902,6 +2902,16 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     droneOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, false, false, "dancer drone opaque");
     droneDepth_ = tex(MTL::PixelFormatDepth32Float, droneW_, droneH_, true, false, "dancer drone depth");
     droneDist_ = tex(MTL::PixelFormatR16Float, droneW_, droneH_, false, false, "dancer drone distance");
+    {
+        const uint32_t rw2 = std::max(1u, droneW_ / 2), rh2 = std::max(1u, droneH_ / 2);
+        droneReflect_ = tex(MTL::PixelFormatBGRA8Unorm, rw2, rh2, false, false, "dancer drone reflection");
+        MTL::TextureDescriptor* td = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, rw2, rh2,
+                                                                                 false);
+        td->setUsage(MTL::TextureUsageRenderTarget);
+        td->setStorageMode(memoryless ? MTL::StorageModeMemoryless : MTL::StorageModePrivate);
+        droneReflectDepth_ = makeTexture(device_, td);
+        if (!droneReflectDepth_) throw std::runtime_error("dancer drone reflection depth allocation failed");
+    }
     if (msaa_ > 1) {
         droneMsaa_ = tex(MTL::PixelFormatBGRA8Unorm, droneW_, droneH_, true, false, "dancer drone MSAA color");
         droneMsaaOpaque_ = tex(MTL::PixelFormatR8Unorm, droneW_, droneH_, true, false, "dancer drone MSAA opaque");
@@ -2976,7 +2986,7 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : puffRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
                     floorLight_, noise_, smoke_, smokeDepth_, pyro_, pyroDepth_, stageHalf_[0], stageHalf_[1], droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
-                    droneMsaaDist_, frameCopy_})
+                    droneMsaaDist_, frameCopy_, droneReflect_, droneReflectDepth_})
         if (t) t->release();
     for (auto* t : droneFull_)
         if (t) t->release();
@@ -3264,16 +3274,17 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         blit->endEncoding();
     }
 
-    // ---- 1b. the dancers' reflection (opaque, nearest surface only), for the floor to blend in
-    if (U.floor2[2] > 0.001f && U.floorP[0] > 0.001f && n > 0) {
+    // ---- 1b. the dancers' reflection (opaque, nearest surface only), for the floor to blend in. A view's: the stage
+    // camera's here, the drone's in 2c (DancerStage::droneReflections; withDrone false: not its own parts).
+    auto reflectPass = [&](MTL::Texture* rtex, MTL::Texture* rdepth, const StageU& U, bool withDrone) {
         MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
         auto* att = pass->colorAttachments()->object(0);
-        att->setTexture(reflect_);
+        att->setTexture(rtex);
         att->setLoadAction(MTL::LoadActionClear);
         att->setClearColor(MTL::ClearColor(0, 0, 0, 0));
         att->setStoreAction(MTL::StoreActionStore);
         auto* da = pass->depthAttachment();
-        da->setTexture(reflectDepth_);
+        da->setTexture(rdepth);
         da->setLoadAction(MTL::LoadActionClear);
         da->setClearDepth(1.0);
         da->setStoreAction(MTL::StoreActionDontCare);
@@ -3289,8 +3300,12 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->setFragmentBuffer(buf, 0, 0);
         enc->setFragmentBytes(&U, sizeof(U), 1);
         enc->setFragmentTexture(light_, 0);
-        drawParts(enc);
+        drawParts(enc, withDrone);
         enc->endEncoding();
+    };
+    const bool reflections = U.floor2[2] > 0.001f && U.floorP[0] > 0.001f && n > 0;
+    if (reflections) {
+        reflectPass(reflect_, reflectDepth_, U, true);
     } else {
         U.floor2[2] = 0;  // floor_fs: no reflection to blend
     }
@@ -3299,7 +3314,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     struct ViewTargets {
         MTL::Texture *color, *msaaColor, *opaque, *msaaOpaque, *depth, *dist, *msaaDist;
     };
-    auto stagePass = [&](const ViewTargets& T, const StageU& U, bool droneView) {
+    auto stagePass = [&](const ViewTargets& T, const StageU& U, bool droneView, MTL::Texture* refl) {
         MTL::RenderPassDescriptor* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
         auto* att = pass->colorAttachments()->object(0);
         att->setLoadAction(MTL::LoadActionClear);
@@ -3367,7 +3382,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setFragmentBytes(&U, sizeof(U), 1);
             enc->setFragmentTexture(light_, 0);
             enc->setFragmentTexture(output, 1);
-            enc->setFragmentTexture(reflect_, 2);
+            enc->setFragmentTexture(refl, 2);
             enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
         }
         if (n > 0) {
@@ -3423,7 +3438,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         enc->endEncoding();
     };
-    stagePass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U, false);
+    stagePass({target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_}, U, false, reflect_);
     lastDistance_ = keepDist;
 
     // ---- 2b. low fog and CO2: the floor's light from above (once), then the fog marched per pixel and laid over
@@ -3802,9 +3817,17 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         D.viewport[1] = float(vh);
         // (a bit bolder in the small picture)
         D.viewport[2] = st.outline * float(vh) / 1080.0f * (swap ? 1.0f : 1.6f);
-        D.floor2[2] = 0;  // no reflections of the dancers
         D.view[0] = 1;
-        stagePass(T, D, true);
+        // The dancers' reflections in its view too (DancerStage::droneReflections, on: Peter 2026-12-06,
+        // about +.07 ms GPU in the picture in picture, +.13 swapped): at half its view's size (swapped: the stage camera's, which is done with by now).
+        MTL::Texture* drefl = swap ? reflect_ : droneReflect_;
+        MTL::Texture* dreflDepth = swap ? reflectDepth_ : droneReflectDepth_;
+        if (st.droneReflections && reflections && drefl && dreflDepth) {
+            reflectPass(drefl, dreflDepth, D, false);
+        } else {
+            D.floor2[2] = 0;  // no reflections of the dancers
+        }
+        stagePass(T, D, true, drefl ? drefl : reflect_);
         if (fog || sheets || pyro) {
             if (puffs) smokePass(T, D, vw, vh, engine::stagefx::kMaxPuffs);
             if (pyro) pyroPass(T, D, vw, vh);

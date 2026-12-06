@@ -585,6 +585,8 @@ private:
     // Lasers through a prism (beatset prism on|off, session only; the Prism drop look; Peter 2026-12-05): the diamond
     // over the dancers, drawn by the gem renderer after the stage (prismGem_, a[2] 0: not shown).
     engine::stagefx::Prism prism_;
+    render::BubbleGpu droneGem_{};  // the prism's diamond in the drone's view (stepDroneSoap)
+    bool prismPref_ = false;  // reforce.Dancer.Prism: hang it whenever the floor is up (saved, Peter 2026-12-06)
     render::BubbleGpu prismGem_{};
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
     // color (a new one each drop, not the last); lasers already on by hand stay as they are. Since 2026-12-01 each
@@ -615,6 +617,8 @@ private:
     const engine::DancerRun* droneBustRun_ = nullptr;
     const engine::DancerRun* droneGlanceRun_ = nullptr;
     std::uint32_t droneGlanceHeart_ = 0;  // the heart it looks at (its first half's id; 0: none)
+    bool droneGlancePrism_ = false;       // a look at the prism's diamond as it fires (Peter 2026-12-06)
+    void dronePrismGlance();
     bool droneGlanceGem_ = false;         // ... a gem (guestGems_' id), not a soap heart
     // Where each guest heart is on stage (stepGuestHearts; the id of its first half, its middle, a half's radius), for
     // the drone: it looks at them, and its view draws them as solid hearts (in the stage camera's they are soap).
@@ -653,6 +657,17 @@ private:
     std::optional<engine::bubbles::Sim> droneMachineSim_;
     std::vector<std::uint8_t> droneMachineOnly_;
     std::vector<std::array<float, 2>> droneMachineAt_;
+    // Bubbles objects' bubbles on stage in the drone's view (Peter 2026-12-06), as the machine's: per soapDraws_ entry
+    // its stage bubbles (stepSoapOnStage), and the copy moved to where the drone sees them (stepDroneSoap).
+    std::vector<std::vector<BubbleWorld>> soapWorld_;
+    struct DroneObjects {
+        std::optional<engine::bubbles::Sim> sim;
+        std::vector<std::uint8_t> only;
+        std::vector<std::array<float, 2>> at;
+        render::BubbleLook look;
+        bool any = false;
+    };
+    std::vector<DroneObjects> droneObjects_;
     // Builds the soap layers over the drone's view (DancerStage::droneOverlay) after stepDrone and stepBubbleMachine.
     void stepDroneSoap();
     void stepDrone(double t);  // (then stepBubbleMachine, then stepDroneSoap)

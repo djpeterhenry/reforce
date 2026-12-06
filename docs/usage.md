@@ -636,7 +636,9 @@ edge, and pressing it turns them off;
 diamond comes down over the dancers and hangs there, turning slowly and glinting; on every drop white laser beams
 converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors,
 for 4 bars, fading out over the next 4; through a build one beam hunts for it and finds it at the top; off: it goes
-back up; `beatset prism on|off`, not saved; docs/dancers-design.md "Lasers through a prism"),
+back up; `beatset prism on|off`, saved as reforce.Dancer.Prism (on with nobody dancing: it comes down with the floor);
+while the camera drone flies it turns to look at the diamond each time it fires; docs/dancers-design.md "Lasers
+through a prism"),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
@@ -662,7 +664,7 @@ sweeps; `beatset pyro fire|chase|SECONDS`; docs/dancers-design.md "Flame pyro"),
 tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, Prism (the
 diamond drops in for that drop alone and goes back up after its 8 bars), picked at
 random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
-never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks to start;
+never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks and Prism to start;
 `reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase,prism`; the older
 `beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look, not saved),
 **♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps

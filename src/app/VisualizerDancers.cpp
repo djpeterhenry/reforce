@@ -1060,6 +1060,7 @@ void Visualizer::stepGuestHearts(double t) {
             droneGlanceRun_ = run;
             droneGlanceHeart_ = id;
             droneGlanceGem_ = gem;
+            droneGlancePrism_ = false;
             drone_.glance();
             rlog("[reforce] drone: a look at %s (%s)\n", run->name().c_str(), gem ? "gem" : "heart");
         }
@@ -1190,6 +1191,7 @@ void Visualizer::stepStageFx(double t) {
     if (stageUp()) {
         noStageSince_ = -1;
         stageGoneDone_ = false;
+        if (prismPref_ && !prism_.wanted()) prism_.set(true);  // saved: back down with the floor
     } else {
         if (noStageSince_ < 0) noStageSince_ = t;
         if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
@@ -1255,12 +1257,16 @@ void Visualizer::stepStageFx(double t) {
             if (l == DropLook::Sparks || l == DropLook::Co2Sparks) sparks_.fire(8.0);
             if (l == DropLook::Flames) pyro_.fire(false);
             if (l == DropLook::FlameChase) pyro_.fire(true);
-            if (l == DropLook::Prism) prism_.fire();
+            if (l == DropLook::Prism) {
+                prism_.fire();
+                dronePrismGlance();
+            }
             rlog("[reforce] on the drop: %s\n", engine::stagefx::dropLookName(l));
         }
         // The prism hanging (on by hand): every drop fires it.
         if (prism_.wanted() && !prism_.firing()) {
             prism_.fire();
+            dronePrismGlance();
             rlog("[reforce] on the drop: the prism\n");
         }
         // Lasers on drops: on for kLaserDropBars from the drop in a random color (never the same twice running): the
@@ -1439,7 +1445,12 @@ void Visualizer::stepDrone(double t) {
     const HeartWorld* glanceHeart = nullptr;
     for (const HeartWorld& h : heartWorld_)
         if (droneGlanceHeart_ && h.id == droneGlanceHeart_ && h.gem == droneGlanceGem_) glanceHeart = &h;
-    drone_.aim(follow, glanceAt, glanceHeart ? &glanceHeart->c : nullptr);
+    if (droneGlancePrism_ && prism_.active()) {
+        const engine::dance::V3 c = prism_.gem().center;
+        drone_.aim(follow, -1, &c);
+    } else {
+        drone_.aim(follow, glanceAt, glanceHeart ? &glanceHeart->c : nullptr);
+    }
     const engine::drone::Shot before = drone_.shot();
     const bool was = drone_.active();
     drone_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
@@ -1720,13 +1731,15 @@ void Visualizer::stepSoapOnStage() {
     // and the drone); those already flat when it came up finish flat. Faded with the stage (Hide dancers).
     const bool stageUp = dancers_ && soap_ && stage_.floor > 0.001f && stage_.opacity > 0.001f;
     if (soapStage_.size() < soapDraws_.size()) soapStage_.resize(soapDraws_.size());
+    if (soapWorld_.size() < soapDraws_.size()) soapWorld_.resize(soapDraws_.size());
+    for (auto& w : soapWorld_) w.clear();
     for (std::size_t i = 0; i < soapDraws_.size(); ++i) {
         BubbleDraw& d = soapDraws_[i];
         SoapStage& st = soapStage_[i];
         st.anyFlat = true;
         st.anyStage = false;
         if (!d.stageSim) continue;
-        soapOnStage(*d.stageSim, stageUp, true, nullptr, d.look.opacity * stage_.opacity);
+        soapOnStage(*d.stageSim, stageUp, true, &soapWorld_[i], d.look.opacity * stage_.opacity);
         const auto& bs = d.stageSim->bubbles();
         st.flat.assign(bs.size(), 1);
         st.onStage.assign(bs.size(), 0);
@@ -1746,6 +1759,17 @@ void Visualizer::stepSoapOnStage() {
         st.look = d.look;
         st.look.opacity *= stage_.opacity;
     }
+}
+
+// The drone turns to the prism's diamond as it fires (Peter 2026-12-06: "fix whether the diamond shows in the drone's
+// view"; it filmed the dancers from above and the diamond hangs over them, so it never had it in its picture).
+void Visualizer::dronePrismGlance() {
+    if (!drone_.active() || drone_.phase() == engine::drone::Drone::Phase::Leaving) return;
+    droneGlancePrism_ = true;
+    droneGlanceRun_ = nullptr;
+    droneGlanceHeart_ = 0;
+    drone_.glance(6.0);
+    rlog("[reforce] drone: a look at the prism\n");
 }
 
 void Visualizer::stepDroneSoap() {
@@ -1826,10 +1850,68 @@ void Visualizer::stepDroneSoap() {
         }
     }
     if (machine) shareClusterDistance(*droneMachineSim_, droneMachineAt_);
-    if (!hearts && !machine && !gems) return;
+    // Bubbles objects' bubbles on stage (Peter 2026-12-06), as the machine's.
+    bool objects = false;
+    if (droneObjects_.size() < soapDraws_.size()) droneObjects_.resize(soapDraws_.size());
+    for (auto& o : droneObjects_) o.any = false;
+    for (std::size_t i = 0; i < soapDraws_.size() && i < soapStage_.size() && i < soapWorld_.size(); ++i) {
+        if (!soapStage_[i].anyStage || soapWorld_[i].empty() || !soapDraws_[i].sim) continue;
+        DroneObjects& o = droneObjects_[i];
+        o.sim = *soapDraws_[i].sim;
+        engine::bubbles::Sim& os = *o.sim;
+        const auto& ob = os.bubbles();
+        o.only.assign(ob.size(), 0);
+        o.at.assign(ob.size(), {0.0f, 0.0f});
+        for (const BubbleWorld& w : soapWorld_[i]) {
+            double u = 0, v = 0, hpu = 0;
+            if (!inView(w.p, w.r, u, v, hpu)) continue;
+            for (std::size_t k = 0; k < ob.size(); ++k) {
+                if (ob[k].id != w.id) continue;
+                const double dr = engine::bubbles::Sim::drawnRadius(ob[k]);
+                if (dr > 0) {
+                    os.reposition(w.id, u * VA, v, ob[k].r * (w.r * hpu / dr), ob[k].tag);
+                    o.only[k] = 1;
+                    o.at[k] = {engine::dance::length(w.p - dc.eye), w.r};
+                    o.any = true;
+                }
+                break;
+            }
+        }
+        if (!o.any) continue;
+        shareClusterDistance(os, o.at);
+        o.look = soapStage_[i].look;
+        objects = true;
+    }
+    // The prism's diamond (Peter 2026-12-06: it was missing from the drone's picture): where its camera sees it.
+    bool prism = false;
+    droneGem_ = {};
+    if (prism_.active() && stage_.opacity > 0.001f) {
+        const engine::stagefx::PrismGem g = prism_.gem();
+        double u = 0, v = 0, hpu = 0;
+        if (inView(g.center, g.radius, u, v, hpu)) {
+            const double H = double(viewTex->height());
+            droneGem_ = render::prismGemGpuAt(g, u * double(viewTex->width()), v * H, g.radius * hpu * H,
+                                              engine::dance::length(g.center - dc.eye));
+            // (Not when the drone is right by it: up against the lens it would fill the view as a flat disc.)
+            prism = droneGem_.a[2] > 0.0f && droneGem_.a[2] < 0.5 * H;
+        }
+    }
+    if (!hearts && !machine && !gems && !prism && !objects) return;
     // (Hidden where the stage is nearer the drone's eye, like in the stage camera's view.)
-    stage_.droneOverlay = [this, hearts, machine, gems, soap](MTL::CommandBuffer* cmd, MTL::Texture* view,
-                                                              MTL::Texture* dist) {
+    stage_.droneOverlay = [this, hearts, machine, gems, prism, objects, soap](MTL::CommandBuffer* cmd, MTL::Texture* view,
+                                                                              MTL::Texture* dist) {
+        for (std::size_t i = 0; objects && i < droneObjects_.size(); ++i) {
+            const DroneObjects& o = droneObjects_[i];
+            if (!o.any || !o.sim) continue;
+            const render::BubbleOcclusion occ{dist, &o.at};
+            soap->encodeComposite(cmd, view, *o.sim, o.look, false, &o.only, false, dist ? &occ : nullptr);
+        }
+        if (prism) {
+            render::BubbleLook gl;
+            gl.tint = 0.0f;
+            gl.opacity = stage_.opacity;
+            soap->encodeGems(cmd, view, &droneGem_, 1, gl, false, dist);
+        }
         const render::BubbleOcclusion machineOcc{dist, &droneMachineAt_}, heartsOcc{dist, &droneHeartsAt_},
             gemsOcc{dist, &droneGemsAt_};
         if (machine && droneMachineSim_)

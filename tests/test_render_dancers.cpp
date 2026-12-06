@@ -955,6 +955,28 @@ TEST_CASE("dancers: the camera drone's view costs little at 1920x1080") {
     const double a = avg(plain), b = avg(with);
     MESSAGE("stage alone " << a << " ms, with the drone and its view " << b << " ms");
     CHECK(b - a < 2.0);
+    // The dancers' reflections in its view (DancerStage::droneReflections; Peter 2026-12-06: what do they cost?), in
+    // the picture in picture and swapped (its view the whole frame). Best of three runs each, so contention shows less.
+    CHECK(with.droneReflections);  // on to start (Peter 2026-12-06)
+    render::DancerStage none = with;
+    none.droneReflections = false;
+    render::DancerStage refl = with;
+    render::DancerStage sw = none;
+    sw.droneSwap = true;
+    render::DancerStage swRefl = with;
+    swRefl.droneSwap = true;
+    REQUIRE(with.reflection > 0.0f);
+    auto best = [&](const render::DancerStage& s) {
+        double m = 1e9;
+        for (int k = 0; k < 3; ++k) m = std::min(m, avg(s));
+        return m;
+    };
+    const double pip = best(none), pipR = best(refl), full = best(sw), fullR = best(swRefl);
+    MESSAGE("drone reflections: picture in picture " << pip << " -> " << pipR << " ms (+" << pipR - pip
+                                                     << "), swapped " << full << " -> " << fullR << " ms (+"
+                                                     << fullR - full << ")");
+    CHECK(pipR - pip < 1.0);
+    CHECK(fullR - full < 2.0);
     out->release();
     q->release();
 }
@@ -2255,7 +2277,18 @@ render::BubbleGpu prismAt(render::DancerStage& st, int W, int H, double beats, d
     }
     p.streaks(fst, st.fx.streaks);
     p.lights(st.fx.lights);
-    return render::prismGemGpu(st.cam, p.gem(), W, H);
+    const render::BubbleGpu g = render::prismGemGpu(st.cam, p.gem(), W, H);
+    // Projected by hand (the drone's view uses this): the same instance.
+    const engine::dance::V3 s = engine::projectStage(st.cam, p.gem().center),
+                            up = engine::projectStage(st.cam, p.gem().center + engine::dance::V3{0, p.gem().radius, 0});
+    const render::BubbleGpu h = render::prismGemGpuAt(p.gem(), s.x * W, s.y * H, std::hypot((up.x - s.x) * W, (up.y - s.y) * H),
+                                                      engine::dance::length(p.gem().center - st.cam.eye));
+    for (int k = 0; k < 4; ++k) {
+        CHECK(h.a[k] == g.a[k]);
+        CHECK(h.o[k] == g.o[k]);
+        CHECK(h.f[k] == g.f[k]);
+    }
+    return g;
 }
 // The stage, then the diamond over it (hidden where the stage is nearer). GPU ms of both.
 double encodePrism(render::DancerPipeline& p, render::BubblePipeline& gems, MTL::CommandQueue* q, MTL::Texture* out,

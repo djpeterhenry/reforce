@@ -84,6 +84,9 @@ struct BubbleOcclusion {
 // instance (a round brilliant cut from diamond, upright: its table up, tipped towards the camera, turning about its
 // own axis; lit from inside by g.flare) for an output W x H px seen by the stage camera. a[2] 0: not drawn.
 BubbleGpu prismGemGpu(const engine::StageCamera& cam, const engine::stagefx::PrismGem& g, double W, double H);
+// The same, already projected (another camera's view, e.g. the drone's): its center and radius in pixels, its distance
+// from that camera's eye.
+BubbleGpu prismGemGpuAt(const engine::stagefx::PrismGem& g, double x, double y, double r, float d);
 
 class BubblePipeline {
 public:

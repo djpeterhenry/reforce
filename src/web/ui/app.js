@@ -2297,7 +2297,7 @@
         </div>
         <div class="dn-grid two">
           <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself stay as they are, in your color. During a drop run its Lasers / Sheets button is lit with a dashed edge: pressing it turns them off (and pressing again turns them on by hand) (beatset laserdrops; not saved)">On drops</button>
-          <button class="toggle" id="dnPrism" aria-pressed="false" title="Lasers through a prism: a big diamond comes down over the dancers and hangs there, turning slowly and glinting. Every drop, white laser beams converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4. Through a build one beam hunts for it and finds it at the top. Off: it goes back up. Also a drop look (On drops · one at random, in CO₂, sparks &amp; flames) for a diamond that drops in just for that drop (beatset prism; not saved)">Prism</button>
+          <button class="toggle" id="dnPrism" aria-pressed="false" title="Lasers through a prism: a big diamond comes down over the dancers and hangs there, turning slowly and glinting. Every drop, white laser beams converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4. Through a build one beam hunts for it and finds it at the top. Off: it goes back up. Also a drop look (On drops · one at random, in CO₂, sparks &amp; flames) for a diamond that drops in just for that drop (beatset prism; saved)">Prism</button>
         </div>
         <label class="field compact dn-pick" title="The lasers' color: one color, or RGB (the left projector red, the middle green, the right blue). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
           <span>Color</span><select id="dnLaserColor">
@@ -2638,7 +2638,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPrism']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase']) {  // (Prism: saved, so always pressable)
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
