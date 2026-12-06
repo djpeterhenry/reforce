@@ -294,6 +294,10 @@ void Settings::apply(const PrefsTable& t) {
     guestsKey = t.string("reforce.Guests.Key", guestsKey);
     guestsBlocked = t.string("reforce.Guests.Blocked", guestsBlocked);
     guestsMinutes = std::clamp(t.number("reforce.Guests.Minutes", guestsMinutes), 1.0, 240.0);
+    {
+        const std::string hs = t.string("reforce.Guests.HeartStyle", guestsHeartStyle);
+        guestsHeartStyle = hs == "soap" || hs == "random" ? hs : "gem";
+    }
     dancerMsaa = int(t.number("reforce.Dancer.Msaa", dancerMsaa));
     contentDir = t.string("reforce.ContentDir", contentDir);
     linkEnabled = t.flag("reforce.Link.Enabled", linkEnabled);

@@ -334,6 +334,7 @@ struct RhythmState {
     std::string danceRandom = "all";  // reforce.Dancer.RandomStyles (beatset dancerandom)
     bool guests = false;              // reforce.Guests.Enabled (beatset guests)
     double guestMinutes = 30;         // reforce.Guests.Minutes (beatset guestminutes)
+    std::string guestHeartStyle = "gem";  // reforce.Guests.HeartStyle (beatset heartstyle): gem | soap | random
     bool danceHidden = false;         // beatset dancehide (session only)
     bool danceBall = false;           // beatset mirrorball (session only)
     bool danceFog = false;            // beatset fog (session only)
@@ -350,6 +351,8 @@ struct RhythmState {
     bool danceSheets = false;         // beatset sheets (session only)
     bool danceLasersByDrop = false;   // ... on because of a drop (off at the end of its run)
     bool danceSheetsByDrop = false;
+    bool dancePrism = false;          // beatset prism (session only): the diamond hangs, every drop fires it
+    bool dancePrismFiring = false;    // ... its moment running (a drop's, or the Prism drop look's)
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)

@@ -1432,9 +1432,263 @@ void Pyro::lights(std::vector<SparkLight>& out) const {
     }
 }
 
+// ---- lasers through a prism (Peter 2026-12-05)
+
+dance::Rgb spectral(float u) {
+    // Seven laser-like stops, red to violet, each about as bright to the eye as the next (green and yellow a little
+    // held back, blue and violet a little pushed: they read dim next to the rest).
+    static const dance::Rgb kStops[kPrismColors] = {{1.0f, 0.06f, 0.04f}, {1.0f, 0.42f, 0.0f}, {0.95f, 0.88f, 0.0f},
+                                                    {0.1f, 1.0f, 0.12f},  {0.0f, 0.8f, 1.0f},  {0.12f, 0.28f, 1.0f},
+                                                    {0.62f, 0.12f, 1.0f}};
+    if (!std::isfinite(u)) u = 0.0f;
+    const float x = std::clamp(u, 0.0f, 1.0f) * float(kPrismColors - 1);
+    const int i = std::min(int(x), kPrismColors - 2);
+    const float f = x - float(i);
+    const dance::Rgb a = kStops[i], b = kStops[i + 1];
+    return {a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f};
+}
+
+void Prism::fire() {
+    if (!run_) ++fired_;
+    run_ = true;
+    runStart_ = beat_;
+    flash_ = 1.0f;
+    if (!want_) byDrop_ = true;
+    // Not there yet: it drops in fast, the beams finding it on the way down.
+    if (down_ < 0.95f) fast_ = true;
+    // The drop spins it up (step: a turn every kPrismDropTurnBeats, easing back to its quiet turn).
+    pendingSpin_ = true;
+}
+
+void Prism::clear() {
+    want_ = false;
+    byDrop_ = false;
+    run_ = false;
+}
+
+void Prism::step(double dt, double beat, double beatsPerSecond, double build, const Stage& st, bool ballUp) {
+    dt = std::clamp(dt, 0.0, 0.25);
+    const double bps = beatsPerSecond > 0 ? beatsPerSecond : 2.0;
+    const bool beatLine = beatSeen_ && crossed(lastBeat_, beat, 1.0);
+    lastBeat_ = beat;
+    beatSeen_ = true;
+    beat_ = beat;
+    time_ += dt;
+    if (pendingSpin_) {
+        spinRate_ = std::max(spinRate_, 2.0 * kPi * bps / kPrismDropTurnBeats);
+        pendingSpin_ = false;
+    }
+
+    // The moment: full for kPrismFullBeats, then fading out by kPrismBeats; a punch on every beat.
+    if (run_ && beat - runStart_ >= kPrismBeats) {
+        run_ = false;
+        if (!want_) byDrop_ = false;
+    }
+    float target = 0.0f;
+    if (run_) {
+        const double e = std::max(0.0, beat - runStart_);
+        const float env = e < kPrismFullBeats ? 1.0f
+                                              : 1.0f - smoother(float((e - kPrismFullBeats) / (kPrismBeats - kPrismFullBeats)));
+        const double ph = beat - std::floor(beat);
+        target = env * (0.72f + 0.4f * float(std::exp(-ph * 5.0)));
+    }
+    if (beatLine && run_) flash_ = std::max(flash_, 0.25f);
+    // Snaps on (60 ms), fades out quicker than it builds (a cut moment's beams go in a quarter second).
+    if (target > blaze_) blaze_ = std::min(target, blaze_ + float(dt / 0.06));
+    else blaze_ = std::max(target, blaze_ - float(dt / (run_ ? 0.18 : 0.25)));
+    flash_ *= float(std::exp(-dt / 0.35));
+
+    // Down while on, firing or brought in by a drop; up after.
+    const bool down = want_ || byDrop_ || run_;
+    if (down) down_ = std::min(1.0f, down_ + float(dt / (fast_ ? 0.45 : 2.8)));
+    else {
+        down_ = std::max(0.0f, down_ - float(dt / 2.5));
+        fast_ = false;
+    }
+    if (down_ >= 1.0f) fast_ = false;
+
+    // A build: a single beam from the middle projector hunting for it, finding it at the top of the build (only while
+    // it hangs there and is not firing).
+    build_ = float(std::clamp(std::isfinite(build) ? build : 0.0, 0.0, 1.0));
+    const float searchTo = (!run_ && down_ >= 0.99f && build_ > 0.02f) ? smoother(std::min(1.0f, build_ / 0.95f)) : 0.0f;
+    if (searchTo > search_) search_ = std::min(searchTo, search_ + float(dt / 0.4));
+    else search_ = std::max(searchTo, search_ - float(dt / (run_ ? 0.05 : 0.6)));
+
+    // Turning: one turn every kPrismTurnBeats quiet; the drop's fast spin eases back over about two bars.
+    const double quiet = 2.0 * kPi * bps / kPrismTurnBeats;
+    spinRate_ += (quiet - spinRate_) * std::min(1.0, dt / 2.2);
+    spin_ = std::fmod(spin_ + spinRate_ * dt, 2.0 * kPi);
+
+    // Where it hangs: over the back of the floor, in the middle (to the right while the mirror ball hangs there).
+    const float top = st.ceiling + kPrismRadius + 0.4f;
+    const float hang = std::min(st.hangY - 0.2f, st.ceiling - kPrismRadius - 0.3f);
+    float e = smoother(down_);
+    if (fast_) e = 1.0f - (1.0f - down_) * (1.0f - down_) * (1.0f - down_);  // drops in, slowing as it arrives
+    const float wantX = ballUp ? 0.58f * st.halfWidthAt(kPrismZ) : 0.0f;
+    if (down_ <= 0.0f) center_.x = wantX;
+    else center_.x += (wantX - center_.x) * float(std::min(1.0, dt / 1.2));
+    const float bob = 0.025f * float(std::sin(2.0 * kPi * beat / 8.0));
+    center_.y = top + (hang - top) * e + bob * e;
+    center_.z = kPrismZ;
+
+    // Where the beams come from: the lasers' three projectors at the back, two low at the front corners and two out at
+    // the sides, level with it.
+    const float zp = st.wallZ + 0.3f;
+    const float wp = st.halfWidthAt(zp) * 0.55f;
+    proj_[0] = {-wp, 1.55f, zp};
+    proj_[1] = {0.0f, 1.85f, zp};
+    proj_[2] = {wp, 1.55f, zp};
+    const float zf = 1.3f, wf = st.halfWidthAt(zf) * 0.98f;
+    proj_[3] = {-wf, 0.04f, zf};
+    proj_[4] = {wf, 0.04f, zf};
+    const float ws = st.halfWidthAt(kPrismZ) * 1.05f;
+    proj_[5] = {-ws, center_.y - 0.25f, kPrismZ + 0.2f};
+    proj_[6] = {ws, center_.y - 0.25f, kPrismZ + 0.2f};
+}
+
+PrismGem Prism::gem() const {
+    PrismGem g;
+    g.center = center_;
+    g.spin = float(spin_);
+    const float hit = search_ > 0.92f ? (search_ - 0.92f) / 0.08f : 0.0f;
+    g.flare = std::min(1.4f, 0.1f + blaze_ * 0.6f + flash_ * 0.4f + 0.3f * hit);
+    g.opacity = std::clamp(down_ * 6.0f, 0.0f, 1.0f);
+    return g;
+}
+
+namespace {
+// Where a beam from o along unit d ends: on the floor or the wall of visuals (hit), else in the air short of the
+// camera (faded out there).
+float beamEnd(const Stage& st, const V3& o, const V3& d, bool& hit) {
+    float t = 14.0f;
+    hit = false;
+    if (d.y < -1e-4f && -o.y / d.y < t) {
+        t = -o.y / d.y;
+        hit = true;
+    }
+    if (d.z < -1e-4f && (st.wallZ - o.z) / d.z < t) {
+        t = (st.wallZ - o.z) / d.z;
+        hit = true;
+    }
+    if (d.z > 1e-4f && (st.eyeZ - 2.5f - o.z) / d.z < t) {
+        t = (st.eyeZ - 2.5f - o.z) / d.z;
+        hit = false;
+    }
+    return t;
+}
+}  // namespace
+
+void Prism::streaks(const Stage& st, std::vector<Streak>& out) const {
+    if (down_ <= 0.0f) return;
+    const V3 c = center_;
+    const float R = kPrismRadius;
+    const dance::Rgb white{0.86f, 0.93f, 1.0f};
+    auto line = [&](V3 a, V3 b, dance::Rgb col, float bright, bool fade, float w0, float w1) {
+        Streak s;
+        s.kind = Streak::Laser;
+        s.a = a;
+        s.b = b;
+        s.widthA = w0;
+        s.widthB = w1;
+        s.color = col;
+        s.bright = bright;
+        s.fadeEnd = fade;
+        out.push_back(s);
+    };
+    auto dot = [&](V3 p, dance::Rgb col, float bright, float w) {
+        Streak s;
+        s.kind = Streak::Dot;
+        s.a = s.b = p;
+        s.widthA = s.widthB = w;
+        s.color = col;
+        s.bright = bright;
+        out.push_back(s);
+    };
+    // The fans of rainbow beams: each leaves the diamond split into the spectrum, the colors spreading apart; the
+    // fans turn with it. `level`: how bright; `fans`: how many.
+    auto fans = [&](float level, int count) {
+        const float spread = 0.075f + 0.045f * std::min(1.0f, level);
+        for (int k = 0; k < count; ++k) {
+            const std::uint64_t h = mix64(0x707269736dull + std::uint64_t(k));
+            const float r0 = float(h >> 40) / float(1u << 24), r1 = float((h >> 16) & 0xffffff) / float(1u << 24);
+            const double yaw = spin_ + 2.0 * kPi * (k + 0.35 * r0) / kPrismBundles;
+            // Mostly down onto the floor and the wall, every third out over the heads.
+            const double pitch = k % 3 == 2 ? 0.05 + 0.3 * r1 : -0.85 + 0.6 * r1;
+            const float kb = level * (1.0f + 0.45f * r0);
+            for (int i = 0; i < kPrismColors; ++i) {
+                const float u = float(i) / float(kPrismColors - 1);
+                const double dy = (u - 0.5f) * spread;
+                const double p = pitch + 0.3 * dy;
+                const V3 d{float(std::sin(yaw + dy) * std::cos(p)), float(std::sin(p)), float(std::cos(yaw + dy) * std::cos(p))};
+                const V3 o = c + d * (R * 0.75f);
+                bool hit = false;
+                const float t = beamEnd(st, o, d, hit);
+                const dance::Rgb col = spectral(u);
+                line(o, o + d * t, col, kb, !hit, 0.007f, 0.007f + 0.0025f * t);
+                if (hit) dot(o + d * t, col, kb * 0.75f, 0.03f);
+            }
+        }
+    };
+    // Quiet: a faint light inside it (the gem drawn over it makes it glint as it turns).
+    dot(c, white, 0.18f, R * 1.2f);
+    if (blaze_ > 0.001f) {
+        // In: white beams from every projector, converging on it (ending at its surface).
+        for (int p = 0; p < kPrismSources; ++p) {
+            const V3 to = c - proj_[p];
+            const float len = dance::length(to);
+            if (len < R) continue;
+            const V3 d = to * (1.0f / len);
+            const float k = blaze_ * (p == 1 ? 1.8f : 1.6f);
+            line(proj_[p], proj_[p] + d * (len - R * 0.6f), white, k, false, 0.012f, 0.012f);
+            if (p < 3) dot(proj_[p], white, k * 0.7f, 0.03f);  // the aperture (the others out of the picture)
+        }
+        // Where they meet: a white blaze (the gem drawn over it refracts it).
+        dot(c, white, blaze_ * 1.3f + flash_ * 0.6f, R * 1.6f);
+        dot(c, white, blaze_ * 0.35f, R * 5.0f);
+        fans(blaze_, kPrismBundles);
+    }
+    if (search_ > 0.001f) {
+        // The build's beam: hunting round it, closing in as the build rises; found, one faint fan leaves it.
+        const V3 to = c - proj_[1];
+        const float len = dance::length(to);
+        V3 d = to * (1.0f / std::max(len, 1e-3f));
+        const float miss = std::pow(1.0f - search_, 1.6f) * 0.9f;
+        const double a = time_ * 2.3;
+        // (circling round it, never across it until found)
+        const float yaw = std::atan2(d.x, d.z) + miss * float(std::cos(a));
+        const float pitch = std::asin(std::clamp(d.y, -1.0f, 1.0f)) + 0.8f * miss * float(std::sin(a));
+        d = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+        const float k = 0.45f + 0.55f * search_;
+        if (miss < 0.02f) {
+            line(proj_[1], proj_[1] + d * (len - R * 0.6f), white, k, false, 0.008f, 0.008f);
+            dot(c, white, 0.7f * k, R * 1.4f);
+            fans(0.4f * (1.0f - miss / 0.02f), 3);
+        } else {
+            bool hit = false;
+            const float t = beamEnd(st, proj_[1], d, hit);
+            line(proj_[1], proj_[1] + d * t, white, k, !hit, 0.008f, 0.008f + 0.004f * t);
+            if (hit) dot(proj_[1] + d * t, white, 0.7f * k, 0.035f);
+        }
+        dot(proj_[1], white, 0.6f * k, 0.03f);
+    }
+}
+
+void Prism::lights(std::vector<SparkLight>& out) const {
+    if (blaze_ <= 0.002f) return;
+    // White from the diamond, washing slowly through the spectrum as it turns.
+    SparkLight l;
+    l.p = center_;
+    l.level = std::min(1.5f, blaze_ * 1.1f + flash_ * 0.4f);
+    const dance::Rgb h = spectral(float(std::fmod(spin_ / (2.0 * kPi) * 2.0, 1.0)));
+    l.color = {0.55f + 0.45f * h.r, 0.55f + 0.45f * h.g, 0.55f + 0.45f * h.b};
+    l.falloff = 0.9f;
+    out.push_back(l);
+}
+
 // ---- drop looks
 namespace {
-constexpr const char* kDropLookNames[kDropLookCount] = {"co2", "sparks", "co2sparks", "co2chase", "flames", "flamechase"};
+constexpr const char* kDropLookNames[kDropLookCount] = {"co2", "sparks", "co2sparks", "co2chase", "flames", "flamechase",
+                                                             "prism"};
 }  // namespace
 
 const char* dropLookName(DropLook l) {

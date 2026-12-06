@@ -105,7 +105,7 @@ vertex BubOut bubble_vs(uint vid [[vertex_id]], uint iid [[instance_id]], consta
     const float2 corner[6] = {float2(-1, -1), float2(1, -1), float2(-1, 1), float2(-1, 1), float2(1, -1), float2(1, 1)};
     const float dev = abs(b.m.x) + abs(b.m.y) + abs(b.m.z) + abs(b.m.w);
     float ext = b.a.z * (1.0f + dev) + 2.0f;
-    if (P.kind == 1) ext = b.a.z * (1.0f + 0.1f * b.m.z) * 1.25f + 3.0f;
+    if (P.kind == 1) ext = b.a.z * (1.0f + 0.1f * b.m.z) * (b.h.w > 0.5f ? 1.4f : 1.25f) + 3.0f;  // a pavilion turned
     if (b.h.z > 0.0f) ext = max(ext, length(b.h.xy) + 2.0f);  // half of a heart reaches down to its point
     const float2 local = corner[vid] * ext;
     const float2 px = b.a.xy + local;
@@ -199,23 +199,104 @@ static float sdRuby(float3 P) {
     const float2 w = float2(sd2 + 0.07f, abs(P.z) - h);
     return min(max(w.x, w.y), 0.0f) + length(max(w, 0.0f)) - 0.07f;
 }
-static float3 rubyNormal(float3 P) {
+
+// ---- other cuts (Shape, engine::bubbles::Cut; Peter 2026-12-05): a 2D outline (y up, centered, about the heart's
+// size) made into a stone with a shallow crown and a flat table in front and a deeper pavilion behind, pointed towards
+// the middle (so light bounces round inside, as in a cut gem). Inigo Quilez's 2D distances.
+static float sdUnevenCapsule(float2 p, float r1, float r2, float h) {
+    p.x = abs(p.x);
+    const float b = (r1 - r2) / h, a = sqrt(1.0f - b * b), k = dot(p, float2(-b, a));
+    if (k < 0.0f) return length(p) - r1;
+    if (k > a * h) return length(p - float2(0.0f, h)) - r2;
+    return dot(p, float2(a, b)) - r1;
+}
+static float sdVesica(float2 p, float r, float d) {
+    p = abs(p);
+    const float b = sqrt(r * r - d * d);
+    return ((p.y - b) * d > p.x * b) ? length(p - float2(0.0f, b)) : length(p - float2(-d, 0.0f)) - r;
+}
+static float sdStar5(float2 p, float r, float rf) {
+    const float2 k1 = float2(0.809016994375f, -0.587785252292f), k2 = float2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0f * max(dot(k1, p), 0.0f) * k1;
+    p -= 2.0f * max(dot(k2, p), 0.0f) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    const float2 ba = rf * float2(-k1.y, k1.x) - float2(0.0f, 1.0f);
+    const float h = clamp(dot(p, ba) / dot(ba, ba), 0.0f, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+// The outline of cut c (1 round, 2 oval, 3 pear, 4 emerald (a step cut's octagon), 5 marquise, 6 star).
+static float sdOutline(float2 p, int c) {
+    if (c == 2) {  // oval, upright: a scaled circle (close enough to a distance for a gem's rounded edge)
+        const float2 ab = float2(0.47f, 0.64f);
+        return (length(p / ab) - 1.0f) * min(ab.x, ab.y);
+    }
+    if (c == 3) return sdUnevenCapsule(p - float2(0.0f, -0.24f), 0.40f, 0.03f, 0.84f);  // pear, point up
+    if (c == 4) {  // emerald cut: a rectangle with its corners cut off
+        const float2 q = abs(p) - float2(0.42f, 0.58f);
+        const float box = length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f);
+        return max(box, (abs(p.x) + abs(p.y) - (0.42f + 0.58f - 0.17f)) * 0.70710678f);
+    }
+    if (c == 5) return sdVesica(p, 0.80f, 0.47f);  // marquise: pointed at both ends
+    if (c == 6) return sdStar5(p - float2(0.0f, -0.04f), 0.64f, 0.52f);
+    return length(p) - 0.58f;  // round
+}
+static float sdGem(float3 P, int c) {
+    if (c <= 0) return sdRuby(P);
+    const float sd2 = sdOutline(P.xy, c);
+    const float in = saturate(-sd2);
+    float hf, hb;
+    if (c == 4) {
+        // An emerald (step) cut: bands running round parallel to the outline, each flatter than the last (three on the
+        // crown up to a wide table, three on the pavilion down to a keel); the outline's straight sides make each band
+        // a flat facet.
+        hf = min(0.03f + min(in, 0.05f) * 1.0f + clamp(in - 0.05f, 0.0f, 0.05f) * 0.6f +
+                     clamp(in - 0.10f, 0.0f, 0.05f) * 0.3f, 0.125f);
+        hb = 0.03f + min(in, 0.08f) * 1.2f + clamp(in - 0.08f, 0.0f, 0.10f) * 0.8f + max(in - 0.18f, 0.0f) * 0.5f;
+    } else if (c == 6) {
+        // A star: ridged arms (the outline's straight edges), a small table in the middle.
+        hf = min(0.05f + 0.55f * in, 0.15f);
+        hb = min(0.05f + 1.10f * in, 0.34f);
+    } else {
+        // Brilliants (round, oval, pear, marquise): a crown sloping up to a table about half the stone's width, a
+        // deep pavilion to a point (or a keel), so light coming in through the table bounces round inside.
+        hf = min(0.03f + 0.60f * in, 0.17f);
+        hb = min(0.03f + 0.85f * in, 0.45f);
+    }
+    const float2 w = float2(sd2 + 0.04f, P.z > 0.0f ? P.z - hf : -P.z - hb);
+    return (min(max(w.x, w.y), 0.0f) + length(max(w, 0.0f))) * 0.8f - 0.04f;
+}
+static float3 rubyNormal(float3 P, int c) {
     const float e = 0.002f;
     const float2 k = float2(1.0f, -1.0f);
-    const float3 n = normalize(k.xyy * sdRuby(P + k.xyy * e) + k.yyx * sdRuby(P + k.yyx * e) +
-                               k.yxy * sdRuby(P + k.yxy * e) + k.xxx * sdRuby(P + k.xxx * e));
-    // Facets: the nearest of 40 directions spread evenly over the sphere (a Fibonacci spiral).
+    const float3 n = normalize(k.xyy * sdGem(P + k.xyy * e, c) + k.yyx * sdGem(P + k.yyx * e, c) +
+                               k.yxy * sdGem(P + k.yxy * e, c) + k.xxx * sdGem(P + k.xxx * e, c));
+    // A step cut: its facets are flat already.
+    if (c == 4) return n;
+    if (c > 0 && c != 6) {
+        // Brilliants: the slopes broken into facets round the stone (16 on the crown, 8 wider ones on the pavilion,
+        // turned half a facet), the table and the girdle as they are.
+        const float sectors = n.z >= 0.0f ? 16.0f : 8.0f;
+        const float step = 6.2831853f / sectors;
+        const float off = n.z >= 0.0f ? 0.0f : 0.5f * step;
+        const float rxy = length(n.xy);
+        if (rxy < 0.05f || rxy > 0.97f) return n;
+        const float a = (floor((atan2(n.y, n.x) - off) / step) + 0.5f) * step + off;
+        return normalize(float3(rxy * cos(a), rxy * sin(a), n.z));
+    }
+    // The heart (and the star): facets, the nearest of 40 directions spread evenly over the sphere (a Fibonacci spiral).
     float best = -2.0f;
     float3 f = n;
     for (int i = 0; i < 40; ++i) {
         const float z = 1.0f - (float(i) + 0.5f) * (2.0f / 40.0f);
         const float r = sqrt(max(1.0f - z * z, 0.0f));
         const float a = float(i) * 2.39996323f;
-        const float3 c = float3(r * cos(a), r * sin(a), z);
-        const float dd = dot(n, c);
+        const float3 v = float3(r * cos(a), r * sin(a), z);
+        const float dd = dot(n, v);
         if (dd > best) {
             best = dd;
-            f = c;
+            f = v;
         }
     }
     return normalize(mix(n, f, 0.9f));
@@ -230,23 +311,44 @@ static float3 toScreen(float3 v, float4 c) {
     const float3 a = float3(c.x * v.x + c.y * v.z, v.y, -c.y * v.x + c.x * v.z);
     return float3(c.z * a.x - c.w * a.y, c.w * a.x + c.z * a.y, a.z);
 }
+// Upright (o.z > .5: the stage's prism, a diamond hanging with its table up; o.w its tip towards the viewer): the
+// stone's own axis (z, through the table) up the picture, tipped towards the viewer, turned about it by c.xy (the
+// spin). Otherwise as above.
+static float3 toGem(float3 v, float4 c, float4 o) {
+    if (o.z < 0.5f) return toHeart(v, c);
+    const float ct = cos(o.w), st = sin(o.w);
+    const float3 ez = float3(0.0f, ct, st), ey = float3(0.0f, st, -ct);
+    const float3 gx = c.x * float3(1.0f, 0.0f, 0.0f) + c.y * ey, gy = -c.y * float3(1.0f, 0.0f, 0.0f) + c.x * ey;
+    return float3(dot(v, gx), dot(v, gy), dot(v, ez));
+}
+static float3 fromGem(float3 v, float4 c, float4 o) {
+    if (o.z < 0.5f) return toScreen(v, c);
+    const float ct = cos(o.w), st = sin(o.w);
+    const float3 ez = float3(0.0f, ct, st), ey = float3(0.0f, st, -ct);
+    const float3 gx = c.x * float3(1.0f, 0.0f, 0.0f) + c.y * ey, gy = -c.y * float3(1.0f, 0.0f, 0.0f) + c.x * ey;
+    return v.x * gx + v.y * gy + v.z * ez;
+}
 
 static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& P, texture2d<float> frame,
                         texture2d<float> dist) {
     const float R = b.a.z * (1.0f + 0.07f * b.m.z);  // the heartbeat swells it
+    const int cut = int(b.h.w + 0.5f);
+    const float ior = b.f.x > 1.0f ? b.f.x : 1.76f, disp = b.f.y;
+    // A pale stone (diamond) lets nearly everything through: little colored glow of its own.
+    const float tinted = 1.0f - min(b.h.r, min(b.h.g, b.h.b));
     const float S = 1.8f * R;                         // px per heart unit
     const float alpha = b.a.w * P.opacity * unhidden(b, 0.0f, uv, P, dist);
     // The heart's turn (about its vertical axis) and rock (in the picture), applied to the ray (screen: x right, y up,
     // z towards the viewer; orthographic).
     const float cy = cos(b.m.x), sy = sin(b.m.x), cr = cos(b.m.y), sr = sin(b.m.y);
     const float4 rot = float4(cy, sy, cr, sr);
-    float3 ro = toHeart(float3(d.x / S, -d.y / S, 1.5f), rot);
-    const float3 rd = toHeart(float3(0.0f, 0.0f, -1.0f), rot);
+    float3 ro = toGem(float3(d.x / S, -d.y / S, 1.5f), rot, b.o);
+    const float3 rd = toGem(float3(0.0f, 0.0f, -1.0f), rot, b.o);
     // To the surface (a little cautious: the thickness isn't an exact distance).
     float t = 0.0f, closest = 1e9f;
     bool hit = false;
     for (int i = 0; i < 64; ++i) {
-        const float sd = sdRuby(ro + rd * t);
+        const float sd = sdGem(ro + rd * t, cut);
         closest = min(closest, sd);
         if (sd < 0.0005f) {
             hit = true;
@@ -262,8 +364,8 @@ static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& 
         return float4(mix(dst.rgb, dst.rgb * 0.4f + b.h.rgb * 0.1f, cov * alpha), dst.a);
     }
     const float3 p0 = ro + rd * t;
-    const float3 n0 = rubyNormal(p0);
-    const float eta = 1.0f / 1.76f;
+    const float3 n0 = rubyNormal(p0, cut);
+    const float eta = 1.0f / ior;
     // In: refract; through the stone to where it leaves; out (or a bounce inside, then out).
     float3 dir = refract(rd, n0, eta);
     if (dot(dir, dir) < 1e-6f) dir = reflect(rd, n0);
@@ -271,19 +373,19 @@ static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& 
     float len = 0.0f;
     float3 outDir = dir;
     float inner = 0.0f;
-    const float3 Lh = toHeart(normalize(float3(-0.45f, 0.55f, 0.7f)), rot);
+    const float3 Lh = toGem(normalize(float3(-0.45f, 0.55f, 0.7f)), rot, b.o);
     for (int bounce = 0; bounce < 2; ++bounce) {
         float s = 0.0f;
         for (int i = 0; i < 40; ++i) {
-            const float sd = sdRuby(q + dir * s);
+            const float sd = sdGem(q + dir * s, cut);
             if (sd > -0.0005f && s > 0.02f) break;
             s += max(-sd * 0.8f, 0.006f);
             if (s > 2.0f) break;
         }
         q += dir * s;
         len += s;
-        const float3 n1 = rubyNormal(q);
-        const float3 o = refract(dir, -n1, 1.76f);
+        const float3 n1 = rubyNormal(q, cut);
+        const float3 o = refract(dir, -n1, ior);
         inner += pow(saturate(dot(reflect(dir, -n1), Lh)), 30.0f);  // facets lit from inside
         if (dot(o, o) > 1e-6f) {
             outDir = o;
@@ -295,35 +397,46 @@ static float4 rubyHeart(BubI b, float2 d, float2 uv, float4 dst, constant BubP& 
     }
     // What it sees: the visuals behind, displaced by the ray's sideways travel and its way out (screen px), each color
     // a touch further than the last (dispersion).
-    const float3 travel = toScreen(q - p0, rot) * S;
-    const float3 os = toScreen(outDir, rot);
+    const float3 travel = fromGem(q - p0, rot, b.o) * S;
+    const float3 os = fromGem(outDir, rot, b.o);
     const float2 shift = float2(travel.x, -travel.y) + float2(os.x, -os.y) * (P.depthPx * 0.6f + 0.5f * R) * P.bend;
     constexpr sampler lin(filter::linear, mip_filter::linear, address::clamp_to_edge);
     float3 seen;
     seen.r = frame.sample(lin, uv + shift * 1.00f / P.size, level(0.5f)).r;
-    seen.g = frame.sample(lin, uv + shift * 1.03f / P.size, level(0.5f)).g;
-    seen.b = frame.sample(lin, uv + shift * 1.06f / P.size, level(0.5f)).b;
+    seen.g = frame.sample(lin, uv + shift * (1.0f + disp) / P.size, level(0.5f)).g;
+    seen.b = frame.sample(lin, uv + shift * (1.0f + 2.0f * disp) / P.size, level(0.5f)).b;
     seen = pow(seen, 2.2f);
     // Ruby: absorbs green and blue along the path (h: the stone's color, linear), so thick parts are deep red.
     const float3 sigma = -log(max(b.h.rgb, float3(0.002f))) * 1.3f;
     // (lit through from behind as well: a ruby glows even over dark visuals)
-    const float3 through = (seen * 1.5f + b.h.rgb * 0.22f) * exp(-sigma * len) + b.h.rgb * (0.10f + 0.6f * inner) +
+    const float3 through = (seen * 1.5f + b.h.rgb * 0.22f * tinted) * exp(-sigma * len) +
+                           b.h.rgb * (0.10f * tinted + 0.6f * inner) +
                            float3(1.0f, 0.75f, 0.78f) * 0.25f * inner * inner;
     // The surface: Fresnel (n 1.76: 7.6 % head on), the room and the soft light, and hard sparkles on the facets.
-    const float3 nS = toScreen(n0, rot);
+    const float3 nS = fromGem(n0, rot, b.o);
     const float3 Nsc = float3(nS.x, -nS.y, nS.z);  // y down, for the shared reflection
     const float3 Rv = float3(2.0f * Nsc.z * Nsc.xy, 2.0f * Nsc.z * Nsc.z - 1.0f);
     float win;
     const float3 env = lightAlong(Rv, uv, P, frame, win);
     const float cosI = saturate(nS.z);
-    const float F = 0.076f + 0.924f * pow(1.0f - cosI, 5.0f);
+    const float F0 = (ior - 1.0f) * (ior - 1.0f) / ((ior + 1.0f) * (ior + 1.0f));  // ruby 7.6 %, diamond 17 %
+    const float F = F0 + (1.0f - F0) * pow(1.0f - cosI, 5.0f);
     const float3 L1 = normalize(float3(-0.45f, -0.55f, 0.7f)), L2 = normalize(float3(0.55f, -0.25f, 0.8f));
     const float3 L3 = normalize(float3(0.1f, 0.6f, 0.8f));
     const float spark = pow(saturate(dot(Rv, L1)), 70.0f) * 7.0f + pow(saturate(dot(Rv, L2)), 40.0f) * 2.0f +
                         pow(saturate(dot(Rv, L3)), 50.0f) * 1.2f;
     float3 col = through * (1.0f - F) + F * (env + P.light.rgb * win) * 1.2f + P.light.rgb * spark;
-    // The drop's flare: the stone lights up from inside.
-    col += b.h.rgb * (1.3f * b.m.w) * (0.5f + inner) + float3(1.0f, 0.7f, 0.7f) * 0.6f * b.m.w * inner;
+    if (b.o.z > 0.5f) {
+        // The stage's prism, lit by the beams meeting in it: its fire, each facet flashing a color of the spectrum
+        // (where the light leaves it, turning as it turns), over a soft white glow.
+        const float hue = fract(dot(outDir, float3(2.1f, 1.3f, 1.7f)) * 1.3f + b.m.x * 0.5f);
+        const float3 fire = saturate(abs(fmod(hue * 6.0f + float3(0.0f, 4.0f, 2.0f), 6.0f) - 3.0f) - 1.0f);
+        const float flash = pow(0.5f + 0.5f * sin(dot(outDir, float3(9.0f, 7.0f, 5.0f)) + b.m.x * 3.0f), 4.0f);
+        col += b.m.w * (fire * (0.35f + 2.2f * inner) * flash * 1.6f + float3(0.9f, 0.95f, 1.0f) * (0.12f + 0.5f * inner));
+    } else {
+        // The drop's flare: the stone lights up from inside.
+        col += b.h.rgb * (1.3f * b.m.w) * (0.5f + inner) + float3(1.0f, 0.7f, 0.7f) * 0.6f * b.m.w * inner;
+    }
     col = pow(max(col, 0.0f), 1.0f / 2.2f);
     const float k = cov * alpha;
     float a = dst.a;
@@ -566,6 +679,36 @@ MTL::RenderCommandEncoder* pass(MTL::CommandBuffer* cmd, MTL::Texture* target, M
     return enc;
 }
 
+// The shader's parameters from a look (kind soap, nothing occluded).
+BubP bubParams(const BubbleLook& look, bool trackAlpha, float W, float H) {
+    auto fin = [](float v, float lo, float hi, float fb) { return std::isfinite(v) ? std::clamp(v, lo, hi) : fb; };
+    BubP p{};
+    p.size[0] = W;
+    p.size[1] = H;
+    p.iris = fin(look.iris, 0.0f, 3.0f, 1.0f);
+    p.swirl = fin(look.swirl, 0.0f, 3.0f, 1.0f);
+    p.drain = fin(look.drain, 0.0f, 4.0f, 1.0f);
+    p.bend = fin(look.bend, 0.0f, 4.0f, 1.0f);
+    p.spec = fin(look.spec, 0.0f, 4.0f, 1.0f);
+    p.rim = fin(look.rim, 0.0f, 3.0f, 1.0f);
+    p.depthPx = fin(look.depth, 0.0f, 4.0f, 0.3f) * H;
+    p.opacity = fin(look.opacity, 0.0f, 1.0f, 0.0f);
+    p.popSec = float(engine::bubbles::kPopSeconds);
+    p.opaque = trackAlpha && look.opaque ? 1 : 0;
+    // The light: white, tinted a little towards the ColorMap's color (linear, kept about as bright).
+    {
+        const float tint = fin(look.tint, 0.0f, 1.0f, 0.2f);
+        float c[3], mx = 1e-3f;
+        for (int k = 0; k < 3; ++k) {
+            c[k] = std::pow(fin(look.tintColor[k], 0.0f, 1.0f, 1.0f), 2.2f);
+            mx = std::max(mx, c[k]);
+        }
+        for (int k = 0; k < 3; ++k) p.light[k] = 1.0f + (c[k] / mx - 1.0f) * tint;
+        p.light[3] = 1.0f;
+    }
+    return p;
+}
+
 }  // namespace
 
 void filmReflectance(double nm, double cosI, double rgb[3]) {
@@ -598,8 +741,18 @@ BubbleGpu bubbleGpu(const engine::bubbles::Sim& sim, std::size_t i, const Bubble
     const double grow = std::clamp(b.grow, 0.0, 1.0);
     g.a[3] = float(std::min(1.0, grow / 0.35));
     if (sim.settings().kind == engine::bubbles::Kind::Ruby) {
-        // Ruby (sRGB .82, .04, .12 deep red; Tint pulls it towards the ColorMap's color).
-        const float base[3] = {0.82f, 0.04f, 0.12f};
+        // A gem: its stone's color (ruby: sRGB .82, .04, .12 deep red; Tint pulls it towards the ColorMap's color),
+        // refractive index and dispersion; its cut in h.w (the cut's number, engine::bubbles::Cut).
+        // A stone of its own (the guests' gems: blowGem) keeps its cut and gem; one that leaves fades out a little
+        // smaller (Sim::gemShown).
+        const engine::bubbles::GemOptics op = engine::bubbles::gemOptics(sim.gemOfStone(b));
+        const float* base = op.rgb;
+        g.h[3] = float(int(sim.cutOfStone(b)));
+        const double shown = sim.gemShown(b);
+        g.a[2] = float(std::max(0.5, r * H * (0.85 + 0.15 * shown)));
+        g.a[3] *= float(shown);
+        g.f[0] = op.ior;
+        g.f[1] = op.dispersion;
         const float tint = std::isfinite(look.tint) ? std::clamp(look.tint, 0.0f, 1.0f) : 0.0f;
         for (int k = 0; k < 3; ++k) {
             const float tc = std::isfinite(look.tintColor[k]) ? std::clamp(look.tintColor[k], 0.0f, 1.0f) : 1.0f;
@@ -703,46 +856,13 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
     bool any = spray && !sim.droplets().empty();
     for (std::size_t i = 0; i < sim.bubbles().size() && !any; ++i) any = drawn(i);
     if (!any) return;
-    const float W = float(width_), H = float(height_);
+    const float H = float(height_);
     // 1. The frame, copied with mips (the shift through the shell, the reflections).
-    {
-        MTL::RenderCommandEncoder* enc = pass(cmd, copy_, MTL::LoadActionDontCare, "bubbles copy");
-        enc->setRenderPipelineState(copyPso_);
-        enc->setFragmentTexture(output, 0);
-        enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
-        enc->endEncoding();
-        MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
-        blit->generateMipmaps(copy_);
-        blit->endEncoding();
-    }
-    auto fin = [](float v, float lo, float hi, float fb) { return std::isfinite(v) ? std::clamp(v, lo, hi) : fb; };
-    BubP p{};
-    p.size[0] = W;
-    p.size[1] = H;
-    p.iris = fin(look.iris, 0.0f, 3.0f, 1.0f);
-    p.swirl = fin(look.swirl, 0.0f, 3.0f, 1.0f);
-    p.drain = fin(look.drain, 0.0f, 4.0f, 1.0f);
-    p.bend = fin(look.bend, 0.0f, 4.0f, 1.0f);
-    p.spec = fin(look.spec, 0.0f, 4.0f, 1.0f);
-    p.rim = fin(look.rim, 0.0f, 3.0f, 1.0f);
-    p.depthPx = fin(look.depth, 0.0f, 4.0f, 0.3f) * H;
-    p.opacity = fin(look.opacity, 0.0f, 1.0f, 0.0f);
-    p.popSec = float(engine::bubbles::kPopSeconds);
-    p.opaque = trackAlpha && look.opaque ? 1 : 0;
+    copyFrame(cmd, output);
+    BubP p = bubParams(look, trackAlpha, float(width_), H);
     p.kind = int(sim.settings().kind);
     const bool occlude = occlusion && occlusion->dist && occlusion->at && occlusion->at->size() == sim.bubbles().size();
     p.occlude = occlude ? 1 : 0;
-    // The light: white, tinted a little towards the ColorMap's color (linear, kept about as bright).
-    {
-        const float tint = fin(look.tint, 0.0f, 1.0f, 0.2f);
-        float c[3], mx = 1e-3f;
-        for (int k = 0; k < 3; ++k) {
-            c[k] = std::pow(fin(look.tintColor[k], 0.0f, 1.0f, 1.0f), 2.2f);
-            mx = std::max(mx, c[k]);
-        }
-        for (int k = 0; k < 3; ++k) p.light[k] = 1.0f + (c[k] / mx - 1.0f) * tint;
-        p.light[3] = 1.0f;
-    }
     // 2. The bubbles straight over the frame (each reads what is under it), then the spray.
     MTL::RenderCommandEncoder* enc = pass(cmd, output, MTL::LoadActionLoad, "bubbles");
     enc->setRenderPipelineState(bubblePso_);
@@ -794,6 +914,68 @@ void BubblePipeline::encodeComposite(MTL::CommandBuffer* cmd, MTL::Texture* outp
         }
         flush();
     }
+    enc->endEncoding();
+}
+
+void BubblePipeline::copyFrame(MTL::CommandBuffer* cmd, MTL::Texture* output) {
+    MTL::RenderCommandEncoder* enc = pass(cmd, copy_, MTL::LoadActionDontCare, "bubbles copy");
+    enc->setRenderPipelineState(copyPso_);
+    enc->setFragmentTexture(output, 0);
+    enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+    enc->endEncoding();
+    MTL::BlitCommandEncoder* blit = cmd->blitCommandEncoder();
+    blit->generateMipmaps(copy_);
+    blit->endEncoding();
+}
+
+BubbleGpu prismGemGpu(const engine::StageCamera& cam, const engine::stagefx::PrismGem& g, double W, double H) {
+    BubbleGpu b{};
+    const engine::dance::V3 s = engine::projectStage(cam, g.center);
+    if (!std::isfinite(s.x) || !std::isfinite(s.y) || !(g.opacity > 0.0f) || !(g.radius > 0.0f)) return b;
+    // Its radius in pixels: the projection of a radius straight up at its center (the eye is about level with it).
+    const engine::dance::V3 up = engine::projectStage(cam, g.center + engine::dance::V3{0.0f, g.radius, 0.0f});
+    const double r = std::hypot((up.x - s.x) * W, (up.y - s.y) * H);
+    if (!std::isfinite(r) || r < 0.5) return b;
+    const engine::bubbles::GemOptics op = engine::bubbles::gemOptics(engine::bubbles::Gem::Diamond);
+    b.a[0] = float(s.x * W);
+    b.a[1] = float(s.y * H);
+    b.a[2] = float(r);
+    b.a[3] = std::clamp(g.opacity, 0.0f, 1.0f);
+    b.m[0] = std::isfinite(g.spin) ? std::fmod(g.spin, 6.2831853f) : 0.0f;
+    b.m[3] = std::isfinite(g.flare) ? std::clamp(g.flare, 0.0f, 1.5f) : 0.0f;
+    b.f[0] = op.ior;
+    b.f[1] = op.dispersion;
+    for (int k = 0; k < 3; ++k) b.h[k] = std::pow(op.rgb[k], 2.2f);
+    b.h[3] = float(int(engine::bubbles::Cut::Round));
+    const float d = engine::dance::length(g.center - cam.eye);
+    b.o[0] = std::isfinite(d) ? d : 0.0f;
+    b.o[1] = g.radius;
+    b.o[2] = 1.0f;  // upright
+    b.o[3] = std::isfinite(g.tilt) ? std::clamp(g.tilt, -1.5f, 1.5f) : 0.0f;
+    return b;
+}
+
+void BubblePipeline::encodeGems(MTL::CommandBuffer* cmd, MTL::Texture* output, const BubbleGpu* gems, std::size_t count,
+                                const BubbleLook& look, bool trackAlpha, MTL::Texture* dist) {
+    if (!output || !gems || !(look.opacity > 0)) return;
+    std::size_t n = 0;
+    BubbleGpu chunk[8];
+    for (std::size_t i = 0; i < count && n < 8; ++i)
+        if (gems[i].a[2] > 0.0f && gems[i].a[3] > 0.0f) chunk[n++] = gems[i];
+    if (n == 0) return;
+    copyFrame(cmd, output);
+    BubP p = bubParams(look, trackAlpha, float(width_), float(height_));
+    p.kind = int(engine::bubbles::Kind::Ruby);
+    p.occlude = dist ? 1 : 0;
+    MTL::RenderCommandEncoder* enc = pass(cmd, output, MTL::LoadActionLoad, "stage gems");
+    enc->setRenderPipelineState(bubblePso_);
+    enc->setVertexBytes(&p, sizeof(p), 1);
+    enc->setFragmentBytes(&p, sizeof(p), 1);
+    enc->setFragmentTexture(copy_, 0);
+    enc->setFragmentTexture(dist ? dist : copy_, 1);  // (copy_: bound, never read)
+    enc->setVertexBytes(chunk, n * sizeof(BubbleGpu), 0);
+    enc->setFragmentBytes(chunk, n * sizeof(BubbleGpu), 0);
+    enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6), NS::UInteger(n));
     enc->endEncoding();
 }
 

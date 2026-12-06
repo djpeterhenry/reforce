@@ -260,6 +260,7 @@ struct Settings {
     std::string guestsUrl;       // reforce.Guests.Url: the guest service (no built-in one: nothing polls until set)
     std::string guestsKey;       // reforce.Guests.Key: sent as "Authorization: Bearer KEY" when set (private)
     double guestsMinutes = 30;                // reforce.Guests.Minutes
+    std::string guestsHeartStyle = "gem";     // reforce.Guests.HeartStyle: what a guest's heart is, gem | soap | random (each send one or the other)
     std::string guestsBlocked;                // reforce.Guests.Blocked: guest ids never put on stage, comma separated: a guest dances this long per "I'm here"
     int dancerMsaa = 4;                       // reforce.Dancer.Msaa: 4 | 1
     std::string contentDir;                   // reforce.ContentDir: reforce's own content root (Packages/, Themes/,

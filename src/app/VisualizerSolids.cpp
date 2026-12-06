@@ -113,7 +113,8 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
     const auto mesh = engine::solidMesh(*cfg, &written);
     if (!mesh) {
         rlog("[reforce] Solid \"%s\": unknown Mesh \"%s\" (tetrahedron, cube, octahedron, dodecahedron, icosahedron, "
-             "sphere, torus, prism, rubik, fifteen, labyrinth, knight, soma, jigsaw, model, rain, fractal, hanoi, bubbles, shatter)\n",
+             "sphere, torus, prism, rubik, fifteen, labyrinth, knight, soma, jigsaw, model, rain, fractal, hanoi, bubbles, shatter, "
+             "kaleido)\n",
              label.c_str(), written.c_str());
         return false;
     }
@@ -150,6 +151,23 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
     if (*mesh == engine::MeshKind::Bubbles && !soap_) {
         rlog("[reforce] Solid \"%s\": bubbles are unavailable\n", label.c_str());
         return false;
+    }
+    if (*mesh == engine::MeshKind::Kaleido) {
+        if (!kaleido_) {
+            rlog("[reforce] Solid \"%s\": the kaleidoscope is unavailable\n", label.c_str());
+            return false;
+        }
+        // An unknown Kind or Gem refuses to start (before anything else makes room for it).
+        auto literal = [&](const char* key) {
+            const scene::CompiledKey* k = cfg->find(key);
+            return k ? k->text : std::string();
+        };
+        if (!engine::kaleido::parseKind(literal("KIND")) || !engine::kaleido::parseGem(literal("GEM"))) {
+            rlog("[reforce] Solid \"%s\": unknown Kind \"%s\" or Gem \"%s\" (Kind mirror, gem; Gem clear, ruby, "
+                 "sapphire, emerald, amethyst)\n",
+                 label.c_str(), literal("KIND").c_str(), literal("GEM").c_str());
+            return false;
+        }
     }
     const auto keepCfg = cfg;
     if (*mesh == engine::MeshKind::Shatter) {
@@ -278,6 +296,19 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
              "hold %.2f s\n",
              label.c_str(), c.impacts, c.impacts == 1 ? "" : "s", c.cycle,
              static_cast<unsigned long long>(run->shatterSeed()), slot, e.fade, e.hold);
+    } else if (*mesh == engine::MeshKind::Kaleido) {
+        const auto& e = run->envelope();
+        const auto& k = run->kaleidoSettings();
+        if (k.kind == engine::kaleido::Kind::Gem)
+            rlog("[reforce] Solid \"%s\" starts: kaleidoscope gem (%s, %d sectors), seed %llu, slot %d, fade %.2f s, "
+                 "hold %.2f s\n",
+                 label.c_str(), engine::kaleido::gemName(k.gem), k.cut, static_cast<unsigned long long>(k.seed), slot,
+                 e.fade, e.hold);
+        else
+            rlog("[reforce] Solid \"%s\" starts: kaleidoscope mirror (%d mirrors, %d wedge pairs), seed %llu, slot %d, "
+                 "fade %.2f s, hold %.2f s\n",
+                 label.c_str(), k.mirrors, k.mirrors == 2 ? k.segs : 3, static_cast<unsigned long long>(k.seed), slot,
+                 e.fade, e.hold);
     } else if (*mesh == engine::MeshKind::Fractal) {
         const engine::FractalSettings& fs = run->fractal();
         if (!fs.path) return false;  // (checked above)
@@ -470,6 +501,7 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
     hanoiDraws_.clear();
     soapDraws_.clear();
     shatterDraws_.clear();
+    kaleidoDraws_.clear();
     modelColorDraws_.clear();
     for (auto it = liveSolids_.begin(); it != liveSolids_.end();) {
         if (it->run->expired(t)) {
@@ -496,7 +528,7 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
         if (s.run->mesh() == engine::MeshKind::Model || s.run->mesh() == engine::MeshKind::Jigsaw ||
             s.run->mesh() == engine::MeshKind::Rain || s.run->mesh() == engine::MeshKind::Fractal ||
             s.run->mesh() == engine::MeshKind::Hanoi || s.run->mesh() == engine::MeshKind::Bubbles ||
-            s.run->mesh() == engine::MeshKind::Shatter) {
+            s.run->mesh() == engine::MeshKind::Shatter || s.run->mesh() == engine::MeshKind::Kaleido) {
             // models wear their own textures; the jigsaw, rain, bubbles, the shatter pane and the Tower of Hanoi show the
             // colorized frame; fractals are raymarched
             hanoi = hanoi || s.run->mesh() == engine::MeshKind::Hanoi;
@@ -696,6 +728,17 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
             if (sp.mesh == engine::MeshKind::Shatter) {
                 // Stepped every frame (the beat schedule), drawn by colorize over the frame (ShatterPipeline::encode).
                 if (shatter_ && sp.shatter && sp.opacity > 0) shatterDraws_.push_back({sp.shatter, sp.shatterLook});
+                continue;
+            }
+            if (sp.mesh == engine::MeshKind::Kaleido) {
+                // Stepped every frame (the turn), drawn by colorize right after the visuals (KaleidoPipeline::encode);
+                // a tinted gem takes the ColorMap's color at .8.
+                if (kaleido_ && sp.opacity > 0) {
+                    KaleidoDraw d{sp.kaleido, sp.kaleidoLook};
+                    const auto c = engine::colorAt(palette_, lut_, 0.8f);
+                    for (int k = 0; k < 3; ++k) d.look.tintColor[k] = c[std::size_t(k)];
+                    kaleidoDraws_.push_back(d);
+                }
                 continue;
             }
             if (!(sp.opacity > 0)) continue;

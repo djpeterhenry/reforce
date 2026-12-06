@@ -376,7 +376,8 @@ void Visualizer::startGuests(double t) {
         guestBubbles_.push_back({r, m.text, t});
     }
     // Requests (docs/guests.md): "bust" ("Bust a move") gives the guest's dancer two break routines with floor
-    // work), ignored for a guest not on the floor; "heart" floats a bubble heart up (stepGuestHearts); "leave" sends
+    // work), ignored for a guest not on the floor; "heart" floats a ruby heart up, a VIP's a diamond one (or a bubble
+    // heart: reforce.Guests.HeartStyle; stepGuestHearts); "leave" sends
     // their dancer off, waving (as Send off). Other kinds are ignored.
     for (const web::GuestRequest& q : batch.requests) {
         if (guestsOn_) guestTagged_[q.id] = nowMs;
@@ -393,8 +394,10 @@ void Visualizer::startGuests(double t) {
             if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), q.id) != guestsBlocked_.end()) continue;
             auto on = std::find_if(liveDancers_.begin(), liveDancers_.end(),
                                    [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
-            queueHearts(on == liveDancers_.end() ? nullptr : on->get());
-            rlog("[reforce] guest heart (%s)\n", on == liveDancers_.end() ? "from the corner" : (*on)->name().c_str());
+            const engine::DancerRun* run = on == liveDancers_.end() ? nullptr : on->get();
+            const bool vip = heartFromVip(q.id, run);
+            queueHearts(run, vip);
+            rlog("[reforce] guest heart (%s%s)\n", run ? run->name().c_str() : "from the corner", vip ? ", VIP" : "");
             continue;
         }
         if (!guestsOn_ || q.kind != "bust") continue;
@@ -981,29 +984,40 @@ bool stageAt(const engine::StageCamera& cam, double sx, double sy, float z, floa
 }
 }  // namespace
 
+bool Visualizer::heartFromVip(const std::string& guestId, const engine::DancerRun* run) const {
+    if (run && vipWanted(*run)) return true;
+    if (guestId.empty()) return false;
+    auto s = guestSocial_.find(guestId);
+    return s != guestSocial_.end() && s->second.vip;
+}
+
 void Visualizer::stepGuestHearts(double t) {
     heartWorld_.clear();
-    if (heartQueue_.empty() && !guestHearts_) return;
+    if (heartQueue_.empty() && !guestHearts_ && !guestGems_) return;
     const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
     const engine::bubbles::Preset preset = engine::bubbles::guestHearts();  // (every setting and reaction)
-    if (!guestHearts_) guestHearts_ = std::make_shared<engine::bubbles::Sim>(preset.settings, A, t);
+    const engine::bubbles::Preset gemPreset = engine::bubbles::guestGems();
     // Where each comes from: just above its dancer, else the lower right corner (a little scattered). In the stage's
     // 3D space (Peter 2026-11-28: "in the same 3D space as the dancers"): a heart is its dancer's size on screen (one
     // at the back smaller, rising slower) and keeps that dancer's stage depth (Bubble::tag), so it goes behind the
     // dancers nearer the camera and in front of the others (colorize: two passes). From the corner: front of stage.
     // Due now: the first of a send at once, the others kHeartGap apart (their dancer looked up again when they blow:
     // gone from the stage by then, from the corner).
-    std::vector<std::pair<const engine::DancerRun*, bool>> due;  // (its dancer, the first of its send)
+    struct Due {
+        const engine::DancerRun* run;  // its dancer
+        bool first, vip, gem;          // the first of its send; a VIP's; a gem
+    };
+    std::vector<Due> due;
     for (HeartDue& h : heartQueue_) {
         if (h.at < 0) h.at = t + h.nth * kHeartGap;
         if (h.at > t) continue;
         const bool here = h.run && std::any_of(liveDancers_.begin(), liveDancers_.end(),
                                                [&](const auto& d) { return d.get() == h.run; });
-        due.emplace_back(here ? h.run : nullptr, h.nth == 0);
+        due.push_back({here ? h.run : nullptr, h.nth == 0, h.vip, h.gem});
     }
     heartQueue_.erase(std::remove_if(heartQueue_.begin(), heartQueue_.end(), [&](const HeartDue& h) { return h.at <= t; }),
                       heartQueue_.end());
-    for (const auto& [run, first] : due) {
+    for (const auto& [run, first, vip, gem] : due) {
         ++heartCount_;
         const double j = std::fmod(double(heartCount_) * 0.618034, 1.0);
         double x = A * (0.84 + 0.1 * j), y = 1.06;
@@ -1030,16 +1044,26 @@ void Visualizer::stepGuestHearts(double t) {
             break;
         }
         const double r = (38.0 + 14.0 * j) / 1080.0 * size;
-        const std::uint32_t id = guestHearts_->blowHeart(x, y, r, (j - 0.5) * 0.1 * size, -(0.1 + 0.05 * j) * size, depth);
+        const double vx = (j - 0.5) * 0.1 * size, vy = -(0.1 + 0.05 * j) * size;
+        std::uint32_t id = 0;
+        if (gem) {
+            // A small ruby heart; a VIP's a diamond heart (Peter 2026-12-05).
+            if (!guestGems_) guestGems_ = std::make_shared<engine::bubbles::Sim>(gemPreset.settings, A, t);
+            id = guestGems_->blowGem(x, y, r * kGemScale, vx, vy, engine::bubbles::Cut::Heart,
+                                     vip ? engine::bubbles::Gem::Diamond : engine::bubbles::Gem::Ruby, depth);
+        } else {
+            if (!guestHearts_) guestHearts_ = std::make_shared<engine::bubbles::Sim>(preset.settings, A, t);
+            id = guestHearts_->blowHeart(x, y, r, vx, vy, depth);
+        }
         // The drone turns to look (droneheart): at the newest send from someone on stage (its first heart), and them.
         if (droneHearts_ && first && run && id && drone_.active() && drone_.phase() != engine::drone::Drone::Phase::Leaving) {
             droneGlanceRun_ = run;
             droneGlanceHeart_ = id;
+            droneGlanceGem_ = gem;
             drone_.glance();
-            rlog("[reforce] drone: a look at %s (heart)\n", run->name().c_str());
+            rlog("[reforce] drone: a look at %s (%s)\n", run->name().c_str(), gem ? "gem" : "heart");
         }
     }
-    const engine::bubbles::Controls& c = preset.controls;
     const scene::SyncInput s = syncInput();
     engine::bubbles::Clock k;
     k.on = s.on > 0.5;
@@ -1048,13 +1072,15 @@ void Visualizer::stepGuestHearts(double t) {
     k.phrase = s.phrase;
     k.build = s.build;
     k.drop = s.drop;
-    guestHearts_->step(t, c, k);
+    if (guestHearts_) guestHearts_->step(t, preset.controls, k);
+    if (guestGems_) guestGems_->step(t, gemPreset.controls, k);
     // Towards the camera (a heart blown to the audience): each half's place on stage at its depth, a little nearer,
-    // back on screen at its new size; and a soft shadow on the floor under each heart.
-    {
-        const double dt = guestHearts_->lastDt();
+    // back on screen at its new size; and a soft shadow on the floor under each heart (a gem's fading with it).
+    auto onStage = [&](engine::bubbles::Sim& sim, bool gems) {
+        const double dt = sim.lastDt();
         std::vector<std::array<double, 5>> moves;  // id, x, y, r, z
-        for (const engine::bubbles::Bubble& b : guestHearts_->bubbles()) {
+        const std::size_t first = heartWorld_.size();
+        for (const engine::bubbles::Bubble& b : sim.bubbles()) {
             const float z0 = float(std::clamp(b.tag, -5.0, double(kHeartFront)));
             float xw = 0.0f, yw = 1.0f;
             if (!stageAt(stage_.cam, b.x / A, b.y, z0, xw, yw)) continue;
@@ -1070,8 +1096,10 @@ void Visualizer::stepGuestHearts(double t) {
             // Where the heart is on stage (both halves averaged), for the drone.
             {
                 const std::uint32_t key = b.mate ? std::min(b.id, b.mate) : b.id;
-                auto hw = std::find_if(heartWorld_.begin(), heartWorld_.end(), [&](const HeartWorld& h) { return h.id == key; });
-                if (hw == heartWorld_.end()) hw = heartWorld_.insert(heartWorld_.end(), HeartWorld{key, {0, 0, 0}, 0.0f, 0});
+                auto hw = std::find_if(heartWorld_.begin() + std::ptrdiff_t(first), heartWorld_.end(),
+                                       [&](const HeartWorld& h) { return h.id == key; });
+                if (hw == heartWorld_.end())
+                    hw = heartWorld_.insert(heartWorld_.end(), HeartWorld{key, {0, 0, 0}, 0.0f, 0, gems});
                 hw->c = hw->c + engine::dance::V3{xw, yw, z0};
                 hw->r += float(rw);
                 ++hw->halves;
@@ -1079,26 +1107,40 @@ void Visualizer::stepGuestHearts(double t) {
             // One shadow per heart (the half with the lower id, nudged towards the other), fainter and wider higher up.
             if (b.pop < 0 && (b.mate == 0 || b.id < b.mate)) {
                 const float h = std::max(0.0f, yw);
+                const float shown = gems ? float(sim.gemShown(b) * std::clamp(b.grow, 0.0, 1.0)) : 1.0f;
                 stage_.extraShadows.push_back({xw + float(b.mate ? 0.5 * rw : 0.0), z0, float(1.4 * rw + 0.08 * h),
-                                               0.6f * std::clamp(1.0f - h / 6.0f, 0.0f, 1.0f)});
+                                               0.6f * shown * std::clamp(1.0f - h / 6.0f, 0.0f, 1.0f)});
             }
         }
-        for (const auto& m : moves) guestHearts_->reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
-        for (HeartWorld& h : heartWorld_) {
-            h.c = h.c * (1.0f / float(h.halves));
-            h.r /= float(h.halves);
-        }
+        for (const auto& m : moves) sim.reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
+    };
+    if (guestHearts_) onStage(*guestHearts_, false);
+    if (guestGems_) onStage(*guestGems_, true);
+    for (HeartWorld& h : heartWorld_) {
+        h.c = h.c * (1.0f / float(h.halves));
+        h.r /= float(h.halves);
     }
     // Behind or in front of the dancers: a heart goes behind (drawn before the stage) when a dancer nearer the camera
     // covers it on screen; both halves of a heart go together.
-    heartsShow_ = soap_ && !(guestHearts_->bubbles().empty() && guestHearts_->droplets().empty());
-    if (!heartsShow_) return;
-    stageDistances(*guestHearts_, heartsAt_);
-    heartsLook_ = {};
-    heartsLook_.tint = 0.15f;
+    heartsShow_ = soap_ && guestHearts_ && !(guestHearts_->bubbles().empty() && guestHearts_->droplets().empty());
+    gemsShow_ = soap_ && guestGems_ && !guestGems_->bubbles().empty();
     const auto col = engine::colorAt(palette_, lut_, 0.8f);
-    for (int i = 0; i < 3; ++i) heartsLook_.tintColor[i] = col[std::size_t(i)];
-    heartsLook_.opacity = stage_.opacity;  // they fade with Hide dancers, as the machine's bubbles do (Peter 2026-12-01)
+    if (heartsShow_) {
+        stageDistances(*guestHearts_, heartsAt_);
+        heartsLook_ = {};
+        heartsLook_.tint = 0.15f;
+        for (int i = 0; i < 3; ++i) heartsLook_.tintColor[i] = col[std::size_t(i)];
+        heartsLook_.opacity = stage_.opacity;  // they fade with Hide dancers, as the machine's bubbles do (Peter 2026-12-01)
+    }
+    if (gemsShow_) {
+        stageDistances(*guestGems_, gemsAt_);
+        // The stones keep their own color (a touch of the ColorMap in the light and the stone), and fade with Hide
+        // dancers like the hearts.
+        gemsLook_ = {};
+        gemsLook_.tint = 0.08f;
+        for (int i = 0; i < 3; ++i) gemsLook_.tintColor[i] = col[std::size_t(i)];
+        gemsLook_.opacity = stage_.opacity;
+    }
 }
 
 void Visualizer::stepParty(double t) {
@@ -1154,7 +1196,7 @@ void Visualizer::stepStageFx(double t) {
             stageGoneDone_ = true;
             const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty()) || lasers_.wanted() ||
                              sheets_.wanted() ||
-                             bubbleMachine_ || sparks_.active() || pyro_.active() || drone_.wanted();
+                             bubbleMachine_ || sparks_.active() || pyro_.active() || drone_.wanted() || prism_.active();
             ball_.set(false);
             drone_.clearAway();
             fog_.clearAway();
@@ -1165,6 +1207,7 @@ void Visualizer::stepStageFx(double t) {
             sheetByDrop_ = false;
             sparks_.clear();
             pyro_.clear();
+            prism_.clear();
             bubbleMachine_ = false;
             popMachineBubbles();
             if (any) rlog("[reforce] the dancers are gone: the floor's effects and party cleared away\n");
@@ -1178,8 +1221,9 @@ void Visualizer::stepStageFx(double t) {
     fx.lights.clear();
     fx.sheets.clear();
     fx.flames.clear();
+    prismGem_ = {};
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() && !sheets_.active() &&
-        !sparks_.active() && !pyro_.active() && !dropLooks_ && !laserDrops_) {
+        !sparks_.active() && !pyro_.active() && !prism_.active() && !dropLooks_ && !laserDrops_) {
         fxDrop_ = 0;
         return;
     }
@@ -1211,7 +1255,13 @@ void Visualizer::stepStageFx(double t) {
             if (l == DropLook::Sparks || l == DropLook::Co2Sparks) sparks_.fire(8.0);
             if (l == DropLook::Flames) pyro_.fire(false);
             if (l == DropLook::FlameChase) pyro_.fire(true);
+            if (l == DropLook::Prism) prism_.fire();
             rlog("[reforce] on the drop: %s\n", engine::stagefx::dropLookName(l));
+        }
+        // The prism hanging (on by hand): every drop fires it.
+        if (prism_.wanted() && !prism_.firing()) {
+            prism_.fire();
+            rlog("[reforce] on the drop: the prism\n");
         }
         // Lasers on drops: on for kLaserDropBars from the drop in a random color (never the same twice running): the
         // beams, the sheets or both (never the same pick twice running either); lasers or sheets on by hand are left
@@ -1276,6 +1326,7 @@ void Visualizer::stepStageFx(double t) {
     sheets_.step(dt, beat, s.drop);
     sparks_.step(dt, beat, bps, st);
     pyro_.step(dt, beat, bps, st);
+    prism_.step(dt, beat, bps, s.bpm > 0 ? s.build : 0.0, st, ball_.active());
     if (!lasers_.active()) laserDropFade_ = false;
     if (!sheets_.active()) sheetDropFade_ = false;
     lasers_.streaks(st, laserByDrop_ || laserDropFade_ ? laserDropColor_ : laserColor_, fx.streaks);
@@ -1285,6 +1336,11 @@ void Visualizer::stepStageFx(double t) {
     pyro_.flames(fx.flames);
     pyro_.streaks(fx.streaks);
     pyro_.lights(fx.lights);
+    if (prism_.active()) {
+        prism_.streaks(st, fx.streaks);
+        prism_.lights(fx.lights);
+        prismGem_ = render::prismGemGpu(stage_.cam, prism_.gem(), double(opts_.width), double(opts_.height));
+    }
     const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
     fog_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
 
@@ -1382,7 +1438,7 @@ void Visualizer::stepDrone(double t) {
     // The heart it looks at, while it is still there (popped: the sender alone).
     const HeartWorld* glanceHeart = nullptr;
     for (const HeartWorld& h : heartWorld_)
-        if (droneGlanceHeart_ && h.id == droneGlanceHeart_) glanceHeart = &h;
+        if (droneGlanceHeart_ && h.id == droneGlanceHeart_ && h.gem == droneGlanceGem_) glanceHeart = &h;
     drone_.aim(follow, glanceAt, glanceHeart ? &glanceHeart->c : nullptr);
     const engine::drone::Shot before = drone_.shot();
     const bool was = drone_.active();
@@ -1709,7 +1765,7 @@ void Visualizer::stepDroneSoap() {
         const double span = 3.0 * r * hpu;  // about a heart's width, in view heights
         return u * VA > -span && u * VA < VA + span && v > -span && v < 1.0 + span;
     };
-    bool hearts = false, machine = false;
+    bool hearts = false, machine = false, gems = false;
     if (heartsShow_ && guestHearts_ && !heartWorld_.empty()) {
         droneHeartSim_ = *guestHearts_;
         engine::bubbles::Sim& hs = *droneHeartSim_;
@@ -1717,6 +1773,7 @@ void Visualizer::stepDroneSoap() {
         droneHeartsOnly_.assign(hb.size(), 0);
         droneHeartsAt_.assign(hb.size(), {0.0f, 0.0f});
         for (const HeartWorld& h : heartWorld_) {
+            if (h.gem) continue;
             double u = 0, v = 0, hpu = 0;
             if (!inView(h.c, h.r, u, v, hpu) || !hs.moveHeart(h.id, u * VA, v, h.r * hpu)) continue;
             const float d = engine::dance::length(h.c - dc.eye);  // (both halves: the heart's middle)
@@ -1726,6 +1783,24 @@ void Visualizer::stepDroneSoap() {
                     droneHeartsAt_[i] = {d, h.r};
                 }
             hearts = true;
+        }
+    }
+    // The guests' gems: each stone where the drone's camera sees it (one stone: moveHeart moves and scales it alone).
+    if (gemsShow_ && guestGems_ && !heartWorld_.empty()) {
+        droneGemSim_ = *guestGems_;
+        engine::bubbles::Sim& gs = *droneGemSim_;
+        const auto& gb = gs.bubbles();
+        droneGemsOnly_.assign(gb.size(), 0);
+        droneGemsAt_.assign(gb.size(), {0.0f, 0.0f});
+        for (const HeartWorld& h : heartWorld_) {
+            double u = 0, v = 0, hpu = 0;
+            if (!h.gem || !inView(h.c, h.r, u, v, hpu) || !gs.moveHeart(h.id, u * VA, v, h.r * hpu)) continue;
+            for (std::size_t i = 0; i < gb.size(); ++i)
+                if (gb[i].id == h.id) {
+                    droneGemsOnly_[i] = 1;
+                    droneGemsAt_[i] = {engine::dance::length(h.c - dc.eye), h.r};
+                }
+            gems = true;
         }
     }
     if (machineShow_ && machineBubbles_ && !machineWorld_.empty()) {
@@ -1751,16 +1826,21 @@ void Visualizer::stepDroneSoap() {
         }
     }
     if (machine) shareClusterDistance(*droneMachineSim_, droneMachineAt_);
-    if (!hearts && !machine) return;
+    if (!hearts && !machine && !gems) return;
     // (Hidden where the stage is nearer the drone's eye, like in the stage camera's view.)
-    stage_.droneOverlay = [this, hearts, machine, soap](MTL::CommandBuffer* cmd, MTL::Texture* view, MTL::Texture* dist) {
-        const render::BubbleOcclusion machineOcc{dist, &droneMachineAt_}, heartsOcc{dist, &droneHeartsAt_};
+    stage_.droneOverlay = [this, hearts, machine, gems, soap](MTL::CommandBuffer* cmd, MTL::Texture* view,
+                                                              MTL::Texture* dist) {
+        const render::BubbleOcclusion machineOcc{dist, &droneMachineAt_}, heartsOcc{dist, &droneHeartsAt_},
+            gemsOcc{dist, &droneGemsAt_};
         if (machine && droneMachineSim_)
             soap->encodeComposite(cmd, view, *droneMachineSim_, machineLook_, false, &droneMachineOnly_, false,
                                   dist ? &machineOcc : nullptr);
         if (hearts && droneHeartSim_)
             soap->encodeComposite(cmd, view, *droneHeartSim_, heartsLook_, false, &droneHeartsOnly_, false,
                                   dist ? &heartsOcc : nullptr);
+        if (gems && droneGemSim_)
+            soap->encodeComposite(cmd, view, *droneGemSim_, gemsLook_, false, &droneGemsOnly_, false,
+                                  dist ? &gemsOcc : nullptr);
     };
 }
 

@@ -84,6 +84,59 @@ const char* kindName(Kind k) {
     return "soap";
 }
 
+namespace {
+std::string lowerWord(std::string_view s) {
+    std::string t;
+    for (char c : s)
+        if (!std::isspace(static_cast<unsigned char>(c)) && c != '"') t += char(std::tolower(static_cast<unsigned char>(c)));
+    return t;
+}
+constexpr const char* kCutNames[] = {"heart", "round", "oval", "pear", "emerald", "marquise", "star", "mix"};
+constexpr const char* kGemNames[] = {"ruby", "sapphire", "emerald", "amethyst", "citrine", "diamond", "mix"};
+}  // namespace
+
+std::optional<Cut> parseCut(std::string_view s) {
+    const std::string t = lowerWord(s);
+    if (t.empty()) return Cut::Heart;
+    for (int i = 0; i < 8; ++i)
+        if (t == kCutNames[i]) return Cut(i);
+    return std::nullopt;
+}
+
+std::optional<Gem> parseGem(std::string_view s) {
+    const std::string t = lowerWord(s);
+    if (t.empty()) return Gem::Ruby;
+    for (int i = 0; i < 7; ++i)
+        if (t == kGemNames[i]) return Gem(i);
+    return std::nullopt;
+}
+
+const char* cutName(Cut c) { return kCutNames[std::clamp(int(c), 0, 7)]; }
+const char* gemName(Gem g) { return kGemNames[std::clamp(int(g), 0, 6)]; }
+
+Cut cutOf(Cut setting, std::uint32_t id, std::uint64_t seed) {
+    if (setting != Cut::Mix) return setting;
+    return Cut(mix64(seed * 0x9e3779b97f4a7c15ull ^ (std::uint64_t(id) << 1) ^ 0x637574ull) % 7);
+}
+
+Gem gemOf(Gem setting, std::uint32_t id, std::uint64_t seed) {
+    if (setting != Gem::Mix) return setting;
+    return Gem(mix64(seed * 0x9e3779b97f4a7c15ull ^ (std::uint64_t(id) << 1) ^ 0x67656dull) % 6);
+}
+
+GemOptics gemOptics(Gem g) {
+    switch (g) {
+        case Gem::Sapphire: return {{0.10f, 0.24f, 0.86f}, 1.77f, 0.03f};
+        case Gem::Emerald: return {{0.06f, 0.66f, 0.30f}, 1.58f, 0.025f};
+        case Gem::Amethyst: return {{0.56f, 0.20f, 0.82f}, 1.54f, 0.025f};
+        case Gem::Citrine: return {{0.96f, 0.62f, 0.10f}, 1.55f, 0.025f};
+        case Gem::Diamond: return {{0.96f, 0.96f, 0.98f}, 2.42f, 0.07f};  // fire: dispersion over twice a ruby's
+        case Gem::Ruby:
+        case Gem::Mix: break;
+    }
+    return {{0.82f, 0.04f, 0.12f}, 1.76f, 0.03f};
+}
+
 std::optional<Source> parseSource(std::string_view s) {
     std::string t;
     for (char c : s)
@@ -108,6 +161,31 @@ Preset guestHearts() {
                 .dropBurst = false,  // only hearts someone sent
                 .build = true,       // they tremble on a build (their pops: none planned but by age)
                 .breakdown = true};  // and drift slower early in a breakdown
+    Controls& c = p.controls;
+    c.blow = 0;
+    c.size = 45;
+    c.pop = 0;
+    c.life = kHeartBeats;
+    c.air = 0.7;
+    c.rise = 1.0;
+    return p;
+}
+
+Preset guestGems() {
+    Preset p;
+    Settings& s = p.settings;
+    s.kind = Kind::Ruby;
+    s.cut = Cut::Heart;  // (each gem's own cut and stone: blowGem)
+    s.gem = Gem::Ruby;
+    s.leaves = true;
+    s.source = Source::Edge;  // no dancer: the corner's gems come up from below the frame
+    s.cluster = 0;
+    s.maxBubbles = 40;  // 40 on screen at most, as the soap hearts (one stone each)
+    s.seed = 0x67656d73ull;
+    s.reacts = {.dropPops = false,  // (a gem never pops)
+                .dropBurst = true,  // a drop flares them (the ruby blows no burst: only gems someone sent)
+                .build = true,      // they turn quicker on a build
+                .breakdown = true}; // and drift slower early in a breakdown
     Controls& c = p.controls;
     c.blow = 0;
     c.size = 45;
@@ -317,6 +395,51 @@ std::uint32_t Sim::blowHeart(double x, double y, double r, double vx, double vy,
     tally_.blown += 2;
     ++tally_.bonds;
     return b.id;
+}
+
+std::uint32_t Sim::blowGem(double x, double y, double r, double vx, double vy, Cut cut, Gem gem, double tag) {
+    if (settings_.kind != Kind::Ruby || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(r) || !(r > 0) ||
+        !std::isfinite(vx) || !std::isfinite(vy))
+        return 0;
+    int alive = 0;
+    for (const Bubble& o : bubbles_) alive += o.pop < 0 && o.popLine == 0;  // (those fading out are on their way)
+    if (alive + 1 > settings_.maxBubbles || int(bubbles_.size()) + 1 > kMaxBubbles) return 0;
+    Bubble b;
+    b.id = nextId_++;
+    b.r = std::clamp(r, 4.0 * kPx, 0.3);
+    b.x = std::clamp(x, -0.5, aspect_ + 0.5);
+    b.y = std::clamp(y, -0.5, 1.5);
+    b.vx = std::clamp(vx, -2.0, 2.0);
+    b.vy = std::clamp(vy, -2.0, 2.0);
+    b.grow = 0;
+    b.film = double(b.id % 97) * 1.37;
+    b.bornLine = nextLine_ - 1;
+    b.tag = std::isfinite(tag) ? tag : 0.0;
+    if (cut != Cut::Mix) b.cut = std::int8_t(cut);
+    if (gem != Gem::Mix) b.gem = std::int8_t(gem);
+    // Turning a little quicker than the objects' stone (it is small; the facets catch the light as it turns), each its
+    // own way and start (seeded by its id).
+    std::uint64_t h = mix64(settings_.seed ^ (std::uint64_t(b.id) * 0x9e3779b97f4a7c15ull));
+    b.spin = 2 * kPi * rand01(h);
+    b.spinV = (rand01(h) < 0.5 ? -1.0 : 1.0) * (1.1 + 0.4 * rand01(h));
+    b.rollV = 2 * kPi * rand01(h);
+    bubbles_.push_back(b);
+    ++tally_.blown;
+    return b.id;
+}
+
+Cut Sim::cutOfStone(const Bubble& b) const {
+    return b.cut >= 0 && b.cut < std::int8_t(Cut::Mix) ? Cut(b.cut) : cutOf(settings_.cut, b.id, settings_.seed);
+}
+
+Gem Sim::gemOfStone(const Bubble& b) const {
+    return b.gem >= 0 && b.gem < std::int8_t(Gem::Mix) ? Gem(b.gem) : gemOf(settings_.gem, b.id, settings_.seed);
+}
+
+double Sim::gemShown(const Bubble& b) const {
+    if (!settings_.leaves || settings_.kind == Kind::Soap) return 1.0;
+    const double f = std::clamp(std::isfinite(b.doom) ? b.doom : 1.0, 0.0, 1.0);
+    return 1.0 - f * f * (3.0 - 2.0 * f);
 }
 
 bool Sim::moveHeart(std::uint32_t id, double x, double y, double r) {
@@ -601,6 +724,12 @@ void Sim::visitLine(std::int64_t k, double beatAt, const Clock& clock, const Con
     }
     if (!beatLine) return;
     if (settings_.kind != Kind::Soap) {
+        // Gems that leave: those past their Life start fading out on this beat line.
+        if (settings_.leaves) {
+            const double life = clampFinite(c.life, 1.0, 4096.0, 32.0);
+            for (Bubble& b : bubbles_)
+                if (b.popLine == 0 && b.grow >= 1 && double(k - b.bornLine) / 4.0 >= life) b.popLine = b.planLine = k;
+        }
         // The ruby never pops: a drop flares it and kicks its turn (no burst: there is one stone).
         if (dropArmed_) {
             dropArmed_ = false;
@@ -717,7 +846,7 @@ void Sim::substep(const Controls& c) {
     // How far each planned pop is (its film drains black from the top over the beat before it).
     const double lineF = curBeat_ * 4.0;
     for (Bubble& b : bubbles_) {
-        if (b.pop >= 0) continue;
+        if (b.pop >= 0 || (settings_.leaves && kind != Kind::Soap)) continue;  // (a leaving gem's doom: its fade)
         if (b.popLine == 0) {
             b.doom = 0;
             continue;
@@ -734,7 +863,22 @@ void Sim::substep(const Controls& c) {
             b.pop += h;
             continue;
         }
-        if (kind == Kind::Ruby) {
+        if (kind == Kind::Ruby && settings_.leaves) {
+            // A gem that leaves (the guests'): rises on the air like a soap bubble of its size, soft walls at the
+            // sides only; once its fade has started it fades out over kGemFadeSeconds, rising a little quicker.
+            if (b.popLine != 0) b.doom = std::min(1.0, b.doom + h / kGemFadeSeconds);
+            double ax, ay;
+            airAt(b.x, b.y, t, seed32_, ax, ay);
+            const double size = std::clamp(b.r / (55.0 * kPx), 0.2, 8.0);
+            const double tx = ax * air * 0.6 + wx,
+                         ty = ay * air * 0.6 + wy - rise * (0.8 + 0.2 * std::min(size, 2.0)) * (1.0 + 0.5 * b.doom);
+            const double k = 1.0 - std::exp(-h / std::clamp(std::sqrt(size), 0.3, 3.0));
+            b.vx += (tx - b.vx) * k;
+            b.vy += (ty - b.vy) * k;
+            const double rd = drawnRadius(b);
+            if (b.x < rd) b.vx += (rd - b.x) * 8.0 * h;
+            if (b.x > A - rd) b.vx -= (b.x - (A - rd)) * 8.0 * h;
+        } else if (kind == Kind::Ruby) {
             // The gem: drifts slowly on the air, kept well inside the frame, turning (a kick from a drop settles back
             // over a few seconds) and rocking a little.
             double ax, ay;
@@ -748,7 +892,9 @@ void Sim::substep(const Controls& c) {
             if (b.x > A - m) b.vx -= (b.x - (A - m)) * 4.0 * h;
             if (b.y < m) b.vy += (m - b.y) * 4.0 * h;
             if (b.y > 1.0 - m) b.vy -= (b.y - (1.0 - m)) * 4.0 * h;
-            const double base = (b.spinV < 0 ? -1.0 : 1.0) * 0.38;
+        }
+        if (kind == Kind::Ruby) {
+            const double base = (b.spinV < 0 ? -1.0 : 1.0) * (settings_.leaves ? 1.1 : 0.38);
             b.spinV += (base - b.spinV) * (1.0 - std::exp(-h / 2.5));
             b.spin = std::fmod(b.spin + b.spinV * h * (1.0 + 0.6 * tremble_), 2 * kPi);
             b.roll = 0.14 * std::sin(0.45 * t + b.rollV) + 0.05 * std::sin(1.1 * t + 2.0 * b.rollV);
@@ -905,8 +1051,10 @@ void Sim::substep(const Controls& c) {
         const bool out = b.y + rd < -0.01 ||
                          (!entering && (b.x + rd < -0.02 || b.x - rd > A + 0.02)) ||
                          b.y - rd > (edge ? 1.0 + 3.0 * b.r : 1.02) || !std::isfinite(b.x) || !std::isfinite(b.y);
-        if (b.pop >= kPopSeconds || out) {
+        const bool faded = settings_.leaves && kind != Kind::Soap && b.popLine != 0 && b.doom >= 1.0;
+        if (b.pop >= kPopSeconds || out || faded) {
             if (out && b.pop < 0) ++tally_.exited;
+            else if (faded) ++tally_.faded;
             b.r = 0;
             any = true;
         }

@@ -110,13 +110,24 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   moves again (docs/dancers-design.md "Floor moves by default, and bust a move"). reforce ignores a request for a
   guest who isn't on stage, one for a guest whose bust is already coming up or on, and kinds it doesn't know (the
   polls' `bust` shows what came of it); a service without requests just doesn't send them. `kind` `heart` (Peter,
-  2026-11-28: viewers' hearts as bubble hearts): soap-bubble hearts float up on stream, three for each heart sent, 0.3 s
-  apart (Peter 2026-12-03; the drone looks at the first); from just above the guest's
-  dancer's head when they are on stage, else from the lower right corner, over whatever the Objects show; it pops on a beat line
-  after 24 beats or floats out of the top, a drop leaves it be (Peter 2026-11-30), and it fades with Hide dancers (2026-12-01; at most 40 at once; more are dropped until some pop). The hearts are in the stage's 3D
+  2026-11-28: viewers' hearts as bubble hearts; since 2026-12-05 small gems): three hearts float up on stream for
+  each heart sent, 0.3 s apart (Peter 2026-12-03; the drone looks at the first); from just above the guest's dancer's
+  head when they are on stage, else from the lower right corner, over whatever the Objects show. What they are is the
+  Dancers card's **Guests' hearts** (`reforce.Guests.HeartStyle`, `beatset heartstyle gem|soap|random`, gem to start; **Random**, Peter 2026-12-06: each send is all gems or all
+  soap hearts, a coin toss):
+  - **Gems** (Peter 2026-12-05: "Send a heart" sends a small ruby heart, a VIP's a diamond): faceted ruby hearts,
+    each about a soap heart's size, turning and sparkling as they rise (the visuals bent and colored through them),
+    swelling lub-dub on every beat and lighting up on a drop. A guest in the VIP (they asked on the page, or the
+    card's VIP put their dancer in) sends diamond hearts. After 24 beats a gem starts fading out on a beat line,
+    rising a little quicker and a little smaller, gone in 1.2 s (a gem doesn't pop), or it floats out of the top.
+  - **Soap bubbles** (as before): soap-bubble hearts that pop on a beat line after 24 beats or float out of the top.
+
+  A drop never takes them early (Peter 2026-11-30), and they fade with Hide dancers (2026-12-01; at most 40 at once of
+  each; more are dropped until some go). The request is still `heart` either way: the page and the service need no
+  change. The hearts are in the stage's 3D
   space (Peter 2026-11-28): one starts at its dancer's depth and size on screen and drifts slowly towards the camera as
   it rises, growing as it comes (in perspective); it is drawn after the dancers, hidden pixel by pixel where a dancer is
-  nearer the camera (both halves at the heart's middle distance), and casts a faint soft shadow on the floor. Any guest may send one (on the floor
+  nearer the camera (a soap heart's halves at the heart's middle distance), and casts a faint soft shadow on the floor (a gem's fading with it). Any guest may send one (on the floor
   or not; not a blocked guest); the maintainer's service takes them only while live, one per 0.5 s per guest (`POST
   /api/heart {token}`; the page's "Send a heart"). The Dancers card's heart button and `beatset danceheart` do the same. `kind` `leave` (Peter,
   2026-12-02: guests can choose to leave the floor, the page doesn't encourage it): their dancer waves and walks off,

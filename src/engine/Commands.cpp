@@ -266,7 +266,7 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         key == "droneheart" || key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops" ||
-        key == "pyrodrops")
+        key == "pyrodrops" || key == "prism")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "pyro")
         return value == "fire" || value == "chase" || number(0.1, 4, v) ? std::string() : "pyro: fire | chase | seconds";
@@ -312,6 +312,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                    : std::string();
     if (key == "danceheart")
         return value.empty() ? "danceheart: a dancer's id, name or #N (on stage, 1 = first), or any" : std::string();
+    if (key == "heartstyle") return value == "gem" || value == "soap" || value == "random" ? std::string()
+                                                                               : "heartstyle: gem | soap | random";
     if (key == "dancemax") return number(0, 32, v) ? std::string() : "dancemax: 0..32 (0: stream guests only)";
     return "unknown rhythm setting \"" + key + "\"";
 }
@@ -551,6 +553,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancefloor") t.set("reforce.Dancer.Floor", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "guests") t.set("reforce.Guests.Enabled", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "guestminutes") t.set("reforce.Guests.Minutes", v, false);
+        if (c.text == "heartstyle") t.set("reforce.Guests.HeartStyle", v, true);
         if (c.text == "guestsblocked") t.set("reforce.Guests.Blocked", v == "none" ? std::string() : v, true);
         if (c.text == "dancerandom") t.set("reforce.Dancer.RandomStyles", normalizeRandomStyles(v).value_or("all"), true);
         if (c.text == "dancelight") t.set("reforce.Dancer.Lighting", v, false);

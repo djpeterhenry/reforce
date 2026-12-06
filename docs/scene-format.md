@@ -698,7 +698,7 @@ folder `reforce.Solid.Dir`). Solids are Objects, a spawn layer like Particles: `
 
 | Key | Tier | Meaning |
 |---|---|---|
-| `Mesh` | literal | `tetrahedron`, `cube`, `octahedron`, `dodecahedron`, `icosahedron` (default), `sphere`, `torus`, `prism`, `rubik` (a Rubik's cube: see below), `fifteen` (a 15 puzzle: see below), `labyrinth` (a tilt maze: see below), `knight` (a knight's tour: see below), `soma` (the Soma cube: see below), `jigsaw` (a jigsaw of the live frame: see below), `rain` (rain on glass: see below), `hanoi` (a glass Tower of Hanoi: see below), `bubbles` (soap bubbles: see below), `shatter` (a glass pane that cracks and shatters: see below), `model` (your own 3D model: see below), `fractal` (an endless zoom into a 3D fractal: see below). A name, not an expression; unknown names refuse to start. |
+| `Mesh` | literal | `tetrahedron`, `cube`, `octahedron`, `dodecahedron`, `icosahedron` (default), `sphere`, `torus`, `prism`, `rubik` (a Rubik's cube: see below), `fifteen` (a 15 puzzle: see below), `labyrinth` (a tilt maze: see below), `knight` (a knight's tour: see below), `soma` (the Soma cube: see below), `jigsaw` (a jigsaw of the live frame: see below), `rain` (rain on glass: see below), `hanoi` (a glass Tower of Hanoi: see below), `bubbles` (soap bubbles: see below), `shatter` (a glass pane that cracks and shatters: see below), `kaleido` (the visuals through a kaleidoscope: see below), `model` (your own 3D model: see below), `fractal` (an endless zoom into a 3D fractal: see below). A name, not an expression; unknown names refuse to start. |
 | `Text` | Pre | Face texture: `0` the current WaveShape (default), `1` the previous frame (Droste), `2` flat. |
 | `Pers` | Pre | `1` perspective (default; 40° vertical field of view, camera at z ≈ 2.75), `0` orthographic. |
 | `Flag` | Pre | Sprite blend flags (§5.6); absent = 0, a keyed copy. |
@@ -817,7 +817,9 @@ clock, 120 BPM from the start.
 | Key | Tier | Meaning |
 |---|---|---|
 | `Src` | literal | Where they come from: `wand` (default; each bar's puff from a new seeded spot anywhere in the frame, blown towards a random point inside it), `edge` (rising in from the bottom edge), `air` (inflating in place, where there is room), `side` (from just off the left or right edge, seeded at the start and kept, low in the frame, blown inward and a little up), `sides` (the same from both edges at once, the bubbles alternating between the two wands, each at its own height) |
-| `Kind` | literal | What floats: `soap` (default: soap bubbles) or `ruby` (a faceted ruby glass heart that refracts the visuals, beats on every beat and flares on a drop instead of a burst; never pops; use Max 1). |
+| `Kind` | literal | What floats: `soap` (default: soap bubbles) or `ruby` (a faceted ruby glass heart that refracts the visuals, beats on every beat and flares on a drop instead of a burst; never pops; Max and Blow count stones, which bounce softly off each other). |
+| `Shape` | literal | Kind ruby: the gem's cut: `heart` (default), `round`, `oval`, `pear`, `emerald` (a step cut), `marquise`, `star`, or `mix` (each stone its own, seeded). Not `Cut` (an arcade key). |
+| `Stone` | literal | Kind ruby: what it is cut from (its color, refractive index and dispersion): `ruby` (default), `sapphire`, `emerald`, `amethyst`, `citrine`, `diamond` (clear, with the most fire), or `mix` (each stone its own, seeded). |
 | `Blow` | FrameOutput | Bubbles blown in per bar (6), released over the bar's first 16ths; a build up to 3x. |
 | `Size` | FrameOutput | Mean radius in pixels at 1080p (55; lognormal spread). |
 | `Pop` | FrameOutput | Bubbles popped per beat line (1, expected; each planned a beat ahead, the oldest first). A build holds them back (down to 40 %). |
@@ -870,6 +872,33 @@ due next creep. One shatter at a time: a newer one replaces an older one at once
 Mesh="shatter"  PBar="64"  SBar="16"
 Imp="1"  Cycl="64"  Hit="4"  Spk="9"  Rng=".5"  Fork=".6"
 Crk="1"  Brst="1"  Dpth=".35"
+```
+
+**Kaleido** (`Mesh="kaleido"`, docs/kaleidoscope.md): the visuals through a kaleidoscope, folded right after colorize
+(the color video layer and color sprites with them; bubbles, the shatter pane and the dancers stay on top, unfolded).
+`X Y Z Scal Rot* Text Fill Shad Edge Pen EPen Flag Over` don't apply; `PDur`, `PBar`, `ColorKey` (0: opaque in the
+Syphon alpha inside the disc) and `Seed` do. The fade folds the picture in and out. The beats are the clock's, else 120
+BPM from the start.
+
+| Key | Tier | Meaning |
+|---|---|---|
+| `Kind` | literal | `mirror` (default) or `gem` (the picture through the table of a round brilliant). |
+| `Mirr` | Pre | `mirror`: 2 mirrors (wedges round the middle, default) or 3 (the toy's triangle tube, mirrored over the whole frame). |
+| `Segs` | Pre | `mirror` with 2 mirrors: wedge pairs, 2..16 (6). |
+| `Cut` | Pre | `gem`: sectors round the stone, 5..16 (8: a standard brilliant, 16 pavilion wedges). |
+| `Gem` | literal | `gem`: `clear` (default, also `diamond`), `ruby`, `sapphire`, `emerald`, `amethyst`. |
+| `Size` | FrameOutput | The disc's radius in frame heights (an eyepiece, or the stone's girdle with a soft shadow), 0..4; 0 = the whole frame (default). |
+| `Spin` | FrameOutput | The turn, rad/s (.12); a build turns it up to 3x faster. |
+| `Tick` | FrameOutput | Radians it clicks on with each beat, eased over the beat's first quarter (.05). |
+| `Pump` | FrameOutput | The copies swell by this on the beat and settle over it (.04). |
+| `Drft` | FrameOutput | How far the mirrored part of the picture wanders from the middle, frame heights (.12). |
+| `Zoom` | FrameOutput | The copies' size (1: the visuals' own scale); a build pushes in up to 25 %. |
+| `Brst` | FrameOutput | A drop's kick (2.4 rad over ~1.5 s), the gem's facets bursting apart and the flare, x this, 0..2 (1). |
+| `Bend`, `Disp`, `Seam`, `Sprk`, `Tint` | FrameOutput | `gem`: the crown facets' shifts (1); colors split by how far they bend and at the edges (1); seams / facet edges (1, also `mirror`); facet flashes and beat glints (1); the stone's color towards the ColorMap's (0). |
+
+```
+Mesh="kaleido"  Kind="gem"  Gem="ruby"  PBar="32"
+Size=".46"  Zoom="1.6"  Spin=".1"  Tick=".05"  Pump=".05"  Bend="1.2"
 ```
 
 **Rubik** (`Mesh="rubik"`): 26 cubies, their state a pure function of `Seed`, `Moves` and `Turn`

@@ -1,0 +1,17 @@
+Vers=100
+Meta="reforce solid: one big round brilliant-cut diamond over the visuals (Bubbles, Kind ruby, Shape round, Stone diamond). A clear stone with a flat table on top, a ring of facets round it and a deep pointed pavilion behind: the visuals show through it bent and broken up into the facets, and the diamond's strong dispersion splits them into rainbow fire; the facets sparkle and mirror the room. It grows in, then drifts slowly round the frame, turning about its own axis and rocking a little. It swells on every beat; a build turns it faster; a drop lights it up from inside and spins it. Drawn over the visuals, which keep running underneath."
+Mesh="bubbles"
+Kind="ruby"
+Shape="round"
+Stone="diamond"
+Src="air"
+PBar="32"
+// one stone, its size (px at 1080p: the stone is about twice this across)
+Blow="1"
+Max="1"
+Size="190"
+Air=".5"
+// how far behind it the visuals are (frame heights) and how strongly it bends them; the stone's color as it is
+Dpth=".5"
+Bend="1.2"
+Tint="0"

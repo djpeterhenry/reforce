@@ -150,6 +150,14 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
                 shatter_.reset();
             }
             try {
+                kaleido_ = std::make_unique<render::KaleidoPipeline>(pipeline_->device(), pipeline_->width(),
+                                                                     pipeline_->height());
+                kaleidoDraws_.reserve(4);
+            } catch (const std::exception& e) {
+                rlog("[reforce] the kaleidoscope is unavailable: %s\n", e.what());
+                kaleido_.reset();
+            }
+            try {
                 fractals_ = std::make_unique<render::FractalPipeline>(*solids_);
             } catch (const std::exception& e) {
                 rlog("[reforce] fractal zooms unavailable: %s\n", e.what());
@@ -202,6 +210,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         guestsUrl_ = opts.prefs.guestsUrl;
         guestsKey_ = opts.prefs.guestsKey;
         guestsMinutes_ = opts.prefs.guestsMinutes;
+        heartStyle_ = opts.prefs.guestsHeartStyle;
         setGuestsBlocked(opts.prefs.guestsBlocked);
         {
             // Every guest's latest dancer, to bring back by hand later (Dancers card: Past guests). Read even without
@@ -694,6 +703,10 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     pipeline_->encodeColorize(cmd, palette_, lut_, output, layer, colorQuads_.data(), colorQuads_.size(),
                               trackAlpha || backdrop, opaque->data(), opaque->size(),
                               colorSolids_.data(), colorSolids_.size());
+    // The kaleidoscope folds the colorized frame (the color video layer and color sprites with it) before anything
+    // else goes on top (docs/kaleidoscope.md).
+    if (kaleido_)
+        for (const auto& d : kaleidoDraws_) kaleido_->encode(cmd, output, d.frame, d.look, trackAlpha || backdrop);
     // The jigsaw of the frame (docs/3d-design.md "Jigsaw"), cut from the colorized frame.
     if (jigsaws_)
         for (const auto& d : jigsawDraws_) jigsaws_->encode(cmd, output, d, trackAlpha || backdrop);
@@ -726,6 +739,8 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     if (soap_ && !overlays) {
         if (heartsShow_ && guestHearts_)
             soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha || backdrop);
+        if (gemsShow_ && guestGems_)
+            soap_->encodeComposite(cmd, output, *guestGems_, gemsLook_, trackAlpha || backdrop);
         if (machineShow_ && machineBubbles_)
             soap_->encodeComposite(cmd, output, *machineBubbles_, machineLook_, trackAlpha || backdrop);
     }
@@ -755,17 +770,31 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
         dancers_ &&
         (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any()) &&
         stage_.opacity > 0.001f;
+    const bool prism = soap_ && dancersDrawn && prismGem_.a[2] > 0.0f;  // the stage's prism (Peter 2026-12-05)
     const bool hearts = soap_ && heartsShow_ && guestHearts_, machine = soap_ && machineShow_ && machineBubbles_;
+    const bool gems = soap_ && gemsShow_ && guestGems_;
     bool objects = false;  // Bubbles objects with bubbles on stage
     for (std::size_t i = 0; soap_ && i < soapDraws_.size() && i < soapStage_.size(); ++i) objects |= soapStage_[i].anyStage;
-    if (dancers_) dancers_->setKeepDistance(hearts || machine || objects);
+    if (dancers_) dancers_->setKeepDistance(hearts || gems || machine || objects || prism);
     if (dancersDrawn) dancers_->encode(cmd, output, stage_, trackAlpha && !backdrop);
     // The stage's bubbles over the dancers, each pixel hidden where the stage is nearer (Peter 2026-12-01: each bubble
     // went wholly behind or in front of the dancers, so of two stuck together near a dancer one came and went).
     MTL::Texture* dist = dancersDrawn ? dancers_->distance() : nullptr;
+    // The prism's diamond: the gem renderer over the stage (it refracts the beams meeting in it), behind what is nearer.
+    if (prism) {
+        render::BubbleLook gl;
+        gl.tint = 0.0f;
+        gl.opacity = stage_.opacity;
+        soap_->encodeGems(cmd, output, &prismGem_, 1, gl, trackAlpha && !backdrop, dist);
+    }
     if (hearts) {
         const render::BubbleOcclusion occ{dist, &heartsAt_};
         soap_->encodeComposite(cmd, output, *guestHearts_, heartsLook_, trackAlpha && !backdrop, nullptr, true,
+                               dist ? &occ : nullptr);
+    }
+    if (gems) {
+        const render::BubbleOcclusion occ{dist, &gemsAt_};
+        soap_->encodeComposite(cmd, output, *guestGems_, gemsLook_, trackAlpha && !backdrop, nullptr, true,
                                dist ? &occ : nullptr);
     }
     if (machine) {

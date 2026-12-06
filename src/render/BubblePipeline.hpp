@@ -32,6 +32,8 @@
 #include <vector>
 
 #include "engine/Bubbles.hpp"
+#include "engine/Dancers.hpp"
+#include "engine/StageFx.hpp"
 
 namespace MTL {
 class Device; class Texture; class CommandBuffer; class RenderPipelineState;
@@ -53,7 +55,7 @@ struct BubbleGpu {
                     // draws the wall, < 0: the other does, 0: none)
     float h[4];     // Hart: the heart's point x, y relative to the center (px), 1 = half of a heart (else 0), unused
     float o[4];     // on stage (BubbleOcclusion): its center's distance from the eye and its radius (stage units; 0:
-                    // not tested), unused x 2
+                    // not tested); a gem upright (1: the stage's prism) and its tip towards the viewer (rad)
 };
 static_assert(sizeof(BubbleGpu) == 144);
 // Bubble `i` of `sim` for an output `H` px high (its walls from its bonds).
@@ -78,6 +80,11 @@ struct BubbleOcclusion {
     const std::vector<std::array<float, 2>>* at = nullptr;
 };
 
+// The stage's prism (engine::stagefx::Prism, Peter 2026-12-05): the diamond hanging over the dancers, as one gem
+// instance (a round brilliant cut from diamond, upright: its table up, tipped towards the camera, turning about its
+// own axis; lit from inside by g.flare) for an output W x H px seen by the stage camera. a[2] 0: not drawn.
+BubbleGpu prismGemGpu(const engine::StageCamera& cam, const engine::stagefx::PrismGem& g, double W, double H);
+
 class BubblePipeline {
 public:
     explicit BubblePipeline(SolidPipeline& solids);
@@ -97,8 +104,14 @@ public:
                          const BubbleLook& look, bool trackAlpha, const std::vector<std::uint8_t>* only = nullptr,
                          bool spray = true, const BubbleOcclusion* occlusion = nullptr);
 
+    // Gems given as instances (kind ruby: prismGemGpu; at most 8) over `output`, hidden where the stage is nearer when
+    // `dist` (DancerPipeline::distance) is given. Nothing is encoded for none.
+    void encodeGems(MTL::CommandBuffer* cmd, MTL::Texture* output, const BubbleGpu* gems, std::size_t count,
+                    const BubbleLook& look, bool trackAlpha, MTL::Texture* dist = nullptr);
+
 private:
     void init();
+    void copyFrame(MTL::CommandBuffer* cmd, MTL::Texture* output);
     MTL::Device* device_ = nullptr;
     uint32_t width_ = 0, height_ = 0;
     MTL::RenderPipelineState* copyPso_ = nullptr;

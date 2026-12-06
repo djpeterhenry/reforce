@@ -116,7 +116,9 @@ bool isSolidLiteral(const std::string& key) {
     if (key == "FIGS") return true;  // soma: the figures, by name (engine/Soma.hpp)
     if (key == "RAIN") return true;  // rain: window | floor
     if (key == "SRC") return true;   // bubbles: wand | edge | air | side | sides | top
-    if (key == "KIND") return true;  // bubbles: soap | ruby
+    if (key == "KIND") return true;  // bubbles: soap | ruby; kaleido: mirror | gem
+    if (key == "SHAPE" || key == "STONE") return true;  // bubbles kind ruby: the gem's cut and stone
+    if (key == "GEM") return true;   // kaleido: clear | ruby | sapphire | emerald | amethyst
     // Camera path keyframes and options (engine/CameraMoves.hpp): K1, K2, ..., Ease, Step, Rand, Push.
     if (key == "EASE" || key == "STEP" || key == "RAND" || key == "PUSH") return true;
     // Fractal solids (docs/3d-design.md "Fractal zoom"): the fractal and its zoom path.
@@ -209,6 +211,9 @@ Tier tierFor(SceneType type, const std::string& key, int& family, int& index, bo
         if (key == "BRST" || key == "GRAV" || key == "TILT" || key == "LINE" || key == "SPRK" || key == "GLS" ||
             key == "THCK")
             return Tier::FrameOutput;
+        // The kaleidoscope (docs/kaleidoscope.md): the turn, the beat's click and pump, the drift, the dispersion and the
+        // seams (Spin, Zoom, Size, Bend, Sprk, Tint, Brst above).
+        if (key == "TICK" || key == "PUMP" || key == "DRFT" || key == "DISP" || key == "SEAM") return Tier::FrameOutput;
         // Fractal solids (docs/3d-design.md "Fractal zoom"): the zoom position, the camera's sway, the fog.
         if (key == "ZOOM" || key == "ORBT" || key == "LKX" || key == "LKY" || key == "FOG") return Tier::FrameOutput;
         if (key == "MESH") return Tier::Ignored;  // a literal name (CompiledKey::text), not an expression

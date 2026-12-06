@@ -4,10 +4,14 @@ Bubbles Breeze
 Bubbles Burst
 Bubbles Drift
 Bubbles Hearts
+Gems Diamond
+Kaleidoscope Mirror
+Kaleidoscope Triangle
 Rain Downpour
 Rain Floor
 Rain Pool
 Ruby Heart
+Ruby Hearts
 Shatter Drop
 Shatter Hail
 "

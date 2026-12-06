@@ -1581,6 +1581,38 @@ tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pa
   swept up, a CO2 blast still waiting for its beat is called off. CO₂ on drops fires only with someone dancing. The
   guests' hearts are not floor things: they still float up from the corner with nobody on stage.
 
+## The guests' gems (Peter 2026-12-05)
+
+A guest's "Send a heart" (and the card's ♥, `beatset danceheart`) floats three small ruby hearts up from over their
+dancer instead of the soap-bubble hearts; a VIP's are diamond hearts (Peter: "Send a heart" sends a small ruby heart,
+VIP guests a diamond). The soap hearts stay as the other choice (reforce.Guests.HeartStyle gem | soap | random, random each send one or the other, the Dancers
+card's Guests' hearts, `beatset heartstyle`; gem to start). The style and the VIP are taken when the heart is sent
+(HeartDue), so a switch never changes hearts already queued or in the air.
+
+- **Their own sim.** Kind is a Bubbles sim's (the renderer draws a sim as soap or as gems), so the gems are a second
+  sim of kind ruby (Visualizer::guestGems_, engine::bubbles::guestGems()) beside the hearts' (guestHearts_), each
+  created on its first send. Sim::blowGem puts one stone in with its own cut and stone (Bubble::cut / gem; the heart
+  cut, ruby or diamond), growing in like the objects' gems. Settings::leaves is what makes them the guests': off, a
+  ruby sim's stones drift kept inside the frame and stay (the Ruby Heart and Gems scenes, unchanged); on, they rise on
+  the air like soap bubbles of their size (Rise; the top open), turn quicker (about 1.1 rad/s, so the facets catch
+  the light), and after Life (kHeartBeats, 24) start fading out on a beat line (Bubble::popLine; Bubble::doom is the
+  fade), over kGemFadeSeconds 1.2, rising a little quicker and drawn up to 15 % smaller (Sim::gemShown), then go
+  (Tally::faded). Max 40 stones; those already fading out don't count against it.
+- **The music.** The ruby's heartbeat (lub-dub on every beat, Sim::pulse) swells them; a drop flares them and kicks
+  their turn (dropBurst: the ruby never blows a burst, so only gems someone sent); a build quickens the turn; a
+  breakdown's start slows the air. The reactions matrix in tests/test_engine_bubbles.cpp has their row.
+- **On stage.** Visualizer::stepGuestHearts places and moves both sims the same way: each from its dancer's head at the
+  dancer's depth and size on screen, drifting towards the camera as it rises (perspective), a faint floor shadow (a
+  gem's fading with it), drawn after the dancers and hidden pixel by pixel where the stage is nearer (gemsAt_), and in
+  the drone's picture (droneGemSim_: each stone moved and scaled to where its camera sees it). HeartWorld::gem keeps
+  the drone's glance on the right sim. The look: the stone's own color, a touch of the ColorMap (Tint .08).
+- **Cost.** The gem shader marches the stone per pixel. 40 at once at 1080p (the most), 60 px each: 1.9 ms GPU; 90 px
+  each (a crowd of gems near the front): 3.2-3.5 ms (tests/test_render_bubbles.cpp, M-series). A gem over a dancer is
+  about 55-80 px at 1080p.
+- **Over black** a diamond reads as pale gray glass (it shows what is behind it, and there is nothing); over the usual
+  colorful visuals it bends them, with a little color fire. A stronger light of its own was tried and left out (it
+  looked milky, not brighter).
+
 ## Lasers, cold sparks and a bubble machine (Peter 2026-11-28)
 
 Picked from a second list of ideas ("lasers through the fog, cold-spark fountain, and bubble machine"). The card's
@@ -1786,7 +1818,8 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
 (co2drops, sparkdrops, pyrodrops), and all those on went off together.
 
 - Six looks (engine::stagefx::DropLook): **CO₂**, **Sparks**, **CO₂ + sparks**, **CO₂ chase**, **Flames**, **Flame
-  chase**. The flames are looks of their own, so they never go off with the CO₂ or the sparks.
+  chase**. The flames are looks of their own, so they never go off with the CO₂ or the sparks. A seventh since the same
+  evening: **Prism** ("Lasers through a prism" below).
 - Each drop fires one of the lit looks, picked at random (equal odds, pickDropLook), never the one before while another
   is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
   last pick with a dot.
@@ -1799,6 +1832,67 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
   now (not SYNC_BUILD), so the drop looks, lasers on drops and the dancers go off without a clock too.
 - Tests: test_engine_stagefx.cpp (parse / print every mask, one lit always it, never twice running, about even),
   test_web_api.cpp, test_engine_m6.cpp (saved in its own words).
+
+## Lasers through a prism (Peter 2026-12-05)
+
+From a list of ideas for the gem renderer, Peter picked: "Your stage lasers could hit a big diamond above the dancers
+and fan out into rainbow beams. This would be a strong drop moment."
+
+- **The diamond** (engine::stagefx::Prism, PrismGem): a round brilliant, kPrismRadius .32 (about 55 cm next to a
+  dancer of 1.7 m), hanging over the back of the floor (z kPrismZ -.55, in front of the mirror ball's spot; a little
+  under the ball's height, `Stage::hangY - .2`; to the right, .58 of the half width, while the mirror ball is up).
+  It comes down from above the frame in 2.8 s (on) or drops in in .45 s, slowing as it arrives (a drop look), bobs a
+  little (2.5 cm over 2 bars), and turns about its own axis: a turn every 16 beats quiet, spun up to a turn every 6
+  beats by a drop, easing back over about two bars. Quiet it only glints (the facets catching the light as it turns,
+  a faint light inside).
+- **Drawn by the gem renderer** (render::BubblePipeline, the Ruby kind's rubyHeart; docs/3d-design.md "Ruby"): one
+  instance made by render::prismGemGpu (projected with the stage camera: its center and the pixels of its radius; cut
+  round, stone diamond: ior 2.42, dispersion 7 %), drawn by BubblePipeline::encodeGems after the stage, hidden pixel
+  by pixel where the stage is nearer (the distance target, as the stage's bubbles). New in the shader, used only by it
+  (o.z 1, "upright"): its axis (the table's normal) up the picture, tipped .32 rad towards the camera, the spin about
+  that axis (the hearts keep turning about the picture's vertical). So it reads as the familiar diamond: table on top,
+  pavilion to a point below. It refracts what is behind it, the beams meeting in it included. Its flare (m.w) for the
+  upright one is the diamond's fire: each facet flashes a color of the spectrum (a hue from the way the light leaves
+  it, turning as it turns) over a soft white glow, instead of the ruby's even inner glow (which turned the diamond
+  milky white).
+- **The drop** (Prism::fire): white laser beams (.012 wide) from seven sources converge on it: the lasers' three
+  projectors at the back (their apertures glowing), two low at the front corners and two out at the sides, level with
+  it; where they meet, a white blaze (two glow dots, under the gem, so it refracts them). Out of it: kPrismBundles 9
+  fans, each one beam split into kPrismColors 7 (engine::stagefx::spectral: red, orange, yellow, green, cyan, blue,
+  violet, about equally bright), the colors spreading apart by .075-.12 rad as they go, so each fan reads as a rainbow
+  ribbon. Their directions turn with the diamond (the fans sweep round the room, faster on the drop); two in three
+  aim down onto the floor and the wall of visuals (rainbow dots where they land), every third out over the heads.
+  They are the lasers' streaks (kind Laser), so they show in the haze, blaze in the low fog, light the CO₂ smoke and
+  are hidden behind dancers like the lasers. A light at the diamond (falloff .9, white washing slowly through the
+  spectrum as it turns) lights the floor, the dancers and the fog. Full for kPrismFullBeats 16 (a punch on each beat,
+  a flash on the drop), fading out by kPrismBeats 32 (8 bars); the beams go in a quarter second when it is cut short.
+- **A build** (SYNC_BUILD, with a beat clock): while it hangs and is not firing, one white beam from the middle
+  projector hunts for it, circling round it (up to .9 rad off at the start of the build, closing in as the build
+  rises), and finds it at the top (build .95): three faint fans leave it and it lights a little. The drop then fires
+  the whole moment.
+- **How it's turned on**: the Lasers card's **Prism** (`beatset prism on|off`, session only like the lasers): it comes
+  down and stays, every drop fires it (with whatever drop look fires too), shown as "Prism · firing" while a moment
+  runs; off: it goes back up. And the **Prism** drop look (the "On drops · one at random" chips; `beatset droplooks
+  ...,prism`, saved in reforce.Dancer.DropLooks): on a drop that picks it the diamond drops in and fires, and goes back
+  up after the moment. Follows the dance floor rule (refused with nobody dancing; with the last dancer it goes up, a
+  moment cut short).
+- Not in the camera drone's picture (the diamond is drawn after the stage, in the stage camera's view only; the drone
+  sees the beams meet in the air).
+- Cost at 1080p, five dancers (tests/test_render_dancers.cpp, the prism cost test): about .25 ms GPU quiet (mostly
+  the gem pass's copy of the frame with its mips), about .3 on the drop and fading (some 130 streaks; the gem a few
+  hundred pixels across).
+- Tests: tests/test_engine_stagefx.cpp (the spectrum; comes down, turns, quiet without beams; a drop: white beams
+  ending at it from every source, rainbow fans from it in many hues, its light, spun up, the fans sweep; full then
+  gone, the diamond staying; the drop look alone drops it in and takes it back up; to the side with the ball; gone
+  with the floor; a build's beam hunting round it, then on it with three fans), tests/test_render_dancers.cpp (none
+  draws the stage as before; quiet: big, over the heads, bright facets, no beams; the drop: red, green and blue beams
+  below it, the diamond much brighter; cost), test_web_api.cpp, test_engine_m6.cpp (the drop look saved, the toggle
+  not). Snapshot sheet and a clip: `REFORCE_PRISM_VIEWS=dir [REFORCE_PRISM_MOVIE=dir] [REFORCE_PRISM_SIZE=960]
+  reforce_render_tests -tc="*prism views*" --no-skip` (quiet, a build hunting, found, the drop .1, 1, 4 and 20 beats
+  on, over bright visuals, in the low fog; the clip: a build's end and a drop, 12 s).
+- For Peter to decide: on drops by default (now only by hand or ticked); its size and height; how long the moment
+  lasts (8 bars); white beams in (now) or in the lasers' color; whether the fans should also hit the dancers (now they
+  pass in front of or behind them, like the lasers).
 
 ## Camera drone (Peter 2026-11-29)
 

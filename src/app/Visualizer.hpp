@@ -65,6 +65,7 @@
 #include "render/HanoiPipeline.hpp"
 #include "render/BubblePipeline.hpp"
 #include "render/ShatterPipeline.hpp"
+#include "render/KaleidoPipeline.hpp"
 #include "render/FractalPipeline.hpp"
 #include "app/ModelLoader.hpp"
 #include "render/VideoMips.hpp"
@@ -501,15 +502,39 @@ private:
         const engine::DancerRun* run = nullptr;  // over this dancer (nullptr: from the corner; checked still on stage)
         int nth = 0;                             // its place in the send (0 blows at once)
         double at = -1;                          // when it blows (-1: set on the next step, t + nth x kHeartGap)
+        bool vip = false;                        // sent by a VIP (a gem: a diamond)
+        bool gem = true;                         // a gem, else a soap heart (heartStyle_ when it was sent)
     };
     std::vector<HeartDue> heartQueue_;
-    void queueHearts(const engine::DancerRun* run) {
-        for (int i = 0; i < kHeartsPerSend; ++i) heartQueue_.push_back({run, i, -1});
+    void queueHearts(const engine::DancerRun* run, bool vip) {
+        // random (Peter 2026-12-06): each send is all gems or all soap hearts, a coin toss (seeded by the sends' count).
+        bool gem = heartStyle_ != "soap";
+        if (heartStyle_ == "random") {
+            std::uint64_t z = ++heartSends_ * 0x9E3779B97F4A7C15ull;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+            gem = ((z ^ (z >> 31)) >> 63) != 0;
+        }
+        for (int i = 0; i < kHeartsPerSend; ++i) heartQueue_.push_back({run, i, -1, vip, gem});
     }
     std::uint64_t heartCount_ = 0;
     bool heartsShow_ = false;
     std::vector<std::array<float, 2>> heartsAt_;  // per bubble of guestHearts_: render::BubbleOcclusion::at
     render::BubbleLook heartsLook_;
+    // Guest gems (Peter 2026-12-05: "Send a heart" sends a small ruby heart instead, a VIP's a diamond heart): the same
+    // sends blown into a sim of their own of kind ruby (Kind is a sim's, so not the hearts' sim;
+    // engine::bubbles::guestGems()), each a soap heart's size, placed and moved on stage like the hearts, fading out
+    // after kHeartBeats. Which a send blows: reforce.Guests.HeartStyle (beatset heartstyle gem|soap|random; gem to start,
+    // the soap hearts kept as the other choice; random: each send one or the other). Those in flight finish either way. Created on the first gem.
+    static constexpr double kGemScale = 1.3;  // a gem's radius over a soap heart's half (about the same size)
+    std::shared_ptr<engine::bubbles::Sim> guestGems_;
+    std::string heartStyle_ = "gem";  // gem | soap | random
+    std::uint64_t heartSends_ = 0;    // sends so far (random's coin)
+    bool gemsShow_ = false;
+    std::vector<std::array<float, 2>> gemsAt_;  // per stone of guestGems_: render::BubbleOcclusion::at
+    render::BubbleLook gemsLook_;
+    // A guest's send is a VIP's: they asked for the VIP (the page, or beatset dancevip on their dancer).
+    bool heartFromVip(const std::string& guestId, const engine::DancerRun* run) const;
     void stepGuestHearts(double t);
     // A stage bubble sim's bubbles' distances from the stage camera's eye and radii (render::BubbleOcclusion::at;
     // Bubble::tag is its stage depth): those stuck together (a cluster, a heart's halves) share their mean distance,
@@ -557,6 +582,10 @@ private:
     std::string laserColor_ = engine::stagefx::kDefaultLaserColor;
     // Flame pyro (beatset pyro fire|chase|SECONDS; Peter 2026-12-05).
     engine::stagefx::Pyro pyro_{0x5059524full};
+    // Lasers through a prism (beatset prism on|off, session only; the Prism drop look; Peter 2026-12-05): the diamond
+    // over the dancers, drawn by the gem renderer after the stage (prismGem_, a[2] 0: not shown).
+    engine::stagefx::Prism prism_;
+    render::BubbleGpu prismGem_{};
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random
     // color (a new one each drop, not the last); lasers already on by hand stay as they are. Since 2026-12-01 each
     // drop also picks what: the beams, the sheets or both (never the same twice running; Peter: "I want laser sheets
@@ -586,6 +615,7 @@ private:
     const engine::DancerRun* droneBustRun_ = nullptr;
     const engine::DancerRun* droneGlanceRun_ = nullptr;
     std::uint32_t droneGlanceHeart_ = 0;  // the heart it looks at (its first half's id; 0: none)
+    bool droneGlanceGem_ = false;         // ... a gem (guestGems_' id), not a soap heart
     // Where each guest heart is on stage (stepGuestHearts; the id of its first half, its middle, a half's radius), for
     // the drone: it looks at them, and its view draws them as solid hearts (in the stage camera's they are soap).
     struct HeartWorld {
@@ -593,6 +623,7 @@ private:
         engine::dance::V3 c;
         float r = 0;
         int halves = 0;
+        bool gem = false;  // a guest gem (one stone; its id is guestGems_')
     };
     std::vector<HeartWorld> heartWorld_;
     // The hearts in the drone's picture: a copy of guestHearts_ each step, every heart moved to where its camera sees
@@ -602,6 +633,9 @@ private:
     std::optional<engine::bubbles::Sim> droneHeartSim_;
     std::vector<std::uint8_t> droneHeartsOnly_;
     std::vector<std::array<float, 2>> droneHeartsAt_;  // (from the drone's eye)
+    std::optional<engine::bubbles::Sim> droneGemSim_;  // the gems likewise (each stone moved and scaled)
+    std::vector<std::uint8_t> droneGemsOnly_;
+    std::vector<std::array<float, 2>> droneGemsAt_;
     // The bubble machine's bubbles likewise (each bubble on its own: where it is on stage, its world radius).
     struct BubbleWorld {
         std::uint32_t id = 0;
@@ -629,6 +663,13 @@ private:
         engine::shatter::Look look;
     };
     std::vector<ShatterDraw> shatterDraws_;
+    // The kaleidoscope (Mesh="kaleido", docs/kaleidoscope.md): folds the colorized frame right after colorize.
+    std::unique_ptr<render::KaleidoPipeline> kaleido_;
+    struct KaleidoDraw {
+        engine::kaleido::Frame frame;
+        engine::kaleido::Look look;
+    };
+    std::vector<KaleidoDraw> kaleidoDraws_;
     std::vector<render::ModelDraw> modelColorDraws_;  // this step's look-B models (encodeColor after colorize)
     // The jigsaw (docs/3d-design.md "Jigsaw"): its pass over the colorized frame and this step's draws.
     std::unique_ptr<render::JigsawPipeline> jigsaws_;

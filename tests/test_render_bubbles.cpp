@@ -86,8 +86,10 @@ struct Rig {
         cmd->commit();
         cmd->waitUntilCompleted();
         REQUIRE(cmd->status() != MTL::CommandBufferStatusError);
+        gpuMs = (cmd->GPUEndTime() - cmd->GPUStartTime()) * 1000.0;
         out->getBytes(px.data(), NS::UInteger(W * 4), MTL::Region(0, 0, NS::UInteger(W), NS::UInteger(H)), 0);
     }
+    double gpuMs = 0.0;  // the last draw's GPU time
     // BGRA
     int b(int x, int y) const { return px[std::size_t((y * W + x) * 4 + 0)]; }
     int g(int x, int y) const { return px[std::size_t((y * W + x) * 4 + 1)]; }
@@ -362,6 +364,107 @@ TEST_CASE("bubbles render: a heart's wall runs down to its point; the notch and 
     CHECK(r.diff(int(cx - 0.55 * rp), int(cy + 1.1 * rp)) > 6);
 }
 
+TEST_CASE("bubbles render: gems: every cut of every stone draws, colored by its stone, the outside untouched") {
+    // Shape and Stone (Peter 2026-12-05): a row of the seven cuts for each stone over stripes. REFORCE_BUBBLES_PREVIEW
+    // keeps the sheets (gems_STONE.png).
+    if (!device()) return;
+    Rig r(1280, 300);
+    const double A = 1280.0 / 300.0;
+    for (int g = 0; g < 6; ++g) {
+        const bub::Gem gem = bub::Gem(g);
+        r.fill([&](int x, int y, std::uint8_t* p) {
+            const int band = ((x + y / 2) / 24) % 4;
+            const std::uint8_t c[4][3] = {{40, 40, 40}, {230, 230, 230}, {30, 160, 230}, {230, 120, 40}};
+            p[0] = c[band][2];
+            p[1] = c[band][1];
+            p[2] = c[band][0];
+        });
+        std::vector<std::uint8_t> before = r.base;
+        for (int k = 0; k < 7; ++k) {
+            bub::Settings st;
+            st.kind = bub::Kind::Ruby;
+            st.cut = bub::Cut(k);
+            st.gem = gem;
+            st.seed = 7;
+            bub::Sim s(st, A, 0.0);
+            s.step(0.0, quiet(), {});
+            const double x = (k + 0.5) / 7.0 * A;
+            REQUIRE(s.place(x, 0.5, 0.15) != 0);
+            render::BubbleLook look;
+            look.tint = 0;
+            r.draw(s, look);
+            const int cx = int(x * 300), cy = 150;
+            int changed = 0;
+            for (int dy = -24; dy <= 24; dy += 6)
+                for (int dx = -24; dx <= 24; dx += 6) changed += r.diff(cx + dx, cy + dy) > 10;
+            INFO("stone " << bub::gemName(gem) << ", cut " << bub::cutName(bub::Cut(k)));
+            CHECK(changed >= 40);                        // the stone is there
+            CHECK(r.diff(cx, cy - int(0.15 * 300 * 1.6)) < 3);  // above it: untouched
+            // The next stone goes over this frame (the row builds up).
+            r.out->replaceRegion(MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0, r.px.data(),
+                                 NS::UInteger(r.W * 4));
+            r.base = r.px;
+        }
+        r.save((std::string("gems_") + bub::gemName(gem)).c_str());
+        r.base = before;
+    }
+    // Mix: stones of the same scene differ.
+    bub::Settings st;
+    st.kind = bub::Kind::Ruby;
+    st.cut = bub::Cut::Mix;
+    st.gem = bub::Gem::Mix;
+    int cuts = 0, gems = 0;
+    for (std::uint32_t id = 1; id <= 40; ++id) {
+        cuts |= 1 << int(bub::cutOf(st.cut, id, 3));
+        gems |= 1 << int(bub::gemOf(st.gem, id, 3));
+    }
+    CHECK(cuts == 0x7f);
+    CHECK(gems == 0x3f);
+    CHECK(bub::parseCut("Star") == bub::Cut::Star);
+    CHECK(bub::parseGem("diamond") == bub::Gem::Diamond);
+    CHECK_FALSE(bub::parseGem("glass"));
+}
+
+TEST_CASE("bubbles render: gems turned (preview only)") {
+    // Only with REFORCE_BUBBLES_PREVIEW: every cut big, turned a little more on each row (the sim's slow spin), for
+    // a few stones (gems_turned_STONE.png).
+    if (!device() || !std::getenv("REFORCE_BUBBLES_PREVIEW")) return;
+    Rig r(1400, 800);
+    const double A = 1400.0 / 800.0;
+    const double turns[4] = {0.0, 0.45, 0.9, 1.35};
+    for (bub::Gem gem : {bub::Gem::Ruby, bub::Gem::Diamond, bub::Gem::Sapphire, bub::Gem::Emerald}) {
+        r.fill([&](int x, int y, std::uint8_t* p) {
+            const int band = ((x + y / 2) / 30) % 4;
+            const std::uint8_t c[4][3] = {{40, 40, 40}, {230, 230, 230}, {30, 160, 230}, {230, 120, 40}};
+            p[0] = c[band][2];
+            p[1] = c[band][1];
+            p[2] = c[band][0];
+        });
+        const std::vector<std::uint8_t> before = r.base;
+        for (int row = 0; row < 4; ++row)
+            for (int k = 0; k < 7; ++k) {
+                bub::Settings st;
+                st.kind = bub::Kind::Ruby;
+                st.cut = bub::Cut(k);
+                st.gem = gem;
+                st.seed = 7;
+                bub::Sim s(st, A, 0.0);
+                s.step(0.0, quiet(), {});
+                REQUIRE(s.place((k + 0.5) / 7.0 * A, (row + 0.5) / 4.0, 0.06) != 0);
+                double t = 0.0;
+                while (s.bubbles()[0].spin < turns[row] && t < 30.0) s.step(t += 1.0 / 60.0, quiet(), {});
+                render::BubbleLook look;
+                look.tint = 0;
+                r.draw(s, look);
+                r.out->replaceRegion(MTL::Region(0, 0, NS::UInteger(r.W), NS::UInteger(r.H)), 0, r.px.data(),
+                                     NS::UInteger(r.W * 4));
+                r.base = r.px;
+            }
+        r.save((std::string("gems_turned_") + bub::gemName(gem)).c_str());
+        r.base = before;
+    }
+}
+
 TEST_CASE("bubbles render: the ruby heart: red glass, the outside untouched; cost at 1080p") {
     if (!device()) return;
     Rig r(640, 360);
@@ -387,19 +490,31 @@ TEST_CASE("bubbles render: the ruby heart: red glass, the outside untouched; cos
         CHECK(r.diff(cx, cy - int(0.12 * 360 * 1.8 * 0.75)) < 3);  // above the lobes
         CHECK(r.diff(cx + int(0.12 * 360 * 1.8 * 0.8), cy) < 3);   // beside it
     }
-    // Cost: a big stone at 1920x1080.
+    // Cost at 1920x1080: a big heart (Size 260), and the gem scenes (Ruby Hearts: five small hearts; six stones
+    // of every cut and stone mixed; Gems Diamond: one big brilliant). Per pixel, so the stones' area counts.
     Rig big(1920, 1080);
-    {
-        const bub::Kind kind = bub::Kind::Ruby;
+    struct Case {
+        const char* name;
+        bub::Cut cut;
+        bub::Gem gem;
+        int max;
+        double size;
+    };
+    for (const Case& cs : {Case{"one big heart", bub::Cut::Heart, bub::Gem::Ruby, 1, 260.0},
+                           Case{"Ruby Hearts", bub::Cut::Heart, bub::Gem::Ruby, 5, 90.0},
+                           Case{"six mixed stones", bub::Cut::Mix, bub::Gem::Mix, 6, 100.0},
+                           Case{"Gems Diamond", bub::Cut::Round, bub::Gem::Diamond, 1, 200.0}}) {
         bub::Settings st;
-        st.kind = kind;
+        st.kind = bub::Kind::Ruby;
+        st.cut = cs.cut;
+        st.gem = cs.gem;
         st.seed = 4;
         st.source = bub::Source::Air;
-        st.maxBubbles = 1;
+        st.maxBubbles = cs.max;
         bub::Sim s(st, 1920.0 / 1080.0, 0.0);
         bub::Controls c;
-        c.blow = 1;
-        c.size = 260;
+        c.blow = cs.max;
+        c.size = cs.size;
         for (int f = 1; f <= 60 * 20; ++f) {
             bub::Clock k;
             k.on = true;
@@ -408,16 +523,99 @@ TEST_CASE("bubbles render: the ruby heart: red glass, the outside untouched; cos
             k.phrase = k.bar / 16;
             s.step(f / 60.0, c, k);
         }
+        CHECK(int(s.bubbles().size()) == cs.max);
         big.fillGray(40);
-        double best = 1e9;
+        double best = 1e9, gpu = 1e9;
         for (int i = 0; i < 8; ++i) {
             const auto t0 = std::chrono::steady_clock::now();
             big.draw(s, render::BubbleLook{});
             best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            gpu = std::min(gpu, big.gpuMs);
         }
-        MESSAGE(std::string(bub::kindName(kind)) << " at 1080p: " << s.bubbles().size() << " hearts, " << best
-                                                              << " ms best (wall clock, encode to done)");
+        big.save((std::string("cost_") + cs.name).c_str());
+        MESSAGE(std::string(cs.name) << " at 1080p: " << s.bubbles().size() << " stones, " << best
+                                     << " ms best (wall clock, encode to done), GPU " << gpu << " ms");
         CHECK(best < 12.0);
+    }
+}
+
+TEST_CASE("bubbles render: the guests' gems: a ruby heart red, a VIP's diamond heart pale, fading out; 40 at 1080p") {
+    if (!device()) return;
+    const bub::Preset p = bub::guestGems();
+    // Two still gems side by side over gray: the ruby's middle red, the diamond's not (it lets the frame through);
+    // a fading one shows less of itself.
+    {
+        Rig r(640, 360);
+        const double A = 640.0 / 360.0;
+        bub::Sim s(p.settings, A, 0.0);
+        bub::Controls c = quiet();
+        s.step(0.0, c, {});
+        REQUIRE(s.blowGem(0.3 * A, 0.5, 0.1, 0, 0, bub::Cut::Heart, bub::Gem::Ruby) != 0);
+        REQUIRE(s.blowGem(0.7 * A, 0.5, 0.1, 0, 0, bub::Cut::Heart, bub::Gem::Diamond) != 0);
+        for (int f = 1; f <= 60; ++f) s.step(f / 60.0, c, {});  // grown in
+        r.fillGray(120);
+        render::BubbleLook look;
+        look.tint = 0;
+        look.spec = 0;
+        r.draw(s, look);
+        r.save("guest_gems");
+        auto redness = [&](int cx, int cy) {
+            int red = 0, n = 0;
+            for (int dy = -16; dy <= 16; dy += 4)
+                for (int dx = -16; dx <= 16; dx += 4, ++n) red += r.r(cx + dx, cy + dy) > r.g(cx + dx, cy + dy) + 40;
+            return double(red) / n;
+        };
+        const int y = int(s.bubbles()[0].y * 360.0);
+        const double rubyRed = redness(int(s.bubbles()[0].x * 360.0), y),
+                     diamondRed = redness(int(s.bubbles()[1].x * 360.0), y);
+        MESSAGE("red share: ruby " << rubyRed << ", diamond " << diamondRed);
+        CHECK(rubyRed > 0.8);
+        CHECK(diamondRed < 0.1);
+        // Fading out (its Life over, from a beat line): drawn fainter, then gone.
+        long before = 0;
+        const int bx = int(s.bubbles()[0].x * 360.0);
+        for (int dy = -30; dy <= 30; ++dy)
+            for (int dx = -30; dx <= 30; ++dx) before += r.diff(bx + dx, y + dy);
+        bub::Sim f = s;
+        bub::Controls life = c;
+        life.life = 1;
+        bub::Clock k;
+        k.on = true;
+        double t = 1.0;
+        for (; t < 4.0; t += 1.0 / 60.0) {
+            k.beat = t * 2.0;
+            f.step(t, life, k);
+            if (!f.bubbles().empty() && f.bubbles()[0].doom > 0.6) break;
+        }
+        REQUIRE(!f.bubbles().empty());
+        r.fillGray(120);
+        r.draw(f, look);
+        long during = 0;
+        for (int dy = -30; dy <= 30; ++dy)
+            for (int dx = -30; dx <= 30; ++dx) during += r.diff(bx + dx, int(f.bubbles()[0].y * 360.0) + dy);
+        CHECK(during < before / 2);
+    }
+    // Cost at 1920x1080: 40 at once (the most), a soap heart's size near the front (a guest's heart over a dancer is
+    // 38-52 px at 1080p times the dancer's size on screen, x 1.3 for a gem; up front they grow as they come nearer).
+    Rig big(1920, 1080);
+    const double A = 1920.0 / 1080.0;
+    for (const double px : {60.0, 90.0}) {
+        bub::Sim s(p.settings, A, 0.0);
+        bub::Controls c = quiet();
+        s.step(0.0, c, {});
+        for (int i = 0; i < 40; ++i)
+            REQUIRE(s.blowGem(A * (0.08 + 0.84 * ((i * 7) % 40) / 39.0), 0.15 + 0.7 * ((i * 13) % 40) / 39.0,
+                              px / 1080.0, 0, 0, bub::Cut::Heart, i % 5 == 0 ? bub::Gem::Diamond : bub::Gem::Ruby) != 0);
+        for (int f = 1; f <= 60; ++f) s.step(f / 60.0, c, {});
+        big.fillGray(40);
+        double gpu = 1e9;
+        for (int i = 0; i < 6; ++i) {
+            big.draw(s, render::BubbleLook{});
+            gpu = std::min(gpu, big.gpuMs);
+        }
+        big.save(px < 70 ? "cost_guest_gems_40" : "cost_guest_gems_40_big");
+        MESSAGE("40 guest gems of " << px << " px at 1080p: GPU " << gpu << " ms best");
+        PERF_BUDGET(gpu < 8.0);
     }
 }
 

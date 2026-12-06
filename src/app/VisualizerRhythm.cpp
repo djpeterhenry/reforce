@@ -365,7 +365,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!who) return "dancebust: no dancer \"" + value + "\" on stage";
         rlog("[reforce] Dancer \"%s\": bust a move\n", who->name().c_str());
         who->bustMove();
-    } else if (key == "danceheart") {  // ID (the panel), NAME, #N or "any": a bubble heart floats up (stepGuestHearts)
+    } else if (key == "danceheart") {  // ID (the panel), NAME, #N or "any": a guest's heart floats up (stepGuestHearts;
+                                       // a VIP's a diamond when the hearts are gems)
         const engine::DancerRun* who = nullptr;
         if (value != "any") {
             int n = 0;
@@ -379,7 +380,9 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
             if (!who) return "danceheart: no dancer \"" + value + "\" on stage";
         }
-        queueHearts(who);
+        queueHearts(who, who && heartFromVip(who->spec().guestId, who));
+    } else if (key == "heartstyle") {  // gem | soap | random: what a guest's heart sends (saved; those in flight finish)
+        heartStyle_ = value;
     } else if (key == "guestsblocked") {
         setGuestsBlocked(value == "none" ? std::string() : value);
     } else if (key == "dancesay") {  // NAME=TEXT: a speech bubble over that dancer, like a guest's message
@@ -398,7 +401,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
                               ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "sheets" || key == "bubbles" ||
-                                key == "drone") &&
+                                key == "drone" || key == "prism") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
         return key + ": nobody is dancing (bring on a dancer first)";
@@ -448,6 +451,11 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         sheets_.set(value == "on" || value == "1");
         sheetByDrop_ = sheetDropFade_ = false;  // by hand now: on stays on, off stays off (until the next drop)
         rlog("[reforce] laser sheets %s\n", sheets_.wanted() ? "on from the next beat" : "off");
+    } else if (key == "prism") {
+        // Lasers through a prism (engine/StageFx Prism; Peter 2026-12-05): the diamond comes down and hangs there, every
+        // drop firing it; off: it goes back up.
+        prism_.set(value == "on" || value == "1");
+        rlog("[reforce] prism %s\n", prism_.wanted() ? "coming down (every drop fires it)" : "going up");
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
         rlog("[reforce] lasers: %s\n", laserColor_.c_str());
@@ -597,6 +605,8 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceSheets = sheets_.wanted();
     r.danceSheetsByDrop = sheetByDrop_;
     r.danceLaserDrops = laserDrops_;
+    r.dancePrism = prism_.wanted();
+    r.dancePrismFiring = prism_.firing();
     r.danceLaserDropBars = laserByDrop_ || sheetByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
     r.recentDrops.clear();
     for (const sync::LiveDrop& d : liveDrops_.list())
@@ -604,6 +614,7 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceBubbles = bubbleMachine_;
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
+    r.guestHeartStyle = heartStyle_;
     r.guestStatus = !guestsOn_            ? std::string()
                     : guestsUrl_.empty()  ? "no guest service set (reforce.Guests.Url)"
                     : guestFeed_          ? guestFeed_->status()

@@ -52,9 +52,10 @@ namespace reforce::engine {
 // "Tower of Hanoi"): its discs, pegs and base are lathed in the vertex shader, so makeMesh gives an empty mesh.
 // Shatter: a glass pane over the frame that cracks and shatters (engine/Shatter, render/ShatterPipeline; docs/3d-design.md
 // "Shatter"): no mesh.
+// Kaleido: the visuals through a kaleidoscope (engine/Kaleido, render/KaleidoPipeline; docs/kaleidoscope.md): no mesh.
 enum class MeshKind {
     Tetrahedron, Cube, Octahedron, Dodecahedron, Icosahedron, Sphere, Torus, Prism, Rubik, Fifteen, Labyrinth, Knight,
-    Soma, Jigsaw, Model, Rain, Fractal, Hanoi, Bubbles, Shatter
+    Soma, Jigsaw, Model, Rain, Fractal, Hanoi, Bubbles, Shatter, Kaleido
 };
 // The puzzles (rubik, fifteen, labyrinth, soma): drawn in their own colors (engine/StickerColors, engine/PieceColors,
 // the colorize pass's color overlay).

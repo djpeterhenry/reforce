@@ -2210,3 +2210,262 @@ TEST_CASE("dancers: bright visuals views" * doctest::skip()) {
     out->release();
     q->release();
 }
+
+// ---- lasers through a prism (Peter 2026-12-05: "Your stage lasers could hit a big diamond above the dancers and fan
+// out into rainbow beams. This would be a strong drop moment.")
+namespace {
+// The prism as the Visualizer runs it: hung (on) for 4 s at 120 BPM, then `beats` after a drop (< 0: quiet; `build`:
+// the build's level while quiet), its beams and light added to the stage; the diamond's instance for the gem pass.
+engine::stagefx::Stage prismStage(const render::DancerStage& st) {
+    engine::stagefx::Stage fst;
+    fst.halfWidth = float(st.cam.halfWidth);
+    fst.eyeZ = st.cam.eye.z;
+    // Where the Visualizer hangs things: the frame's top edge over the ball's spot, and a little under a fifth down.
+    auto heightAt = [&](float v) {
+        float lo = 0.0f, hi = 20.0f;
+        for (int i = 0; i < 40; ++i) {
+            const float m = 0.5f * (lo + hi);
+            (engine::projectStage(st.cam, {0.0f, m, engine::stagefx::kBallZ}).y > v ? lo : hi) = m;
+        }
+        return 0.5f * (lo + hi);
+    };
+    fst.ceiling = heightAt(0.0f);
+    fst.hangY = heightAt(0.17f);
+    return fst;
+}
+render::BubbleGpu prismAt(render::DancerStage& st, int W, int H, double beats, double build = 0.0) {
+    const engine::stagefx::Stage fst = prismStage(st);
+    engine::stagefx::Prism p;
+    p.set(true);
+    double beat = 0.0;
+    auto run = [&](double seconds, double b) {
+        for (int i = 0; i < int(std::lround(seconds * 120)); ++i) {
+            beat += 2.0 / 120.0;
+            p.step(1.0 / 120.0, beat, 2.0, b, fst, false);
+        }
+    };
+    run(4.0, 0.0);
+    if (beats < 0) {
+        if (build > 0) run(3.0, build);
+    } else {
+        // (on a beat line, as a drop is)
+        run(std::ceil(beat) / 2.0 - beat / 2.0, 0.0);
+        p.fire();
+        run(std::max(beats / 2.0, 1.0 / 120.0), 0.0);
+    }
+    p.streaks(fst, st.fx.streaks);
+    p.lights(st.fx.lights);
+    return render::prismGemGpu(st.cam, p.gem(), W, H);
+}
+// The stage, then the diamond over it (hidden where the stage is nearer). GPU ms of both.
+double encodePrism(render::DancerPipeline& p, render::BubblePipeline& gems, MTL::CommandQueue* q, MTL::Texture* out,
+                   const render::DancerStage& st, const render::BubbleGpu& gem) {
+    p.setKeepDistance(true);
+    MTL::CommandBuffer* cmd = q->commandBuffer();
+    p.encode(cmd, out, st, false);
+    render::BubbleLook look;
+    look.tint = 0.0f;
+    gems.encodeGems(cmd, out, &gem, 1, look, false, p.distance());
+    cmd->commit();
+    cmd->waitUntilCompleted();
+    REQUIRE(cmd->status() != MTL::CommandBufferStatusError);
+    return (cmd->GPUEndTime() - cmd->GPUStartTime()) * 1000.0;
+}
+}  // namespace
+
+TEST_CASE("dancers: the prism: a diamond over the dancers; on the drop white beams in, rainbow beams out") {
+    if (!device()) return;
+    const int W = 960, H = 540;
+    render::DancerPipeline p(device(), W, H, {});
+    render::BubblePipeline gems(device(), W, H);
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(3, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st, const render::BubbleGpu& g) {
+        fill(out, 22, 14, 10);
+        encodePrism(p, gems, q, out, st, g);
+        return read(out);
+    };
+    auto px = [&](const std::vector<std::uint8_t>& v, int x, int y) {
+        const std::size_t i = std::size_t((std::clamp(y, 0, H - 1) * W + std::clamp(x, 0, W - 1)) * 4);
+        return std::array<int, 3>{v[i + 2], v[i + 1], v[i]};
+    };
+    const auto plain = renderWith(base, render::BubbleGpu{});
+    // No diamond (a[2] 0): the stage exactly as before.
+    {
+        fill(out, 22, 14, 10);
+        encodeOnce(p, q, out, base);
+        CHECK(read(out) == plain);
+    }
+    // Quiet: the diamond, over the dancers' heads, catching the light (bright facets), and no beams.
+    render::DancerStage quiet = base;
+    const render::BubbleGpu g0 = prismAt(quiet, W, H, -1.0);
+    REQUIRE(g0.a[2] > 20.0f);  // big: over 40 px across at 540
+    CHECK(g0.a[1] > 0.08f * H);
+    CHECK(g0.a[1] < 0.4f * H);
+    CHECK(std::count_if(quiet.fx.streaks.begin(), quiet.fx.streaks.end(),
+                        [](const auto& s) { return s.kind == engine::stagefx::Streak::Laser; }) == 0);
+    const auto q0 = renderWith(quiet, g0);
+    int bright = 0;
+    for (int y = int(g0.a[1] - g0.a[2]); y < int(g0.a[1] + g0.a[2]); ++y)
+        for (int x = int(g0.a[0] - g0.a[2]); x < int(g0.a[0] + g0.a[2]); ++x) {
+            const auto c = px(q0, x, y);
+            bright += c[0] + c[1] + c[2] > 300;
+        }
+    INFO("bright pixels in the quiet diamond: " << bright);
+    CHECK(bright > 20);
+    // Far from it (the floor's middle front) nothing changed.
+    {
+        const auto a = px(q0, W / 2, H - 20), b = px(plain, W / 2, H - 20);
+        CHECK(std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]) + std::abs(a[2] - b[2]) < 9);
+    }
+    // The drop: the diamond blazes; its fans' beams in the haze below it in many colors (red, green and blue each
+    // somewhere strong, apart), more light round it.
+    render::DancerStage drop = base;
+    const render::BubbleGpu g1 = prismAt(drop, W, H, 0.5);
+    const auto d1 = renderWith(drop, g1);
+    {
+        int r = 0, gr = 0, bl = 0, changed = 0;
+        for (int y = int(g1.a[1] + 1.2f * g1.a[2]); y < H * 3 / 4; y += 2)
+            for (int x = 0; x < W; x += 2) {
+                const auto c = px(d1, x, y), c0 = px(plain, x, y);
+                if (std::abs(c[0] - c0[0]) + std::abs(c[1] - c0[1]) + std::abs(c[2] - c0[2]) > 30) ++changed;
+                r += c[0] > 90 && c[0] > c[1] + 50 && c[0] > c[2] + 50;
+                gr += c[1] > 90 && c[1] > c[0] + 40 && c[1] > c[2] + 40;
+                bl += c[2] > 90 && c[2] > c[0] + 40 && c[2] > c[1] + 40;
+            }
+        INFO("changed " << changed << ", red " << r << ", green " << gr << ", blue " << bl);
+        CHECK(changed > 600);
+        CHECK(r > 20);
+        CHECK(gr > 20);
+        CHECK(bl > 20);
+    }
+    {
+        double sum0 = 0, sum1 = 0;
+        for (int y = int(g1.a[1] - g1.a[2]); y < int(g1.a[1] + g1.a[2]); ++y)
+            for (int x = int(g1.a[0] - g1.a[2]); x < int(g1.a[0] + g1.a[2]); ++x) {
+                const auto a = px(q0, x, y), b = px(d1, x, y);
+                sum0 += a[0] + a[1] + a[2];
+                sum1 += b[0] + b[1] + b[2];
+            }
+        INFO("the diamond quiet " << sum0 << ", on the drop " << sum1);
+        CHECK(sum1 > sum0 * 1.5);
+    }
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: the prism costs at 1920x1080 (five dancers)") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    render::BubblePipeline gems(device(), W, H);
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    fill(out, 40, 80, 120);
+    const render::DancerStage st = stageWith(5, W, H, 1);
+    auto measure = [&](const render::DancerStage& s, const render::BubbleGpu& g) {
+        double sum = 0;
+        int n = 0;
+        for (int f = 0; f < 40; ++f) {
+            NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+            const double ms = encodePrism(p, gems, q, out, s, g);
+            if (f >= 8) {
+                sum += ms;
+                ++n;
+            }
+            pool->release();
+        }
+        return sum / n;
+    };
+    render::DancerStage quiet = st, drop = st, fading = st;
+    const render::BubbleGpu gq = prismAt(quiet, W, H, -1.0), gd = prismAt(drop, W, H, 1.0), gf = prismAt(fading, W, H, 24.0);
+    measure(drop, gd);  // (warm up: the GPU's clock ramps up)
+    measure(st, {});
+    const double without = 0.5 * (measure(st, {}) + measure(st, {}));
+    const double msQuiet = measure(quiet, gq) - without, msDrop = measure(drop, gd) - without,
+                 msFade = measure(fading, gf) - without;
+    MESSAGE("1920x1080, 5 dancers: " << without << " ms GPU; the prism quiet " << msQuiet << " ms more, on the drop "
+                                     << msDrop << ", fading " << msFade);
+    PERF_BUDGET(msQuiet < 1.0);  // loose (shared GPU)
+    PERF_BUDGET(msDrop < 1.5);
+    out->release();
+    q->release();
+}
+
+// Snapshot sheets of the prism (Peter looks at them): REFORCE_PRISM_VIEWS=dir, five dancers, 3 x 3: quiet, a build
+// hunting (.5), found (1), the drop .1 beat, 1 beat, 4 beats, 20 beats (fading); over bright visuals; in the low fog
+// (prism.png). With REFORCE_PRISM_MOVIE=dir too: 60 frames a second of a build's end and a drop (12 s). REFORCE_PRISM_SIZE=W
+// (default 640).
+// Run: REFORCE_PRISM_VIEWS=/tmp/x reforce_render_tests -tc="*prism views*" --no-skip
+TEST_CASE("dancers: prism views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_PRISM_VIEWS");
+    if (!device() || !dir) return;
+    const int W = std::getenv("REFORCE_PRISM_SIZE") ? std::atoi(std::getenv("REFORCE_PRISM_SIZE")) : 640, H = W * 9 / 16;
+    render::DancerPipeline p(device(), W, H, {});
+    render::BubblePipeline gems(device(), W, H);
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(5, W, H, 1.0f);
+    auto paint = [&](render::DancerStage& v, bool bright, bool fog) {
+        if (bright) fillVisuals(out);
+        else fill(out, 22, 14, 10);
+        if (fog) {
+            v.fx.fogCover = v.fx.fogDensity = 1.0f;
+            v.fx.fogTime = 3.0f;
+            addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        }
+    };
+    auto frame = [&](render::DancerStage v, double beats, double build, bool bright, bool fog) {
+        paint(v, bright, fog);
+        const render::BubbleGpu g = prismAt(v, W, H, beats, build);
+        encodePrism(p, gems, q, out, v, g);
+        return read(out);
+    };
+    {
+        std::vector<std::uint8_t> sheet(std::size_t(W) * 3 * H * 3 * 4, 0);
+        const double beats[] = {-1, -1, -1, 0.1, 1.0, 4.0, 20.0, 0.6, 0.6};
+        const double builds[] = {0, 0.5, 1.0, 0, 0, 0, 0, 0, 0};
+        for (int m = 0; m < 9; ++m) {
+            const std::vector<std::uint8_t> px = frame(base, beats[m], builds[m], m == 7, m == 8);
+            const int ox = (m % 3) * W, oy = (m / 3) * H;
+            for (int y = 0; y < H; ++y)
+                std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                            sheet.begin() + (std::ptrdiff_t(oy + y) * W * 3 + ox) * 4);
+        }
+        CHECK(render::writePngBgra8(std::string(dir) + "/prism.png", sheet.data(), W * 3, H * 3, std::size_t(W) * 3 * 4));
+    }
+    if (const char* movie = std::getenv("REFORCE_PRISM_MOVIE")) {
+        // Hung, then 3 s of a build's end (rising .4 .. 1), the drop on the beat after, 9 s on. 120 BPM. (The dancers
+        // stand still.)
+        const engine::stagefx::Stage fst = prismStage(base);
+        engine::stagefx::Prism pr;
+        pr.set(true);
+        double beat = 0.0;
+        for (int i = 0; i < 480; ++i) {
+            beat += 2.0 / 120.0;
+            pr.step(1.0 / 120.0, beat, 2.0, 0.0, fst, false);
+        }
+        bool fired = false;
+        for (int i = 0; i < 720; ++i) {
+            const double t = i / 60.0;
+            beat += 2.0 / 60.0;
+            if (t >= 3.0 && !fired && std::floor(beat) > std::floor(beat - 2.0 / 60.0)) {
+                pr.fire();
+                fired = true;
+            }
+            pr.step(1.0 / 60.0, beat, 2.0, t < 3.0 ? 0.4 + 0.2 * t : 0.0, fst, false);
+            render::DancerStage v = base;
+            paint(v, false, false);
+            pr.streaks(fst, v.fx.streaks);
+            pr.lights(v.fx.lights);
+            encodePrism(p, gems, q, out, v, render::prismGemGpu(v.cam, pr.gem(), W, H));
+            const auto px = read(out);
+            char name[32];
+            std::snprintf(name, sizeof name, "/f%03d.png", i);
+            CHECK(render::writePngBgra8(std::string(movie) + name, px.data(), W, H, std::size_t(W) * 4));
+        }
+    }
+    out->release();
+    q->release();
+}

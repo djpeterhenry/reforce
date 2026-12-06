@@ -505,18 +505,87 @@ private:
     int shots_ = 0;
 };
 
+// ---- lasers through a prism (Peter 2026-12-05: "Your stage lasers could hit a big diamond above the dancers and fan
+// out into rainbow beams. This would be a strong drop moment.")
+//
+// A big round brilliant hangs over the back of the dancers, turning slowly and glinting (drawn by the gem renderer,
+// render::BubblePipeline, over the stage). Quiet between drops. On a drop (fire()) white laser beams from the three
+// projectors at the back, two low at the front corners and two from the sides converge on it, and it throws out fans
+// of rainbow beams (each beam split into the spectrum, red to violet, the colors spreading apart as they go) that
+// sweep round as it turns, faster on the drop, landing on the floor and the wall of visuals as rainbow dots; its
+// facets flash in colors and it lights the stage. The moment holds kPrismFullBeats, then fades out by kPrismBeats. Through a build a single beam
+// from the middle projector searches for it, finding it at the top of the build. On (set): it comes down and stays
+// (every drop fires it); a drop by itself (the Prism drop look): it drops in on the drop and goes back up after the
+// moment.
+inline constexpr float kPrismRadius = 0.32f;       // the diamond's radius (about 55 cm: a dancer is about 1.7 m)
+inline constexpr float kPrismZ = -0.55f;           // over the back of the floor (in front of the mirror ball's spot)
+inline constexpr double kPrismTurnBeats = 16;      // one turn every 4 bars, quiet
+inline constexpr double kPrismDropTurnBeats = 6;   // spun up by a drop (easing back over about two bars)
+inline constexpr double kPrismFullBeats = 16;      // the moment at full blaze ...
+inline constexpr double kPrismBeats = 32;          // ... fading out by here (8 bars)
+inline constexpr int kPrismBundles = 9;            // rainbow fans leaving the diamond
+inline constexpr int kPrismColors = 7;             // beams in each, red .. violet
+inline constexpr int kPrismSources = 7;            // white beams in: three at the back, two front corners, two sides
+
+// The diamond for the renderer.
+struct PrismGem {
+    dance::V3 center;
+    float radius = kPrismRadius;
+    float spin = 0;     // rad about its own axis (vertical; its table up)
+    float tilt = 0.32f; // rad: its table tipped towards the camera
+    float flare = 0;    // 0..~1.4: lit from inside (the beams hitting it)
+    float opacity = 0;  // 0..1 (it fades in as it comes down past the frame's top)
+};
+
+// The spectrum, red (0) to violet (1), as a saturated laser color (about equally bright).
+dance::Rgb spectral(float u);
+
+class Prism {
+public:
+    void set(bool on) { want_ = on; }
+    bool wanted() const { return want_; }
+    // The drop moment, now (a drop is on a beat): it comes down fast first when it was not there.
+    void fire();
+    // Gone with the dance floor: off, a moment cut short (its beams fade), the diamond goes back up.
+    void clear();
+    // build: SYNC_BUILD (0..1 through a breakdown).
+    void step(double dt, double beat, double beatsPerSecond, double build, const Stage& st, bool ballUp);
+    bool active() const { return down_ > 0.0f || want_ || run_ || blaze_ > 0.0f; }
+    bool firing() const { return run_; }
+    // How strong the moment is now (0 quiet .. ~1.4 on the drop's beat).
+    float blaze() const { return blaze_; }
+    float searching() const { return search_; }
+    PrismGem gem() const;
+    // The beams (incoming white, outgoing rainbow) and their dots.
+    void streaks(const Stage& st, std::vector<Streak>& out) const;
+    // Its light on the stage (white from the diamond, colored where the fans land).
+    void lights(std::vector<SparkLight>& out) const;
+    int fired() const { return fired_; }  // (tests)
+
+private:
+    bool want_ = false, byDrop_ = false, run_ = false, fast_ = false, pendingSpin_ = false;
+    float down_ = 0;        // 0 above the frame .. 1 hanging
+    float blaze_ = 0, flash_ = 0, search_ = 0;
+    double beat_ = 0, runStart_ = 0, lastBeat_ = -1, time_ = 0;
+    double spin_ = 0, spinRate_ = 0;  // rad, rad a second
+    bool beatSeen_ = false;
+    float build_ = 0;
+    dance::V3 center_{0, 5, kPrismZ}, proj_[kPrismSources];
+    int fired_ = 0;
+};
+
 // What a drop sets off (reforce.Dancer.DropLooks, beatset droplooks; the Dancers card's "On drops" chips; Peter
 // 2026-12-05: "Having either CO2 or sparks at the same time as flames on drops seems like overkill. I also want a way
 // to sometimes get CO2 chase and pyro chase on drops. CO2 and sparks at the same time is fine."). Each drop fires one
 // look, picked at random from the ones ticked, never the one before while there is another; the flames are looks of
 // their own, so they never go off with the CO2 or the sparks. (Before: CO2, sparks and flames each on drops or not,
-// all of those on together.)
-enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase };
-inline constexpr int kDropLookCount = 6;
+// all of those on together.) Prism (2026-12-05): the diamond drops in and the lasers fan out through it (Prism above).
+enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase, Prism };
+inline constexpr int kDropLookCount = 7;
 inline constexpr std::uint32_t kAllDropLooks = (1u << kDropLookCount) - 1;
 // CO2 + sparks: what the drops fired before (CO2 and sparks on drops on, flames off).
 inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks);
-const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase
+const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase, prism
 std::string dropLookNames();           // "co2, sparks, ..." (for messages)
 // "none" (0), "all", or a comma list of names; nullopt when a name is unknown.
 std::optional<std::uint32_t> parseDropLooks(std::string_view list);

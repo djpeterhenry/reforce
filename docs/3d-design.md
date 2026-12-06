@@ -583,7 +583,7 @@ more spectacular in motion: interfering ring trains bend the whole frame on ever
 ## Bubbles (`Mesh="bubbles"`, Peter 2026-11-26)
 
 Soap bubbles drifting over the visuals, with thin-film iridescence, refracting and mirroring the visuals, popping on
-the beat. Content: Bubbles Drift, Bubbles Burst, Bubbles Breeze (Src sides), Bubbles Hearts (Hart), Ruby Heart (Kind ruby) (Overlay group; Bubbles Giant, a few big ones inflating in place with Src air, removed 2026-11-26, Peter). Keys: scene-format §5.7.
+the beat. Content: Bubbles Drift, Bubbles Burst, Bubbles Breeze (Src sides), Bubbles Hearts (Hart), Ruby Heart and Ruby Hearts (Kind ruby), Gems Diamond (Kind ruby with Shape and Stone; Gems Mix and Gems Sapphire Star removed 2026-12-06, Peter) (Overlay group; Bubbles Giant, a few big ones inflating in place with Src air, removed 2026-11-26, Peter). Keys: scene-format §5.7.
 
 Like the rain and the glass puzzle they are not drawn into the visuals: the Visualizer keeps a `BubbleDraw` per step
 and `colorize` calls `BubblePipeline::encodeComposite` after the rain, so the visuals keep running underneath (and
@@ -692,6 +692,34 @@ is a whole heart drawn from one instance with Inigo Quilez's exact 2D heart dist
   (Sim::pulse: a lub on the beat, a dub .2 beat later, each decaying at 12/beat) swells it 7 %; a drop flares it (lit
   from inside, fading over ~.5 s, Sim::flare) and kicks its turn (settling over ~2.5 s); no bursts, never more than Max.
   1 stone of 260 px at 1080p: ~1.7 ms wall clock. Not yet: shattering on the drop and reassembling (Shatter's shards).
+- Cuts and stones (`Shape`, `Stone`; Peter 2026-12-05: "Ruby heart is fantastic. I want to explore some things that
+  take advantage of that. Maybe multiple hearts? Or other gem shapes?"). `Shape`: `heart` (default: the Ruby Heart's
+  stone, unchanged), `round`, `oval`, `pear`, `emerald`, `marquise`, `star`, or `mix` (each stone its own, seeded by
+  its id: engine::bubbles::cutOf). `Stone`: `ruby` (default), `sapphire`, `emerald`, `amethyst`, `citrine`, `diamond`
+  or `mix` (gemOf). A stone sets the color (what it lets through), the refractive index (in and out, and Fresnel's F0:
+  ruby 7.6 %, diamond 17 %) and the dispersion (green and blue that much further than red: 2.5-3 %, diamond 7 %, its
+  fire); a pale stone (diamond) gets almost none of the colored inner glow, so it stays clear. The other cuts are a 2D
+  outline (Inigo Quilez's distances: circle, scaled circle, uneven capsule (pear, point up), a rectangle with its
+  corners cut (emerald), vesica (marquise), five-pointed star), made into a stone with a crown in front up to a flat
+  table and a deeper pavilion behind down to a point or a keel (so light through the table bounces round inside, as in
+  a cut gem). Brilliants (round, oval, pear, marquise): crown slope .6 to a table about half the stone's width,
+  pavilion .85 deep to .45; their normals snap round the stone into 16 crown facets and 8 wider pavilion ones (turned
+  half a facet), so they read as brilliant cut (radial facets, the oval's bow-tie). The emerald (step) cut: three
+  bands on the crown, each flatter (slopes 1, .6, .3) up to a wide table, three on the pavilion (1.2, .8, .5) down to
+  a keel; flat already (the outline's straight sides), so its normals are not snapped. The star: ridged arms (slopes
+  .55 / 1.1), snapped to the 40 directions like the heart. The quad reaches 1.4 R for the other cuts (the pavilion
+  turned side-on). Preview sheets: REFORCE_BUBBLES_PREVIEW=DIR with the render tests' "gems" cases (gems_STONE.png,
+  every cut in a row; gems_turned_STONE.png, every cut big at four turns).
+- Several stones: Max and Blow count stones (Blow per bar until Max; they never pop), and they bounce softly off each
+  other (the soap bubbles' contacts). Ruby Hearts: five small hearts (Max 5, Blow 1, Size 90); Gems Diamond: one big round
+  brilliant diamond (Size 190). Shape mix / Stone mix (every stone its own) stay as keys for scenes. All of them beat, flare and spin together (one pulse and flare per scene).
+  Cost at 1080p (GPU, M-series, the render test): one 260 px heart ~1.1 ms, Ruby Hearts ~.7, six mixed stones ~1.0,
+  Gems Diamond ~.7 (per pixel: the stones' area counts, not their number).
+- On the dance floor: the prism (docs/dancers-design.md "Lasers through a prism"; Peter 2026-12-05): a round diamond
+  hanging over the dancers, one instance (render::prismGemGpu) drawn by BubblePipeline::encodeGems after the stage.
+  Upright (o.z 1): its table up, tipped towards the camera (o.w), turning about its own axis (toGem / fromGem in the
+  shader; the hearts as before), and its flare is the diamond's fire (facets flashing spectral colors) instead of the
+  even inner glow.
 
 **Motion** (engine/Bubbles, 1/120 s substeps from the start, seeded):
 - Air: the curl of a seeded noise potential (two octaves, each a crossfade between noise layers 7 s and 3.7 s
@@ -845,6 +873,12 @@ shared state buffers (the crack and tilt arrays, the shard instances).
 
 **Peter's choices** (2026-11-26): every scene explodes on the line (`Brst` 1, now the default), the pane gets fully
 cracked (`Crk` 1, now the default), new panes slide down (`Arrv` 0); the collapse and the fade stay as options.
+
+## Kaleidoscope (`Mesh="kaleido"`, Peter 2026-12-05)
+
+The visuals through a kaleidoscope: two-mirror wedges, the three-mirror triangle tube, or the picture through the table
+of a giant round brilliant (Kaleidoscope Mirror and Triangle, Overlay group; Gem and Ruby removed 2026-12-06, Peter). Its own doc:
+[kaleidoscope.md](kaleidoscope.md) (what was built, the options considered, cost).
 
 ## Fractal zoom (`Mesh="fractal"`, Peter 2026-11-23)
 

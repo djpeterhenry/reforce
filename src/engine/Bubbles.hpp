@@ -47,6 +47,27 @@ enum class Kind { Soap, Ruby };
 // "soap" | "ruby" (case-insensitive; "" = soap)
 std::optional<Kind> parseKind(std::string_view s);
 const char* kindName(Kind k);
+
+// Kind ruby: the gem's cut (key Shape) and stone (key Stone), Peter 2026-12-05 ("I want to explore some things that take advantage
+// of that. Maybe multiple hearts? Or other gem shapes?"). Mix: each stone its own, seeded (cutOf / gemOf).
+enum class Cut { Heart, Round, Oval, Pear, Emerald, Marquise, Star, Mix };
+enum class Gem { Ruby, Sapphire, Emerald, Amethyst, Citrine, Diamond, Mix };
+// "heart" | "round" | "oval" | "pear" | "emerald" | "marquise" | "star" | "mix" (case-insensitive; "" = heart)
+std::optional<Cut> parseCut(std::string_view s);
+// "ruby" | "sapphire" | "emerald" | "amethyst" | "citrine" | "diamond" | "mix" (case-insensitive; "" = ruby)
+std::optional<Gem> parseGem(std::string_view s);
+const char* cutName(Cut c);
+const char* gemName(Gem g);
+// A stone's own cut and gem: the setting, or with Mix one picked by the stone's id and the seed (never Mix).
+Cut cutOf(Cut setting, std::uint32_t id, std::uint64_t seed);
+Gem gemOf(Gem setting, std::uint32_t id, std::uint64_t seed);
+// The stone's look: sRGB color (what it lets through), refractive index, dispersion (each color's extra bend).
+struct GemOptics {
+    float rgb[3];
+    float ior;
+    float dispersion;
+};
+GemOptics gemOptics(Gem g);
 const char* sourceName(Source s);
 
 inline constexpr double kSubstep = 1.0 / 120.0;
@@ -58,6 +79,7 @@ inline constexpr int kMaxPerLine = 24;      // bubbles blown in on one 16th line
 inline constexpr int kMaxBonds = 3;         // cluster walls per bubble
 inline constexpr double kPopSeconds = 0.045;  // the hole's rim runs round the shell in this long (~3 frames)
 inline constexpr double kInflateSeconds = 0.3;
+inline constexpr double kGemFadeSeconds = 1.2;  // Settings::leaves: a gem's fade out
 
 // What the music does to them on its own (Peter 2026-11-30: the guests' hearts reused the object's sim and got its
 // drop for free: hearts nobody sent on every drop). Each user of the sim decides every one of these: the objects take
@@ -77,6 +99,12 @@ struct Settings {
     double cluster = 0.5;  // Clst: the chance that two bubbles meeting gently stick together (0..1)
     bool hearts = false;   // Hart: blown in bonded pairs, each pair drawn as a heart (soap)
     Kind kind = Kind::Soap;  // Kind: soap bubbles or a ruby glass heart
+    Cut cut = Cut::Heart;    // Shape (kind ruby): the gem's cut
+    Gem gem = Gem::Ruby;     // Stone (kind ruby): what it is cut from
+    // Kind ruby: the stones rise on the air like soap bubbles (Rise; the top open) and leave after Life beats: from a
+    // beat line each fades out over kGemFadeSeconds, a little smaller and still rising (the guests' gems, Peter
+    // 2026-12-05). Off: they drift, kept inside the frame, and stay (the objects' gems).
+    bool leaves = false;
     Reactions reacts;
     std::uint64_t seed = 0;
 };
@@ -121,6 +149,11 @@ Preset guestHearts();
 // The bubble machine (Visualizer, Dancers card Bubbles): off each side, low, blowing 14 a bar while on (none off),
 // sinking slowly; popped by touch, the floor or age (no Pop). The music's reactions all on.
 Preset bubbleMachine(bool on);
+// The guests' gems (Visualizer, docs/guests.md; Peter 2026-12-05: "Send a heart" sends a small ruby heart, a VIP's a
+// diamond): kind ruby, each put in by blowGem with its own cut and stone, rising like the soap hearts and leaving after
+// kHeartBeats (fading out; a gem doesn't pop). 40 on screen at most. A drop flares them (no burst: the ruby never
+// blows one), a build quickens their turn, a breakdown's start slows the air.
+Preset guestGems();
 
 // The beat clock (scene::SyncInput's SYNC_* values).
 struct Clock {
@@ -150,6 +183,9 @@ struct Bubble {
     // clockwise) and the rock's seeded phase.
     double spin = 0, spinV = 0, roll = 0, rollV = 0;
     double tag = 0;  // the caller's own value, carried along (the guests' hearts: their stage depth)
+    // Ruby: this stone's own cut and gem (blowGem; the numbers of Cut and Gem), -1: the settings' (cutOf / gemOf).
+    // (Settings::leaves: doom is how far it has faded out, 0..1, and popLine the beat line its fade started on.)
+    std::int8_t cut = -1, gem = -1;
     int bonds() const {
         int n = 0;
         for (auto b : bond) n += b != 0;
@@ -168,6 +204,7 @@ struct Tally {
     std::int64_t blown = 0, popped = 0, exited = 0, lines = 0, bonds = 0, unbonds = 0, dropPops = 0, bursts = 0;
     std::int64_t offBeatPops = 0;  // pops that started anywhere but on a beat line (never, the tests check)
     std::int64_t touchPops = 0;    // popped now by the caller (popNow)
+    std::int64_t faded = 0;        // Ruby, Settings::leaves: gone after fading out
 };
 
 // A pop, as it started (the tests check they land on beat lines).
@@ -193,6 +230,15 @@ public:
     // Max reached).
     // `tag`: kept on both halves (Bubble::tag).
     std::uint32_t blowHeart(double x, double y, double r, double vx, double vy, double tag = 0);
+    // Kind ruby: blows one gem in now (growing in) at (x, y), rest radius r, moving at (vx, vy), its own cut and stone
+    // (never Mix: the setting's then) and `tag`: the guests' gems. Returns its id (0: refused: junk, not kind ruby, or
+    // Max stones that aren't fading out yet).
+    std::uint32_t blowGem(double x, double y, double r, double vx, double vy, Cut cut, Gem gem, double tag = 0);
+    // A stone's cut and gem: its own (blowGem), else the settings' (cutOf / gemOf).
+    Cut cutOfStone(const Bubble& b) const;
+    Gem gemOfStone(const Bubble& b) const;
+    // Settings::leaves: how much of the stone is left as it fades out (1 whole .. 0 gone; eased), else 1.
+    double gemShown(const Bubble& b) const;
     // Moves the bubble `id` to (x, y) with rest radius r and tag (the guests' hearts: kept in the stage's perspective as
     // they come towards the camera). Junk is ignored.
     void reposition(std::uint32_t id, double x, double y, double r, double tag);

@@ -11,6 +11,8 @@
 //   - hearts (Hart): blown in bonded pairs of equal halves that share one point below their wall, stay nearly upright,
 //     never stick to others, and pop together on one beat line
 //   - Kind ruby: one stone, inside the frame, beating on the beat, flaring on a drop, never popping
+//   - the guests' gems (Settings::leaves, blowGem): each its own cut and stone, rising and turning, fading out from a
+//     beat line after Life (never popping), refused past Max (those fading out don't count)
 //   - the solid's keys (Src literal, defaults, the scene files)
 #include <doctest/doctest.h>
 
@@ -480,7 +482,7 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
     namespace fs = std::filesystem;
     const fs::path pkg = fs::path(REFORCE_SOURCE_DIR) / "content/Packages/reforce.Solid.package";
     for (const char* name : {"Bubbles Drift.txt", "Bubbles Burst.txt", "Bubbles Breeze.txt", "Bubbles Hearts.txt",
-                             "Ruby Heart.txt"}) {
+                             "Ruby Heart.txt", "Ruby Hearts.txt", "Gems Diamond.txt"}) {
         CAPTURE(name);
         std::ifstream in(pkg / name);
         REQUIRE(in);
@@ -516,6 +518,13 @@ TEST_CASE("bubbles: the solid's keys and the content scenes") {
                 }
         }
         CHECK(most >= (r.bubbleSettings().kind == Kind::Ruby ? 1u : 3u));
+        // The gem scenes: their cut and stone read, all their stones in after 30 s.
+        const std::string n = name;
+        if (n == "Ruby Hearts.txt") CHECK(most == 5u);
+        if (n == "Gems Diamond.txt") {
+            CHECK(r.bubbleSettings().cut == Cut::Round);
+            CHECK(r.bubbleSettings().gem == Gem::Diamond);
+        }
         // From the bottom edge they rise well up the frame at a club tempo, not popped near where they come in (Bubbles
         // Burst's Pop 2.5 a beat against 12 blown a bar: hardly any above .6 of the frame, Peter 2026-12-01 "I don't
         // think Bubbles Burst even works anymore").
@@ -870,12 +879,91 @@ TEST_CASE("bubbles: blowHeart (guest hearts) blows one heart in that rises and p
     CHECK(ok == 24);  // Max 48: 24 hearts
 }
 
+TEST_CASE("bubbles: blowGem (guest gems) rises, turns, and fades out from a beat line after Life, never popping") {
+    const bubbles::Preset p = bubbles::guestGems();
+    CHECK(p.settings.kind == Kind::Ruby);
+    CHECK(p.settings.leaves);
+    CHECK(p.settings.maxBubbles == 40);
+    Sim s(p.settings, kAspect, 0.0);
+    s.step(0.0, p.controls, clock120(0.0));
+    const std::uint32_t ruby = s.blowGem(0.8, 0.7, 50.0 / 1080.0, 0.0, -0.1, Cut::Heart, Gem::Ruby, 1.5);
+    const std::uint32_t diamond = s.blowGem(1.0, 0.7, 50.0 / 1080.0, 0.0, -0.1, Cut::Heart, Gem::Diamond);
+    REQUIRE(ruby != 0);
+    REQUIRE(diamond != 0);
+    CHECK(s.blowGem(std::nan(""), 0.5, 0.04, 0, 0, Cut::Heart, Gem::Ruby) == 0);
+    REQUIRE(s.bubbles().size() == 2);
+    // Its own cut and stone (Mix: the setting's), its tag.
+    CHECK(s.gemOfStone(s.bubbles()[0]) == Gem::Ruby);
+    CHECK(s.gemOfStone(s.bubbles()[1]) == Gem::Diamond);
+    CHECK(s.cutOfStone(s.bubbles()[1]) == Cut::Heart);
+    CHECK(s.bubbles()[0].tag == 1.5);
+    // A soap sim takes none.
+    {
+        Sim soap(bubbles::guestHearts().settings, kAspect, 0.0);
+        CHECK(soap.blowGem(0.8, 0.7, 0.05, 0, 0, Cut::Heart, Gem::Ruby) == 0);
+    }
+    const double y0 = s.bubbles()[0].y;
+    double spin0 = s.bubbles()[0].spin, turned = 0;
+    double fadeFrom = -1;  // the beat its fade started on
+    bool shownWhole = true, fadedOnce = false;
+    for (int i = 1; i <= 60 * 16 && !s.bubbles().empty(); ++i) {
+        const double t = i / 60.0;
+        s.step(t, p.controls, clock120(t));
+        checkBounds(s);
+        for (const Bubble& b : s.bubbles()) {
+            if (b.id != ruby) continue;
+            turned += std::fabs(std::remainder(b.spin - spin0, 2 * 3.141592653589793));
+            spin0 = b.spin;
+            const double beats = 2.0 * t;
+            if (beats < kHeartBeats - 0.01) shownWhole = shownWhole && s.gemShown(b) == 1.0;
+            if (b.popLine != 0 && fadeFrom < 0) {
+                fadeFrom = double(b.popLine) / 4.0;
+                CHECK(b.popLine % 4 == 0);  // on a beat line
+            }
+            if (b.doom > 0.5) fadedOnce = fadedOnce || s.gemShown(b) < 0.5;
+            if (i == 60 * 6) CHECK(b.y < y0 - 0.1);  // it rose
+        }
+    }
+    CHECK(shownWhole);
+    CHECK(fadeFrom >= kHeartBeats);
+    CHECK(fadeFrom <= kHeartBeats + 1.25);
+    CHECK(fadedOnce);
+    CHECK(turned > 3.0);  // more than half a turn in its life (~1.1 rad/s)
+    CHECK(s.tally().popped == 0);
+    CHECK(s.tally().faded + s.tally().exited == 2);
+    // The count bound: 40 at most, and those fading out make room.
+    Sim m(p.settings, kAspect, 0.0);
+    m.step(0.0, p.controls, clock120(0.0));
+    int ok = 0;
+    for (int i = 0; i < 50; ++i) ok += m.blowGem(0.3 + 0.02 * i, 0.9, 0.04, 0, -0.1, Cut::Heart, Gem::Ruby) != 0;
+    CHECK(ok == 40);
+    for (int i = 1; i <= int(60 * (kHeartBeats / 2.0 + 1.0)); ++i) m.step(i / 60.0, p.controls, clock120(i / 60.0));
+    CHECK(m.blowGem(1.0, 0.9, 0.04, 0, -0.1, Cut::Heart, Gem::Ruby) != 0);
+}
+
+TEST_CASE("bubbles: the objects' gems (leaves off) still stay and never fade") {
+    bubbles::Settings st;
+    st.kind = Kind::Ruby;
+    st.source = Source::Air;
+    st.maxBubbles = 3;
+    st.seed = 5;
+    Sim s(st, kAspect, 0.0);
+    bubbles::Controls c;
+    c.blow = 3;
+    c.life = 4;  // (ignored: an object's stone stays)
+    for (int i = 1; i <= 60 * 30; ++i) s.step(i / 60.0, c, clock120(i / 60.0));
+    CHECK(s.bubbles().size() == 3);
+    for (const Bubble& b : s.bubbles()) CHECK(s.gemShown(b) == 1.0);
+    CHECK(s.tally().faded == 0);
+}
+
 // The reactions matrix (Peter 2026-11-30: the guests' hearts got the objects' drop for free and blew hearts nobody
 // sent). Every user of the sim (an object with its defaults, the guests' hearts, the bubble machine on and off) through
 // the same music: a build, a drop at its height, and quiet after. Adding a reaction to Reactions, or a new user: give
 // it a row here and a decision in each preset (Bubbles.hpp), then update this count.
 static_assert(sizeof(bubbles::Reactions) == 4 * sizeof(bool),
-              "a new reaction: decide it in bubbles::guestHearts() / bubbleMachine() and in the reactions matrix");
+              "a new reaction: decide it in bubbles::guestHearts() / guestGems() / bubbleMachine() and in the reactions "
+              "matrix");
 
 namespace {
 struct MatrixRun {
@@ -932,6 +1020,14 @@ TEST_CASE("bubbles: the reactions matrix: each user gets the music's reactions i
         CHECK(m.tally.blown == 2);  // the one heart put in by hand: no puff, no burst
         CHECK(m.tally.dropPops == 0);
         CHECK(m.handHeartLived);
+        CHECK(m.maxTremble > 0.5);
+    }
+    SUBCASE("the guests' gems: nothing blown, the drop only a flare, turning quicker on the build") {
+        const bubbles::Preset p = bubbles::guestGems();
+        const MatrixRun m = runMatrix(p.settings, p.controls, false);
+        CHECK(m.tally.blown == 0);
+        CHECK(m.tally.dropPops == 0);
+        CHECK(m.tally.bursts == 1);  // (the ruby's: a flare)
         CHECK(m.maxTremble > 0.5);
     }
     SUBCASE("the bubble machine on: blows, a drop pops many and bursts in") {

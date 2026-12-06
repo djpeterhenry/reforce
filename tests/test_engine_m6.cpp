@@ -832,7 +832,29 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "flamechase, co2sparks")), "reforce.Dancer.DropLooks") ==
           "co2sparks,flamechase");
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "none")), "reforce.Dancer.DropLooks") == "none");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "prism,co2")), "reforce.Dancer.DropLooks") == "co2,prism");
+    CHECK(slideshowSaveEntries(Command::beatSet("prism", "on")).entries().empty());  // (session only)
     CHECK(slideshowSaveEntries(Command::beatSet("droplooks", "lava")).entries().empty());
+    // What a guest's heart sends (Peter 2026-12-05): gems or the soap hearts, saved; gems to start, a bad saved value
+    // gems too.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("heartstyle", "SOAP")), "reforce.Guests.HeartStyle") == "soap");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("heartstyle", "gem")), "reforce.Guests.HeartStyle") == "gem");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("heartstyle", "random")), "reforce.Guests.HeartStyle") == "random");
+    CHECK(slideshowSaveEntries(Command::beatSet("heartstyle", "glitter")).entries().empty());
+    {
+        Settings d;
+        CHECK(d.guestsHeartStyle == "gem");
+        PrefsTable t;
+        t.set("reforce.Guests.HeartStyle", "soap", true);
+        d.apply(t);
+        CHECK(d.guestsHeartStyle == "soap");
+        t.set("reforce.Guests.HeartStyle", "random", true);
+        d.apply(t);
+        CHECK(d.guestsHeartStyle == "random");
+        t.set("reforce.Guests.HeartStyle", "glitter", true);
+        d.apply(t);
+        CHECK(d.guestsHeartStyle == "gem");
+    }
     CHECK(one(slideshowSaveEntries(Command::videoSet("windowvisuals", "on")), "reforce.Window.VisualsOnly") == "1");
     CHECK(one(slideshowSaveEntries(Command::videoSet("windowvisuals", "off")), "reforce.Window.VisualsOnly") == "0");
     CHECK(one(slideshowSaveEntries(Command::videoSet("keysimilarity", "120")), "reforce.Syphon.KeySimilarity") == "120");

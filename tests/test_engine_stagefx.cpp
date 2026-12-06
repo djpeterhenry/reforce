@@ -1034,7 +1034,8 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
     CHECK_FALSE(parseDropLooks("co2,lava").has_value());
     CHECK_FALSE(parseDropLooks("").has_value());
     CHECK(dropLooksText(0) == "none");
-    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase");
+    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase,prism");
+    CHECK(parseDropLooks("prism, co2") == ((1u << int(DropLook::Prism)) | (1u << int(DropLook::Co2))));
     for (std::uint32_t m = 0; m <= kAllDropLooks; ++m) CHECK(parseDropLooks(dropLooksText(m)) == m);
 
     std::uint32_t rng = 7;
@@ -1062,4 +1063,195 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
         CHECK(counts[l] > 800);
         CHECK(counts[l] < 1200);
     }
+}
+
+// ---- lasers through a prism (Peter 2026-12-05: "Your stage lasers could hit a big diamond above the dancers and fan
+// out into rainbow beams")
+namespace {
+// 120 BPM from beat `beat` (updated): steps `seconds` at 60 fps, the build at `build`.
+void runPrism(Prism& p, double& beat, double seconds, double build = 0.0, bool ball = false) {
+    for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+        beat += 2.0 / 60.0;
+        p.step(1.0 / 60.0, beat, 2.0, build, stage(), ball);
+    }
+}
+int lasers(const std::vector<Streak>& v) {
+    return int(std::count_if(v.begin(), v.end(), [](const Streak& s) { return s.kind == Streak::Laser; }));
+}
+bool whiteish(const dance::Rgb& c) { return std::min({c.r, c.g, c.b}) > 0.8f; }
+}  // namespace
+
+TEST_CASE("stagefx: the spectrum runs red to violet") {
+    const dance::Rgb red = spectral(0.0f), green = spectral(0.5f), violet = spectral(1.0f);
+    CHECK(red.r > 0.9f);
+    CHECK(red.g < 0.2f);
+    CHECK(red.b < 0.2f);
+    CHECK(green.g > 0.9f);
+    CHECK(green.r < 0.5f);
+    CHECK(violet.b > 0.9f);
+    CHECK(violet.r > 0.4f);
+    CHECK(violet.g < 0.3f);
+    // Junk stays in range.
+    const dance::Rgb j = spectral(std::nanf(""));
+    CHECK(j.r == doctest::Approx(red.r));
+    CHECK(spectral(3.0f).b == doctest::Approx(violet.b));
+}
+
+TEST_CASE("stagefx: the prism comes down and turns, quiet; a drop fires rainbow fans from it; it fades out after") {
+    Prism p;
+    double beat = 0.5;
+    runPrism(p, beat, 1.0);
+    CHECK_FALSE(p.active());
+    p.set(true);
+    runPrism(p, beat, 3.5);
+    REQUIRE(p.active());
+    const PrismGem g = p.gem();
+    CHECK(g.opacity == doctest::Approx(1.0f));
+    CHECK(g.center.y > 1.6f);       // over the dancers' heads ...
+    CHECK(g.center.y < stage().ceiling);  // ... in the picture
+    CHECK(g.center.z == doctest::Approx(kPrismZ));
+    CHECK(g.flare < 0.2f);
+    // Quiet: turning (a turn every kPrismTurnBeats), no beams.
+    std::vector<Streak> v;
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == 0);
+    {
+        const float a = p.gem().spin;
+        runPrism(p, beat, 1.0);  // two beats: an eighth of a turn
+        float d = p.gem().spin - a;
+        if (d < 0) d += 2.0f * 3.14159265f;
+        CHECK(d == doctest::Approx(2.0 * 3.14159265 / 8.0).epsilon(0.05));
+    }
+    // The drop: white beams in from every source, kPrismBundles fans of kPrismColors out, the diamond lit.
+    p.fire();
+    runPrism(p, beat, 0.1);
+    CHECK(p.firing());
+    CHECK(p.fired() == 1);
+    CHECK(p.blaze() > 0.7f);
+    CHECK(p.gem().flare > 0.5f);
+    v.clear();
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == kPrismSources + kPrismBundles * kPrismColors);
+    int in = 0;
+    std::set<int> hues;
+    const V3 c = p.gem().center;
+    for (const Streak& s : v) {
+        if (s.kind != Streak::Laser) continue;
+        if (whiteish(s.color)) {
+            // In: ends at the diamond.
+            ++in;
+            CHECK(dance::length(s.b - c) < 0.7f * kPrismRadius);
+        } else {
+            // Out: from the diamond, in a color of the spectrum.
+            CHECK(dance::length(s.a - c) < kPrismRadius);
+            hues.insert(int(std::lround(std::atan2(s.color.b - s.color.g, s.color.r - s.color.g) * 4.0)));
+        }
+    }
+    CHECK(in == kPrismSources);
+    CHECK(hues.size() >= 5);  // red to violet
+    // Its light on the stage.
+    std::vector<SparkLight> l;
+    p.lights(l);
+    REQUIRE(l.size() == 1);
+    CHECK(l[0].level > 0.8f);
+    // The drop spins it up: a beat now turns it further than a beat quiet did.
+    {
+        const float a = p.gem().spin;
+        runPrism(p, beat, 0.5);
+        float d = p.gem().spin - a;
+        if (d < 0) d += 2.0f * 3.14159265f;
+        CHECK(d > 2.0 * 3.14159265 / kPrismTurnBeats * 2.0);
+    }
+    // The fans sweep as it turns: an outgoing beam's end moves.
+    {
+        std::vector<Streak> a, b;
+        p.streaks(stage(), a);
+        runPrism(p, beat, 0.25);
+        p.streaks(stage(), b);
+        auto beams = [](const std::vector<Streak>& v) {
+            std::vector<Streak> o;
+            for (const Streak& s : v)
+                if (s.kind == Streak::Laser && !whiteish(s.color)) o.push_back(s);
+            return o;
+        };
+        const auto oa = beams(a), ob = beams(b);
+        REQUIRE(oa.size() == ob.size());
+        float moved = 0;
+        for (std::size_t i = 0; i < oa.size(); ++i) moved = std::max(moved, dance::length(oa[i].b - ob[i].b));
+        CHECK(moved > 0.2f);
+    }
+    // Full through kPrismFullBeats, gone by kPrismBeats; the diamond stays (on).
+    runPrism(p, beat, (kPrismFullBeats - 2.0) / 2.0);
+    CHECK(p.blaze() > 0.6f);
+    runPrism(p, beat, (kPrismBeats - kPrismFullBeats + 1.0) / 2.0);
+    CHECK_FALSE(p.firing());
+    runPrism(p, beat, 0.5);
+    CHECK(p.blaze() == 0.0f);
+    v.clear();
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == 0);
+    CHECK(p.gem().opacity == doctest::Approx(1.0f));
+    // Off: back up and gone.
+    p.set(false);
+    runPrism(p, beat, 3.0);
+    CHECK_FALSE(p.active());
+}
+
+TEST_CASE("stagefx: the prism look alone drops it in on the drop and takes it back up after the moment") {
+    Prism p;
+    double beat = 0.5;
+    runPrism(p, beat, 0.5);
+    p.fire();
+    runPrism(p, beat, 0.5);
+    CHECK(p.firing());
+    CHECK(p.gem().opacity == doctest::Approx(1.0f));
+    const float hung = p.gem().center.y;
+    CHECK(hung < stage().ceiling);
+    runPrism(p, beat, kPrismBeats / 2.0 + 0.2);
+    CHECK_FALSE(p.firing());
+    runPrism(p, beat, 3.0);
+    CHECK_FALSE(p.active());
+    // With the mirror ball up it hangs to one side.
+    Prism q;
+    q.set(true);
+    runPrism(q, beat, 4.0, 0.0, true);
+    CHECK(q.gem().center.x > 0.5f);
+    // Gone with the dance floor: a moment cut short, back up.
+    q.fire();
+    runPrism(q, beat, 0.2);
+    q.clear();
+    runPrism(q, beat, 3.0);
+    CHECK_FALSE(q.active());
+}
+
+TEST_CASE("stagefx: through a build one beam hunts for the prism and finds it at the top") {
+    Prism p;
+    double beat = 0.5;
+    p.set(true);
+    runPrism(p, beat, 3.5);
+    std::vector<Streak> v;
+    runPrism(p, beat, 1.0, 0.4);
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == 1);  // hunting: one beam, not yet on it
+    const V3 c = p.gem().center;
+    {
+        const auto it = std::find_if(v.begin(), v.end(), [](const Streak& s) { return s.kind == Streak::Laser; });
+        REQUIRE(it != v.end());
+        CHECK(whiteish(it->color));
+        // Its line passes the diamond by more than its radius.
+        const V3 d = dance::normalize(it->b - it->a), w = c - it->a;
+        CHECK(dance::length(w - d * dance::dot(w, d)) > kPrismRadius);
+    }
+    // The top of the build: on it, a few faint fans leave it.
+    runPrism(p, beat, 1.5, 1.0);
+    v.clear();
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == 1 + 3 * kPrismColors);
+    CHECK(p.gem().flare > 0.3f);
+    // The drop: the full moment (the build's beam gives way).
+    p.fire();
+    runPrism(p, beat, 0.2, 0.0);
+    v.clear();
+    p.streaks(stage(), v);
+    CHECK(lasers(v) == kPrismSources + kPrismBundles * kPrismColors);
 }

@@ -418,7 +418,11 @@ lock; also in WaveShapes, Particles and Sprites). Ours are committed in `content
 | Bubbles Burst | a busy stream of small bubbles rising from the bottom edge; every kick pops a few, so the screen fizzes in time; a drop pops most of them and sends a burst racing up |
 | Bubbles Breeze | bubbles blown in low from just off both sides of the frame; every bar puffs stream in from left and right across the lower part of the screen, then they slow and rise gently |
 | Ruby Heart | one faceted ruby glass heart drifting and turning slowly over the visuals, which show through it bent and deep red; it beats lub-dub on every beat, and a drop lights it up from inside and spins it |
+| Ruby Hearts | five small ruby glass hearts, one more each bar; they drift, turn and bounce softly off each other, beat together on every beat and all light up and spin on a drop |
 | Bubbles Hearts | heart-shaped bubbles: each heart is two bubbles sharing their soap-film wall, drawn out to a point below it. A wand at a new random spot each bar blows a few hearts in; they drift and sway but stay upright, and each heart pops as one, on the beat |
+| Kaleidoscope Mirror | the visuals through a two-mirror kaleidoscope: six wedge pairs round the middle, the picture clicking on a notch every beat, swelling on the beat; a build turns it faster, a drop kicks it round (docs/kaleidoscope.md) |
+| Kaleidoscope Triangle | a toy kaleidoscope's triangle of three mirrors: one triangle of the picture mirrored over the whole frame, rows of six-fold stars, clicking on with the beat |
+| Gems Diamond | one big round brilliant-cut diamond drifting and turning slowly: the visuals show through it broken up into its facets and split into rainbow fire; it swells on every beat, and a drop lights it up and spins it |
 | Shatter Drop | a pane of glass in front of the visuals (docs/3d-design.md "Shatter"): four beats after the phrase line one heavy stone hits it and a dense spider web of cracks grows on every beat, glinting and bending the visuals along each crack, exploding on every phrase line (and on a drop): the shards fly out towards you, spinning, so their refraction and highlights flash; a fresh pane slides down |
 | Shatter Hail | five impacts on bar lines, every 8 bars: five small webs grow until they meet along wandering seams, then the pane explodes into many small shards |
 | Rubik Cube | solved on every 8-bar line: scrambles itself in two beats (30 turns), then undoes one turn per beat so the last lands on the next 8-bar line. Sticker colors are picked from the current ColorMap; `ColorKey=0` keeps the whole cube opaque over the camera |
@@ -578,10 +582,10 @@ time, and they glance at each other.
 
 **Where the controls are** (Peter 2026-12-01): the stage's effects have their own **Stage** row of cards above
 Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up), **Lights & fog**
-(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, On drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
+(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, Sheets, On drops, Prism, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
 on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
 dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
-dancers themselves: Hide dancers, Max dancers, the guests' status, the folded New dancer (a button per style), Start
+dancers themselves: Hide dancers, Max dancers, the guests' status, Guests' hearts, the folded New dancer (a button per style), Start
 next and Clear right under it, the folded Look
 (the disco floor's lights and vibe too), Mocap moves and Past guests, and who is on stage. Each is described below.
 
@@ -628,7 +632,11 @@ from the next beat and light the floor, the dancers and the fog warm; `beatset s
 random color, a different one each drop, fading out in it: the beams, the sheets or both, a different pick each drop;
 lasers or sheets turned on by hand stay as they are; during a run its Lasers / Sheets button is lit with a dashed
 edge, and pressing it turns them off;
-`beatset laserdrops on|off`, on to start, not saved),
+`beatset laserdrops on|off`, on to start, not saved), **Prism** (lasers through a prism, Peter 2026-12-05: a big
+diamond comes down over the dancers and hangs there, turning slowly and glinting; on every drop white laser beams
+converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors,
+for 4 bars, fading out over the next 4; through a build one beam hunts for it and finds it at the top; off: it goes
+back up; `beatset prism on|off`, not saved; docs/dancers-design.md "Lasers through a prism"),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
@@ -641,7 +649,7 @@ flies; its downwash pushes the fog away and blows the balloons and confetti abou
 `beatset drone on|off`, not saved; `beatset droneshot overhead|fly-through|orbit|reveal|follow` changes the shot now;
 docs/dancers-design.md "Camera drone") with **Drone follows busts** (when a dancer busts a move it follows them from a
 bar before until the bust ends; `beatset dronebust on|off`, on to start, not saved) and **Drone looks at hearts** (a heart from
-someone on stage turns its camera to the heart and them for a few seconds, the guests' soap hearts showing in its picture too; `beatset droneheart on|off`, on to start, not saved) and **Swap drone view** (while it flies, its camera fills the frame and
+someone on stage turns its camera to the heart and them for a few seconds, the guests' hearts or gems showing in its picture too; `beatset droneheart on|off`, on to start, not saved) and **Swap drone view** (while it flies, its camera fills the frame and
 the usual view goes in the corner picture; `beatset droneswap on|off`, not saved), **CO₂ Blast** and
 **Chase** (cryo jets, four along the back and one at each front corner, blast up from the next beat for 1.6 s, or
 one after another a sixteenth apart, four such sweeps, one every two beats from the next; `beatset co2 fire|chase|SECONDS`). The jets blow out puffs of smoke, and the same
@@ -651,13 +659,18 @@ over half a minute or so; lasers light it in their colors where they pass throug
 column of fire shoots up about 3 m, rolls out at the top and burns out within about a second and a half, lighting the
 floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
 sweeps; `beatset pyro fire|chase|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
-tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, picked at
+tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, Prism (the
+diamond drops in for that drop alone and goes back up after its 8 bars), picked at
 random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
 never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks to start;
-`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase`; the older
+`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase,prism`; the older
 `beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look, not saved),
-**♥** on each dancer in the list (three soap-bubble hearts float up from over them, 0.3 s apart, as when a guest taps
-"Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
+**♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps
+"Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), **Guests'
+hearts** (what a heart is, Peter 2026-12-05: **Gems**, small faceted ruby hearts that turn and sparkle, swell on every
+beat and fade out after 24 beats, a VIP's diamond hearts; or **Soap bubbles**, the soap-bubble hearts that pop as
+before; `reforce.Guests.HeartStyle` gem | soap | random (each send all gems or all soap hearts, at random), gem to start; `beatset heartstyle gem|soap|random`; hearts already in the air
+finish as they are; [guests.md](guests.md)), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);
 Hide dancers (beatset `dancehide`, not saved) fades the stage out while it keeps going;

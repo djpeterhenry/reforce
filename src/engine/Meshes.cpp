@@ -346,7 +346,8 @@ std::optional<MeshKind> parseMeshKind(std::string_view name) {
         {"model", MeshKind::Model},                   {"rain", MeshKind::Rain},
         {"fractal", MeshKind::Fractal},               {"hanoi", MeshKind::Hanoi},
         {"bubbles", MeshKind::Bubbles},
-        {"shatter", MeshKind::Shatter}};
+        {"shatter", MeshKind::Shatter},
+        {"kaleido", MeshKind::Kaleido}};
     for (const auto& [n, k] : kNames)
         if (s == n) return k;
     return std::nullopt;
@@ -374,6 +375,7 @@ const char* meshKindName(MeshKind k) {
         case MeshKind::Hanoi: return "hanoi";
         case MeshKind::Bubbles: return "bubbles";
         case MeshKind::Shatter: return "shatter";
+        case MeshKind::Kaleido: return "kaleido";
     }
     return "?";
 }
@@ -397,7 +399,8 @@ Mesh makeMesh(MeshKind kind, int detail) {
         case MeshKind::Fractal:
         case MeshKind::Hanoi:
         case MeshKind::Bubbles:
-        case MeshKind::Shatter: {
+        case MeshKind::Shatter:
+        case MeshKind::Kaleido: {
             Mesh m;
             m.kind = kind;
             m.convex = false;

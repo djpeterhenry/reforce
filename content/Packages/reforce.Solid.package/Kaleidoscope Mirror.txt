@@ -1,0 +1,13 @@
+Vers=100
+Meta="reforce solid: the visuals through a two-mirror kaleidoscope (Kaleido, Kind mirror). Six wedge pairs round the middle, each the next one's mirror image; the mirrors turn slowly while the picture under them turns faster, clicking on by a notch on every beat like a hand turning the tube, and the copies swell a little on the beat. A build turns it faster and pushes in; a drop kicks it round and lights up the seams. The part of the picture that is mirrored wanders slowly. Folds the visuals themselves (movies and color sprites too); bubbles and dancers stay on top."
+Mesh="kaleido"
+Kind="mirror"
+PBar="32"
+Mirr="2"
+Segs="6"
+// the copies a little bigger than the visuals; the turn (rad/s), the beat's notch (rad) and swell
+Zoom="1.15"
+Spin=".10"
+Tick=".07"
+Pump=".05"
+Drft=".14"

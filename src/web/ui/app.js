@@ -95,6 +95,7 @@
   // ---- Favorites (reforce.Favorites): top bar buttons + stars in the lists.
   let favorites = [];
   let favSaving = false;
+  let favEditing = false;  // the bar's ★ clicked: each favorite shows a ✕ that removes it (Peter 2026-12-05)
   const isFav = (layer, id) => favorites.some((f) => f.layer === layer && f.id === id);
   async function loadFavorites() {
     try {
@@ -107,20 +108,37 @@
     } catch { /* not connected */ }
     renderFavorites();
   }
-  async function toggleFavorite(layer, id) {
+  // On or off (`on` undefined: the other way); false when it failed (already reported). `quiet`: no re-render.
+  async function setFavorite(layer, id, on) {
     try {
       const r = await fetch(api('/api/favorites'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layer, id, on: !isFav(layer, id) }),
+        body: JSON.stringify({ layer, id, on }),
       });
       const j = await r.json();
-      if (!r.ok) { toast(j.error || `HTTP ${r.status}`); return; }
+      if (!r.ok) { toast(j.error || `HTTP ${r.status}`); return false; }
       favorites = j.favorites || [];
       if (!j.canSave) toast('Favorite kept for this run only (no settings file)');
-    } catch { toast('Not connected to reforce'); return; }
+      return true;
+    } catch { toast('Not connected to reforce'); return false; }
+  }
+  function favoritesChanged(layers) {
+    if (!favorites.length) favEditing = false;
     renderFavorites();
-    for (const v of views.values()) if (layerOf(v.key) === layer && v.list) renderList(v);
+    for (const v of views.values()) if (layers.has(layerOf(v.key)) && v.list) renderList(v);
+  }
+  async function toggleFavorite(layer, id) {
+    if (await setFavorite(layer, id, !isFav(layer, id))) favoritesChanged(new Set([layer]));
+  }
+  async function removeAllFavorites() {
+    if (!favorites.length || !confirm(`Remove all ${favorites.length} favorites from the bar?`)) return;
+    const layers = new Set();
+    for (const f of [...favorites]) {
+      if (!(await setFavorite(f.layer, f.id, false))) break;
+      layers.add(f.layer);
+    }
+    favoritesChanged(layers);
   }
   // Favorites in the order they appear in the cards (Peter 2026-11-24): card by card as the page reads (left to right,
   // top to bottom), then down each card's list; ones no longer in any list last, in the order they were added.
@@ -140,6 +158,11 @@
     const box = $('#favButtons');
     if (!box) return;
     box.replaceChildren();
+    const edit = $('#favEdit');
+    if (edit) {
+      edit.setAttribute('aria-pressed', String(favEditing));
+      $('#favs').classList.toggle('editing', favEditing);
+    }
     for (const f of sortedFavorites()) {
       if (f.layer === 'sprite' && isHidden(f.id)) continue;  // hidden: reforce would refuse it
       const lib = libLayer(f.layer);
@@ -169,9 +192,33 @@
       }
       const b = document.createElement('button');
       b.append(document.createTextNode(name), kind);
-      b.title = `${kindName}: ` + (f.layer === 'sprite' ? `start ${f.id}` : `switch to ${f.id}`);
-      b.addEventListener('click', () => post({ layer: f.layer, action: 'switch', config: f.id }));
+      if (favEditing) {
+        const x = document.createElement('span');
+        x.className = 'fav-x';
+        x.textContent = '✕';
+        x.setAttribute('aria-hidden', 'true');
+        b.append(x);
+        b.classList.add('fav-removable');
+        b.title = `Remove ${name} from favorites`;
+        b.addEventListener('click', () => toggleFavorite(f.layer, f.id));
+      } else {
+        b.title = `${kindName}: ` + (f.layer === 'sprite' ? `start ${f.id}` : `switch to ${f.id}`);
+        b.addEventListener('click', () => post({ layer: f.layer, action: 'switch', config: f.id }));
+      }
       box.append(b);
+    }
+    if (favEditing) {
+      const done = document.createElement('button');
+      done.className = 'fav-done';
+      done.textContent = 'Done';
+      done.title = 'Stop removing favorites';
+      done.addEventListener('click', () => { favEditing = false; renderFavorites(); });
+      const all = document.createElement('button');
+      all.className = 'fav-remove-all';
+      all.textContent = 'Remove all';
+      all.title = 'Remove every favorite from the bar (asks first)';
+      all.addEventListener('click', removeAllFavorites);
+      box.append(done, all);
     }
     if (!favorites.length) {
       const h = document.createElement('span');
@@ -2143,6 +2190,14 @@
         </div>
         <span class="dn-guest-status" id="dnGuestStatus"></span>
       </div>
+      <div class="dn-sec" id="dnHeartStyle" title="What a stream guest's “Send a heart” floats up from over their dancer (and the ♥ by a dancer below): three small gems, ruby hearts (a VIP's diamond hearts) that turn and sparkle, beat on the beat and fade out; or three soap-bubble hearts that pop; or Random: each send one or the other. Saved to settings.json (reforce.Guests.HeartStyle; beatset heartstyle)">
+        <span>Guests' hearts</span>
+        <div class="dn-grid">
+          <button class="toggle" data-style="gem" aria-pressed="false" title="Ruby hearts; a VIP's are diamond hearts">Gems</button>
+          <button class="toggle" data-style="soap" aria-pressed="false" title="Soap-bubble hearts that pop">Soap bubbles</button>
+          <button class="toggle" data-style="random" aria-pressed="false" title="Each heart sent is either three gems or three soap bubbles, at random">Random</button>
+        </div>
+      </div>
       <details class="dn-more" id="dnNewFold">
         <summary title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">New dancer</summary>
         <div class="dn-grid" id="dnNew"></div>
@@ -2240,8 +2295,9 @@
           <button class="toggle" id="dnLasers" aria-pressed="false" title="Three laser projectors at the back throw fans of beams out over the dancers, blazing in the fog: sweep, scan, cross, tunnel, fan, chase, wave, burst and spin patterns, 4 bars each, a new one on a drop. On from the next beat (beatset lasers; not saved)">Lasers</button>
           <button class="toggle" id="dnSheets" aria-pressed="false" title="Laser sheets: flat planes of laser light across the room (ceiling, layers, lift, stairs, rock, blades and cross patterns, 4 bars each, a new one on a drop). They glow faintly in the haze, draw a bright line where they cut the dancers and the floor, and light up the CO2 smoke as swirling slices. In the lasers' color. On from the next beat (beatset sheets; not saved)">Sheets</button>
         </div>
-        <div class="dn-grid one">
+        <div class="dn-grid two">
           <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself stay as they are, in your color. During a drop run its Lasers / Sheets button is lit with a dashed edge: pressing it turns them off (and pressing again turns them on by hand) (beatset laserdrops; not saved)">On drops</button>
+          <button class="toggle" id="dnPrism" aria-pressed="false" title="Lasers through a prism: a big diamond comes down over the dancers and hangs there, turning slowly and glinting. Every drop, white laser beams converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4. Through a build one beam hunts for it and finds it at the top. Off: it goes back up. Also a drop look (On drops · one at random, in CO₂, sparks &amp; flames) for a diamond that drops in just for that drop (beatset prism; not saved)">Prism</button>
         </div>
         <label class="field compact dn-pick" title="The lasers' color: one color, or RGB (the left projector red, the middle green, the right blue). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
           <span>Color</span><select id="dnLaserColor">
@@ -2268,6 +2324,7 @@
             <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks together">CO₂ + sparks</button>
             <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Flames</button>
             <button class="toggle" data-look="flamechase" aria-pressed="false" title="Four sweeps of flame shots from the drop">Flame chase</button>
+            <button class="toggle" data-look="prism" aria-pressed="false" title="Lasers through a prism: a big diamond drops in over the dancers, white laser beams converge on it and it fans them out as rainbow beams for 8 bars, then goes back up">Prism</button>
           </div>
         </div>
       </article>
@@ -2286,6 +2343,12 @@
 `;
     $('#extras').before(stage);
     beatToggle($('#dnHide', box), 'dancehide');
+    for (const b of box.querySelectorAll('#dnHeartStyle [data-style]')) {
+      b.addEventListener('click', () => {
+        for (const o of box.querySelectorAll('#dnHeartStyle [data-style]')) o.setAttribute('aria-pressed', String(o === b));
+        bset('heartstyle', b.dataset.style);
+      });
+    }
     $('#dnConfetti', stage).addEventListener('click', () => bset('confetti', 'drop'));
     $('#dnBalloons', stage).addEventListener('click', () => bset('balloons', 'drop'));
     $('#dnParty', stage).addEventListener('click', () => bset('partyclear', 'on'));
@@ -2311,6 +2374,7 @@
     beatToggle($('#dnSheets', stage), 'sheets');
     beatToggle($('#dnBubbles', stage), 'bubbles');
     beatToggle($('#dnLaserDrops', stage), 'laserdrops');
+    beatToggle($('#dnPrism', stage), 'prism');
     $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
     $('#dnPyro', stage).addEventListener('click', () => bset('pyro', 'fire'));
     $('#dnPyroChase', stage).addEventListener('click', () => bset('pyro', 'chase'));
@@ -2490,7 +2554,7 @@
               title: 'Bust a move: from their next 8-bar point, two whole break routines with floor work in them (32 bars), whatever their style; then their own moves again (beatset dancebust)' });
             brk.addEventListener('click', () => bset('dancebust', String(d.id)));
             const heart = Object.assign(document.createElement('button'), { className: 'mini', textContent: '\u2665',
-              title: 'A bubble heart floats up from over them, as when a guest sends a heart from the page (beatset danceheart)' });
+              title: 'Hearts float up from over them, as when a guest sends a heart from the page: gems or soap bubbles (Guests\' hearts above; a VIP\'s gems are diamonds; beatset danceheart)' });
             heart.addEventListener('click', () => bset('danceheart', String(d.id)));
             const vip = Object.assign(document.createElement('button'), { className: 'mini dn-vip', textContent: 'VIP',
               title: 'Into the VIP section (front left, roped off, with a bouncer at the gate) or out of it again, over what a guest chose on the page; it comes up when someone wants in and goes when the last one leaves (beatset dancevip)' });
@@ -2547,6 +2611,8 @@
     }
     if (!full) return;
     $('#dnHide').setAttribute('aria-pressed', String(!!r.danceHidden));
+    for (const b of document.querySelectorAll('#dnHeartStyle [data-style]'))
+      b.setAttribute('aria-pressed', String(b.dataset.style === (r.guestHeartStyle || 'gem')));
     $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
     $('#dnDrone').setAttribute('aria-pressed', String(!!r.danceDrone));
@@ -2572,7 +2638,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPrism']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
@@ -2586,6 +2652,8 @@
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
     setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
+    $('#dnPrism').setAttribute('aria-pressed', String(!!r.dancePrism));
+    setText($('#dnPrism'), r.dancePrismFiring ? 'Prism · firing' : 'Prism');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);
@@ -2835,6 +2903,10 @@
     $('#extras').hidden = !extraGrid.children.length;
     setupTabs();
     setupScrollIntent();
+    $('#favEdit').addEventListener('click', () => {
+      favEditing = !favEditing && favorites.length > 0;
+      renderFavorites();
+    });
     $('#favDrop').addEventListener('click', () => post({ action: 'beatset', key: 'drop', value: '' }));
     $('#favClear').addEventListener('click', () => {
       post({ command: 'kill:sprite' });

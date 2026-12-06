@@ -453,7 +453,7 @@ struct FrameTileP {
     float texel[2];  // source pixels per tile pixel, in source UV
 };
 
-constexpr int kMeshKinds = int(engine::MeshKind::Shatter) + 1;  // Model .. Shatter: empty (their own pipelines)
+constexpr int kMeshKinds = int(engine::MeshKind::Kaleido) + 1;  // Model .. Kaleido: empty (their own pipelines)
 
 // Right-handed rotation about `axis` (as engine::solidModel's).
 engine::Mat4 axisRotation(int axis, double a) {

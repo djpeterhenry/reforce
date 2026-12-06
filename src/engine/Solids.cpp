@@ -121,6 +121,8 @@ SolidRun::SolidRun(std::shared_ptr<const scene::CompiledConfig> cfg, const scene
         bubbleSettings_.cluster = num("CLST", 0.5, 0.0, 1.0);
         bubbleSettings_.hearts = num("HART", 0.0, 0.0, 1.0) >= 0.5;
         bubbleSettings_.kind = bubbles::parseKind(inst_->literal("KIND")).value_or(bubbles::Kind::Soap);
+        bubbleSettings_.cut = bubbles::parseCut(inst_->literal("SHAPE")).value_or(bubbles::Cut::Heart);
+        bubbleSettings_.gem = bubbles::parseGem(inst_->literal("STONE")).value_or(bubbles::Gem::Ruby);
         // The seed: Seed when the scene sets it (evaluated once), else the object's own.
         double seed = double(env.seed % 1000003u);
         if (inst_->defines("SEED")) {
@@ -155,6 +157,29 @@ SolidRun::SolidRun(std::shared_ptr<const scene::CompiledConfig> cfg, const scene
             if (std::isfinite(v)) seed = std::fabs(std::floor(std::clamp(v, -1e15, 1e15)));
         }
         shatterSeed_ = std::uint64_t(seed);
+    }
+    if (mesh_ == MeshKind::Kaleido) {
+        auto num = [&](const char* key, double fb, double lo, double hi) {
+            const double v = inst_->loaded(key, fb);
+            return std::isfinite(v) ? std::clamp(v, lo, hi) : fb;
+        };
+        kaleido::Settings& k = kaleidoSettings_;
+        const std::string kind = inst_->literal("KIND"), gem = inst_->literal("GEM");
+        if (const auto v = kaleido::parseKind(kind)) k.kind = *v;
+        else kaleidoError_ = "unknown Kind \"" + kind + "\" (mirror, gem)";
+        if (const auto v = kaleido::parseGem(gem)) k.gem = *v;
+        else kaleidoError_ = "unknown Gem \"" + gem + "\" (clear, ruby, sapphire, emerald, amethyst)";
+        k.mirrors = int(std::lround(num("MIRR", 2.0, 2.0, 3.0)));
+        k.segs = int(std::lround(num("SEGS", 6.0, kaleido::kMinSegs, kaleido::kMaxSegs)));
+        k.cut = int(std::lround(num("CUT", 8.0, kaleido::kMinCut, kaleido::kMaxCut)));
+        double seed = double(env.seed % 1000003u);
+        if (inst_->defines("SEED")) {
+            const double v = inst_->frameKey("SEED", seed);
+            if (std::isfinite(v)) seed = std::fabs(std::floor(std::clamp(v, -1e15, 1e15)));
+        }
+        k.seed = std::uint64_t(seed);
+        kaleidoSettings_ = kaleido::clampSettings(k);
+        kaleido_ = std::make_unique<kaleido::Player>(kaleidoSettings_, startTime);
     }
     if (mesh_ == MeshKind::Fractal) {
         auto num = [&](const char* key, double fb, double lo, double hi) {
@@ -354,6 +379,40 @@ SolidSpec SolidRun::evaluate(double t, const SpriteAudio& audio) {
         if (!shatter_) shatter_ = std::make_shared<shatter::Player>(shatterSeed_, shatterConfig_, aspect_, start_);
         shatter_->step(t, clk, ctl);
         s.shatter = shatter_;
+    }
+    if (mesh_ == MeshKind::Kaleido && kaleido_) {
+        auto key = [&](const char* k, double fb, double lo, double hi) {
+            const double v = inst_->frameKey(k, fb);
+            return std::isfinite(v) ? std::clamp(v, lo, hi) : fb;
+        };
+        kaleido::Controls c;
+        c.spin = key("SPIN", 0.12, -20.0, 20.0);
+        c.tick = key("TICK", 0.05, -1.0, 1.0);
+        c.pump = key("PUMP", 0.04, 0.0, 0.5);
+        c.drift = key("DRFT", 0.12, 0.0, 1.0);
+        c.zoom = key("ZOOM", 1.0, 0.1, 8.0);
+        c.burst = key("BRST", 1.0, 0.0, 2.0);
+        kaleido::Clock clk;
+        clk.on = audio.sync.on > 0.5;
+        clk.beat = audio.sync.beat;
+        clk.build = audio.sync.build;
+        clk.drop = audio.sync.drop;
+        s.kaleido = kaleido_->step(t, clk, c);
+        kaleido::Look& l = s.kaleidoLook;
+        const kaleido::Settings& ks = kaleidoSettings_;
+        l.kind = ks.kind;
+        l.mirrors = ks.mirrors;
+        l.segs = ks.segs;
+        l.cut = ks.cut;
+        l.gem = ks.gem;
+        l.size = float(key("SIZE", 0.0, 0.0, 4.0));
+        l.bend = float(key("BEND", 1.0, 0.0, 4.0));
+        l.disp = float(key("DISP", 1.0, 0.0, 4.0));
+        l.seam = float(key("SEAM", 1.0, 0.0, 4.0));
+        l.sparkle = float(key("SPRK", 1.0, 0.0, 8.0));
+        l.tint = float(key("TINT", 0.0, 0.0, 1.0));
+        l.opacity = float(std::clamp(in.fader, 0.0, 1.0));
+        l.opaque = !s.colorKey;
     }
     if (mesh_ == MeshKind::Knight) {
         s.turn = finite(f.turn, 64.0);

@@ -7,7 +7,7 @@
 //
 // Scene keys (docs/scene-format.md "Solids"):
 //   Mesh   literal: tetrahedron | cube | octahedron | dodecahedron | icosahedron | sphere | torus | prism | rubik |
-//          fifteen | labyrinth | knight | soma | model | rain | fractal | jigsaw | hanoi | bubbles | shatter
+//          fifteen | labyrinth | knight | soma | model | rain | fractal | jigsaw | hanoi | bubbles | shatter | kaleido
 //          (default icosahedron)
 //   Text   0 = the current WaveShape on the faces (default), 1 = the previous frame, 2 = flat
 //   Pers   1 = perspective (default), 0 = orthographic
@@ -38,6 +38,9 @@
 //   per frame (0).
 //   shatter (engine/Shatter.hpp, docs/3d-design.md "Shatter"): Imp, Cycl, Hit, Spk, Rng, Fork, Crk, Size, Arrv, Seed
 //   (load); Brst, Grav, Tilt, Dpth, Spec, Line, Sprk, Gls, Thck per frame.
+//   kaleido (engine/Kaleido.hpp, docs/kaleidoscope.md): Kind (literal mirror | gem), Gem (literal clear | ruby |
+//   sapphire | emerald | amethyst), Mirr, Segs, Cut, Seed (load); Spin, Tick, Pump, Drft, Zoom, Brst, Size, Bend, Disp,
+//   Seam, Sprk, Tint per frame.
 //   jigsaw (engine/Jigsaw.hpp, docs/3d-design.md "Jigsaw"): Pcs, Ordr, Cycl, Brk, Gap (load); Turn (beats into the
 //   cycle; no Turn = whole), Seed, Kick, Shak, Dim, Fros per frame.
 //   hanoi (engine/Hanoi.hpp, docs/3d-design.md "Tower of Hanoi"): Disc, Beats, Each, Rset (load); Turn (beats into
@@ -54,6 +57,7 @@
 #include "engine/CameraMoves.hpp"
 #include "engine/Labyrinth.hpp"
 #include "engine/Jigsaw.hpp"
+#include "engine/Kaleido.hpp"
 #include "engine/FractalZoom.hpp"
 #include "engine/Hanoi.hpp"
 #include "engine/Meshes.hpp"
@@ -121,6 +125,9 @@ struct SolidSpec {
     // mesh == Shatter (docs/3d-design.md "Shatter"): the pane, stepped to this frame by evaluate(), and its look.
     std::shared_ptr<const shatter::Player> shatter;
     shatter::Look shatterLook;
+    // mesh == Kaleido (docs/kaleidoscope.md): the motion this frame and the look.
+    kaleido::Frame kaleido;
+    kaleido::Look kaleidoLook;
     // mesh == Fractal (docs/3d-design.md "Fractal zoom"): the camera at this frame's zoom (glow: Glow x the beat
     // pulse; fill / shade: the fractal's defaults .06 / .85 unless the scene sets them).
     FractalCamera fractalCam;
@@ -224,6 +231,9 @@ public:
     const shatter::Config& shatterConfig() const { return shatterConfig_; }
     std::uint64_t shatterSeed() const { return shatterSeed_; }
     const shatter::Player* shatterPlayer() const { return shatter_.get(); }
+    // Kaleidoscope solids (mesh() == Kaleido): the load-time settings (an unknown Kind or Gem: `kaleidoError`).
+    const kaleido::Settings& kaleidoSettings() const { return kaleidoSettings_; }
+    const std::string& kaleidoError() const { return kaleidoError_; }
 
 private:
     std::shared_ptr<const scene::CompiledConfig> cfg_;
@@ -242,6 +252,9 @@ private:
     shatter::Config shatterConfig_;
     std::uint64_t shatterSeed_ = 0;
     std::shared_ptr<shatter::Player> shatter_;
+    kaleido::Settings kaleidoSettings_;
+    std::string kaleidoError_;
+    std::unique_ptr<kaleido::Player> kaleido_;
     // Labyrinth solids: the planned runs (made at the start, so frames allocate nothing) and the load-time keys.
     std::unique_ptr<labyrinth::Player> labyrinth_;
     int grid_ = 8, beats_ = 32, traps_ = 3;

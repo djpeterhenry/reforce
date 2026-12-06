@@ -1,0 +1,11 @@
+Vers=100
+Meta="reforce solid: the visuals through a toy kaleidoscope's triangle of three mirrors (Kaleido, Kind mirror, Mirr 3). One equilateral triangle of the picture, mirrored over the whole frame with no middle: rows of six-fold stars. The mirrors turn slowly, the picture under them clicks on with every beat and swells a little; a build turns it faster and pushes in, a drop kicks it round and lights up the seams."
+Mesh="kaleido"
+Kind="mirror"
+PBar="32"
+Mirr="3"
+Zoom=".8"
+Spin=".08"
+Tick=".09"
+Pump=".05"
+Drft=".2"
