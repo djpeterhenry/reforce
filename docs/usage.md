@@ -373,8 +373,12 @@ EPen) or an organic (`reforce.Organic.package`, drawn into the feedback); the tw
   expressions read `BEAT`, `TEMPO`, `LINK_*` or `SYNC_*` (engine/ObjectBeat). Its hold in bars (`PBar`) doesn't count.
 - **Commands:** `switch:object:NAME`, `next:object`, `kill:object`, `interval:object:SEC`, `life:object:SEC`.
 - **Start lines:** an object with `SBar=N` starts from the slideshow only on a line every N bars of the phrase clock
-  (Lightning: 8, so its 8 strikes fill an 8-bar phrase); started by hand it starts at once. Without a beat clock it
+  (Lightning: 8, so its first strike is on an 8-bar line); started by hand it starts at once. Without a beat clock it
   never waits.
+- **Lengths** (Peter 2026-12-06: normalized): every object in the slideshow lasts about a minute: those with `PBar`
+  32 bars (two phrases; 64 s at 120 BPM, plus the fades), the rest `Object.Duration`; Lightning alone is 16 bars
+  (8 strikes, Peter 2026-12-06). The Solid / Organic "ended
+  after N s" log line gives each one's length.
 - **One at a time:** `reforce.Object.MaxLive` (1) objects at full strength: a new one, solid or organic, fades the
   oldest out under it, and a slideshow start waits until the live one begins its fade-out, so a long one (`PBar`) is
   never cut short. With `reforce.Slideshow.OneFeature` (1) objects also take turns with movie sprites.
@@ -513,7 +517,7 @@ committed in `content/Packages/reforce.Organic.package/`:
 | Organic | What it does |
 |---|---|
 | Oak | a trunk from the bottom into a wide crown, growth surging on the beat, leafing out as it grows (leaves unfurling over a bar, fluttering on the beat, falling at the end), swaying over and back every 4 beats about its base |
-| Lightning | a strike on every bar line for 8 bars, each from a new point on the top edge: forks down in half a beat, flashes, flickers away |
+| Lightning | a strike on every other bar line for 16 bars, each from a new point on the top edge: forks down in half a beat, flashes, flickers away |
 | Neurons | five cells grow dendrites into each other; on every beat one fires, a pulse running out to flash the tips on the next beat, cascading to the neuron it touches; every bar line a lead neuron starts a new wave with a stronger pulse, every phrase line they all fire together and the network rewires (a third of the side branches wither back, new ones grow elsewhere); a drop fires them all hardest. Two phrases long |
 | Kelp Forest | seven stalks rise from the sea floor and wave in the current |
 | Radial Bloom | branches out in every direction from the center, slowly turning, shivering outwards on every beat (harder on the bar line and a drop); buds on the bar line |
@@ -660,12 +664,13 @@ over half a minute or so; lasers light it in their colors where they pass throug
 **Flames** and **Flame chase** (a prototype, Peter 2026-12-05: flame jets, six along the back; on the next beat a
 column of fire shoots up about 3 m, rolls out at the top and burns out within about a second and a half, lighting the
 floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
-sweeps; `beatset pyro fire|chase|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
-tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, Prism (the
+sweeps; **Flame wave**: eight beats, all six, outer, middle, inner, all six, inner, middle, outer;
+`beatset pyro fire|chase|wave|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
+tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, Flame wave, Prism (the
 diamond drops in for that drop alone and goes back up after its 8 bars), picked at
 random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
 never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks and Prism to start;
-`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase,prism`; the older
+`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase,flamewave,prism`; the older
 `beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look, not saved),
 **♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), **Guests'

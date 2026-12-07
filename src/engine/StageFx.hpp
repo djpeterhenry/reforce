@@ -429,7 +429,9 @@ private:
 // opens a jet's valve for `open` seconds: a column of fire shoots up about 3 m in a fifth of a second, its head rolling
 // out into a fireball; when the valve closes the fire lets go of the nozzle, rises, breaks up into licks and is gone
 // about kPyroBurn s later. fire(): every jet at once on the next beat (now when pressed just after one); chase: left to
-// right a sixteenth apart, back right to left on the next beat, kPyroChaseSweeps sweeps. The renderer draws each shot
+// right a sixteenth apart, back right to left on the next beat, kPyroChaseSweeps sweeps; wave (Peter 2026-12-06: "a pyro
+// effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner, middle, outer"): one step a beat, the jets in
+// pairs from the ends in (kPyroWave). The renderer draws each shot
 // (Flame) as a volume of fire (render/DancerPipeline pyro_fs); lights() is the warm flash it throws on the floor, the
 // dancers, the fog and the smoke.
 inline constexpr int kPyroJets = 6;
@@ -437,6 +439,11 @@ inline constexpr int kPyroShots = 3;            // shots a jet can have burning 
 inline constexpr double kPyroShot = 0.4;        // seconds a valve stays open (fire)
 inline constexpr double kPyroChaseShot = 0.18;  // ... in a chase
 inline constexpr int kPyroChaseSweeps = 4;      // a chase: this many sweeps, one a beat, there and back
+inline constexpr double kPyroWaveShot = 0.3;    // seconds a valve stays open in a wave's step
+// A wave's steps, one a beat: which jets (bit j: jet j, left to right) fire. All six, outer, middle, inner, all six,
+// inner, middle, outer.
+inline constexpr std::array<std::uint8_t, 8> kPyroWave = {0x3f, 0x21, 0x12, 0x0c, 0x3f, 0x0c, 0x12, 0x21};
+enum class PyroPattern { Shot, Chase, Wave };
 inline constexpr float kPyroBurn = 0.9f;        // seconds the fire burns on after the valve closes
 inline constexpr float kPyroHeight = 1.75f;     // a column's full height (a dancer is about 1 tall: about 3 m)
 inline constexpr int kMaxEmbers = 2400;         // embers in the air at once (all jets)
@@ -458,8 +465,8 @@ inline bool flameBurning(float age, float open) { return age >= 0.0f && age < op
 class Pyro {
 public:
     explicit Pyro(std::uint64_t seed = 1);
-    // From the next beat: every jet for `seconds` (0.1..4), or a chase.
-    void fire(bool chase = false, double seconds = kPyroShot);
+    // From the next beat: every jet for `seconds` (0.1..4; Shot), a chase or a wave.
+    void fire(PyroPattern pattern = PyroPattern::Shot, double seconds = kPyroShot);
     void step(double dt, double beat, double beatsPerSecond, const Stage& st);
     // Gone with the dance floor: a shot still waiting for its beat or a chase's next sweep is called off (the fire
     // burning burns out).
@@ -488,6 +495,7 @@ private:
     void shoot(int jet, double on, double open);
     void emitEmbers(double dt);
     void sweep(double bps, bool leftToRight);
+    void waveStep();
 
     std::uint64_t rng_;
     std::vector<dance::V3> jets_;
@@ -496,10 +504,12 @@ private:
     std::vector<Ember> embers_;
     double emberCarry_ = 0;
     double time_ = 0;
-    bool pending_ = false, pendingChase_ = false, fresh_ = false;
+    bool pending_ = false, fresh_ = false;
+    PyroPattern pendingPattern_ = PyroPattern::Shot;
     double pendingSeconds_ = kPyroShot;
     int chaseLeft_ = 0;
     bool chaseRight_ = true;  // the next sweep's way
+    int wave_ = -1;           // a wave's next step (-1: none)
     double lastBeat_ = -1;
     bool beatSeen_ = false;
     int shots_ = 0;
@@ -580,12 +590,12 @@ private:
 // look, picked at random from the ones ticked, never the one before while there is another; the flames are looks of
 // their own, so they never go off with the CO2 or the sparks. (Before: CO2, sparks and flames each on drops or not,
 // all of those on together.) Prism (2026-12-05): the diamond drops in and the lasers fan out through it (Prism above).
-enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase, Prism };
-inline constexpr int kDropLookCount = 7;
+enum class DropLook { Co2, Sparks, Co2Sparks, Co2Chase, Flames, FlameChase, Prism, FlameWave };
+inline constexpr int kDropLookCount = 8;
 inline constexpr std::uint32_t kAllDropLooks = (1u << kDropLookCount) - 1;
 // CO2 + sparks: what the drops fired before (CO2 and sparks on drops on, flames off).
 inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks) | 1u << int(DropLook::Prism);
-const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase, prism
+const char* dropLookName(DropLook l);  // co2, sparks, co2sparks, co2chase, flames, flamechase, prism, flamewave
 std::string dropLookNames();           // "co2, sparks, ..." (for messages)
 // "none" (0), "all", or a comma list of names; nullopt when a name is unknown.
 std::optional<std::uint32_t> parseDropLooks(std::string_view list);

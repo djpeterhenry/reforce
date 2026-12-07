@@ -466,9 +466,11 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         sparks_.fire(value == "fire" ? 8.0 : num);
         rlog("[reforce] cold sparks on the next beat\n");
     } else if (key == "pyro") {
-        // Flame pyro (engine/StageFx Pyro; Peter 2026-12-05): every jet on the next beat, or a chase.
-        pyro_.fire(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kPyroShot : num);
-        rlog("[reforce] flames: %s on the next beat\n", value == "chase" ? "chase" : "shot");
+        // Flame pyro (engine/StageFx Pyro; Peter 2026-12-05): every jet on the next beat, a chase or a wave.
+        using engine::stagefx::PyroPattern;
+        const PyroPattern pat = value == "chase" ? PyroPattern::Chase : value == "wave" ? PyroPattern::Wave : PyroPattern::Shot;
+        pyro_.fire(pat, pat != PyroPattern::Shot || value == "fire" ? engine::stagefx::kPyroShot : num);
+        rlog("[reforce] flames: %s on the next beat\n", value == "chase" ? "chase" : value == "wave" ? "wave" : "shot");
     } else if (key == "droplooks") {
         if (const auto m = engine::stagefx::parseDropLooks(value)) dropLooks_ = *m;
         rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());

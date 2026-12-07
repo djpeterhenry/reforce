@@ -5,8 +5,8 @@ Disc="6"
 Beats="64"
 Rset="0"
 ColorKey="0"
-// 4 solves (one per phrase), ending on a phrase line of the live clock; started on a 16-bar line
-PBar="64"
+// 2 solves (one per phrase), ending on a phrase line of the live clock; started on a 16-bar line
+PBar="32"
 SBar="16"
 B0="t - START_TIME"
 // beats: the beat clock when locked, else 2 per second

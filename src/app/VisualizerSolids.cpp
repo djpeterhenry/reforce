@@ -505,7 +505,7 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
     modelColorDraws_.clear();
     for (auto it = liveSolids_.begin(); it != liveSolids_.end();) {
         if (it->run->expired(t)) {
-            rlog("[reforce] Solid \"%s\" ended\n", it->run->name().c_str());
+            rlog("[reforce] Solid \"%s\" ended after %.1f s\n", it->run->name().c_str(), t - it->run->startTime());
             it = liveSolids_.erase(it);
         } else {
             ++it;

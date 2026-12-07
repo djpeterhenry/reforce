@@ -269,7 +269,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         key == "pyrodrops" || key == "prism")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "pyro")
-        return value == "fire" || value == "chase" || number(0.1, 4, v) ? std::string() : "pyro: fire | chase | seconds";
+        return value == "fire" || value == "chase" || value == "wave" || number(0.1, 4, v) ? std::string()
+                                                                                            : "pyro: fire | chase | wave | seconds";
     if (key == "sparks") return value == "fire" || number(1, 64, v) ? std::string() : "sparks: fire | beats";
     if (key == "lasercolor")
         return stagefx::laserColorKnown(value) ? std::string()

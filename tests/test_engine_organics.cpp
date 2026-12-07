@@ -580,16 +580,16 @@ Strikes runStrikes(const std::shared_ptr<const reforce::scene::CompiledConfig>& 
 
 }  // namespace
 
-TEST_CASE("trees: Lightning strikes on every bar line for 8 bars, each from a new point on the top edge") {
+TEST_CASE("trees: Lightning strikes on every other bar line for 16 bars, each from a new point on the top edge") {
     const auto cfg = committedOrganic("Lightning");
     const Strikes s = runStrikes(cfg, 5);
     REQUIRE(s.at.size() == 8);
     for (std::size_t k = 0; k < s.at.size(); ++k) {
         CAPTURE(k);
-        // Bar lines (beats 4, 8, ..., 32: the first bar line after the start at beat .6, then every SGap = 4), within
+        // Bar lines (beats 4, 12, ..., 60: the first bar line after the start at beat .6, then every SGap = 8), within
         // a frame.
-        CHECK(s.at[k] >= 4.0 + 4.0 * double(k) - 1e-9);
-        CHECK(s.at[k] < 4.0 + 4.0 * double(k) + 2.0 / 60.0 + 1e-9);
+        CHECK(s.at[k] >= 4.0 + 8.0 * double(k) - 1e-9);
+        CHECK(s.at[k] < 4.0 + 8.0 * double(k) + 2.0 / 60.0 + 1e-9);
         CHECK(std::abs(s.xs[k]) <= 1.3 + 1e-6);
         CHECK(s.sizes[k] > 100);  // each grows a full bolt
         for (std::size_t j = 0; j < k; ++j) CHECK(std::abs(s.xs[k] - s.xs[j]) > 1e-3);  // a different place

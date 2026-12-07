@@ -1720,8 +1720,14 @@ pick twice running (and never the same color); one on by hand is left alone (the
 ## Flame pyro (Peter 2026-12-05, a prototype)
 
 Peter: "prototype flame pyro effects, vaguely like the CO2. I want generative flames that look good, take your time."
-The CO₂ card (now **CO₂, sparks & flames**) has **Flames** and **Flame chase** (`beatset pyro fire|chase|SECONDS`;
-session only); on drops: "Drop looks" below.
+The CO₂ card (now **CO₂, sparks & flames**) has **Flames**, **Flame chase** and **Flame wave** (`beatset pyro
+fire|chase|wave|SECONDS`; session only); on drops: "Drop looks" below.
+
+**Flame wave** (Peter 2026-12-06: "a pyro effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner,
+middle, outer. This should be a pyro option for drops"): one step a beat from the next (the drop's own beat on a
+drop), the jets in pairs from the ends in: all six, the outer pair, the middle pair, the inner pair, all six, inner,
+middle, outer (engine::stagefx::kPyroWave). Each shot 0.3 s (kPyroWaveShot), between a fire's 0.4 and a chase's 0.18,
+so a beat's shot has let go before the next one at dance tempos. A drop look of its own (`flamewave`).
 Follows the dance floor rule (refused with nobody dancing; a shot still waiting for its beat or a chase's next sweep is
 called off with the last dancer, fire already burning burns out). Previews (stills and a clip): ~/reforce/pyro_previews.
 
@@ -1819,7 +1825,7 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
 
 - Six looks (engine::stagefx::DropLook): **CO₂**, **Sparks**, **CO₂ + sparks**, **CO₂ chase**, **Flames**, **Flame
   chase**. The flames are looks of their own, so they never go off with the CO₂ or the sparks. A seventh since the same
-  evening: **Prism** ("Lasers through a prism" below).
+  evening: **Prism** ("Lasers through a prism" below); an eighth 2026-12-06: **Flame wave** ("Flame pyro" above).
 - Each drop fires one of the lit looks, picked at random (equal odds, pickDropLook), never the one before while another
   is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
   last pick with a dot.

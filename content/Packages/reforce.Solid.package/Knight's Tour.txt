@@ -6,9 +6,9 @@ Text="2"
 // Peter 2026-11-23)
 Sym="0"
 Brd="0"
-// 4 tours (a tour per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
+// 2 tours (a tour per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
 // a fixed PDur ended mid-tour)
-PBar="64"
+PBar="32"
 SBar="16"
 B0="t - START_TIME"
 // tours per phrase: 1, or 2 at slow tempos

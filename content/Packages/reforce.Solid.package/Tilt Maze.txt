@@ -7,9 +7,9 @@ ColorKey="0"
 Grid="11"
 Beats="64"
 Traps="5"
-// 4 mazes (a maze per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
-// a fixed PDur ended mid-tour)
-PBar="64"
+// 2 mazes (a maze per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
+// a fixed PDur ended mid-tour; 2 rather than 4 since Peter 2026-12-06: objects normalized to 32 bars)
+PBar="32"
 SBar="16"
 B0="t - START_TIME"
 // beats: the beat clock when locked, else 2 per second

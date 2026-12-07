@@ -2311,9 +2311,10 @@
           <button id="dnCo2Chase" title="Four sweeps of the CO2 jets, one every two beats from the next (each jet pauses between its blasts): each sweep the jets one after another, left to right, a sixteenth apart (beatset co2 chase)">Chase</button>
           <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
         </div>
-        <div class="dn-grid two">
+        <div class="dn-grid">
           <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about a second and a half, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
           <button id="dnPyroChase" title="Four sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
+          <button id="dnPyroWave" title="Eight beats of flames, one step a beat: all six, outer, middle, inner, all six, inner, middle, outer (beatset pyro wave)">Flame wave</button>
         </div>
         <div class="dn-sec" id="dnDropLooks" title="What each drop the beat tracker hears sets off: one of the lit looks, picked at random, never the same one twice running (while another is lit). One lit: every drop fires that one. None: nothing on drops. The flames are looks of their own, so they never go off with the CO₂ or the sparks. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropLooks; beatset droplooks)">
           <span>On drops · one at random</span>
@@ -2324,6 +2325,7 @@
             <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks together">CO₂ + sparks</button>
             <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Flames</button>
             <button class="toggle" data-look="flamechase" aria-pressed="false" title="Four sweeps of flame shots from the drop">Flame chase</button>
+            <button class="toggle" data-look="flamewave" aria-pressed="false" title="Eight beats of flames from the drop: all six, outer, middle, inner, all six, inner, middle, outer">Flame wave</button>
             <button class="toggle" data-look="prism" aria-pressed="false" title="Lasers through a prism: a big diamond drops in over the dancers, white laser beams converge on it and it fans them out as rainbow beams for 8 bars, then goes back up">Prism</button>
           </div>
         </div>
@@ -2378,6 +2380,7 @@
     $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
     $('#dnPyro', stage).addEventListener('click', () => bset('pyro', 'fire'));
     $('#dnPyroChase', stage).addEventListener('click', () => bset('pyro', 'chase'));
+    $('#dnPyroWave', stage).addEventListener('click', () => bset('pyro', 'wave'));
     // One button per style: a new dancer of that style (its "Random <Style>" file).
     const newRow = $('#dnNew', box);
     for (const [style, label, file] of DANCE_STYLES) {

@@ -158,7 +158,8 @@ std::vector<std::string> Visualizer::organicNames() const {
 void Visualizer::stepOrganics(double t, const audio::AudioFrame* audio) {
     for (auto it = organics_.begin(); it != organics_.end();) {
         if ((*it)->expired(t)) {
-            rlog("[reforce] Organic \"%s\" ended (%s)\n", (*it)->name().c_str(), (*it)->summary().c_str());
+            rlog("[reforce] Organic \"%s\" ended after %.1f s (%s)\n", (*it)->name().c_str(), t - (*it)->startTime(),
+                 (*it)->summary().c_str());
             it = organics_.erase(it);
         } else {
             ++it;

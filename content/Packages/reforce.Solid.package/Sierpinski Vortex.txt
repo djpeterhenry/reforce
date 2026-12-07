@@ -7,8 +7,8 @@ Path="vortex"
 ZBar="4"
 Puls=".5"
 Over="1"
-// 12 zoom steps (one per 4 bars), ending on a phrase line of the live clock; started on a 4-bar line (Peter 2026-11-23:
+// 8 zoom steps (one per 4 bars), ending on a phrase line of the live clock; started on a 4-bar line (Peter 2026-11-23:
 // a fixed PDur ended mid-tour)
-PBar="48"
+PBar="32"
 SBar="4"
 Glow=".6"

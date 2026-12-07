@@ -5,9 +5,9 @@ Text="2"
 // half-turn symmetric tours (Sym 1), the board as grid lines (Brd 0)
 Sym="1"
 Brd="0"
-// 4 tours (a tour per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
-// a fixed PDur ended mid-tour)
-PBar="64"
+// 2 tours (a tour per phrase), ending on a phrase line of the live clock; started on a 16-bar line (Peter 2026-11-23:
+// a fixed PDur ended mid-tour; 2 rather than 4 since Peter 2026-12-06: objects normalized to 32 bars)
+PBar="32"
 SBar="16"
 B0="t - START_TIME"
 B1="1 + (SYNC_BPM > 0) * (SYNC_BPM < 90)"

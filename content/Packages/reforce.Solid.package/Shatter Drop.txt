@@ -1,7 +1,8 @@
 Vers=100
 Meta="reforce solid: a pane of glass in front of the visuals that explodes on every phrase line (Shatter, explosive). One heavy impact a pane, a dense web of cracks with many rings that glint and catch the light; on the line (or on a drop, whenever it comes) the shards blow out from the impact towards you, spinning, so their refraction and highlights flash, and fly past; a fresh pane slides down. Drawn over the visuals, which keep running behind the glass."
 Mesh="shatter"
-PBar="64"
+// 32 bars (Peter 2026-12-06: objects normalized to 32 bars)
+PBar="32"
 SBar="16"
 Imp="1"
 Cycl="64"

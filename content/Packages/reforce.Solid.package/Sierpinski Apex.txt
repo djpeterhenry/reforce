@@ -7,8 +7,8 @@ Path="apex"
 ZBar="2"
 Puls=".5"
 Over="1"
-// 24 zoom steps (one per 2 bars), ending on a phrase line of the live clock; started on a 2-bar line (Peter 2026-11-23:
+// 16 zoom steps (one per 2 bars), ending on a phrase line of the live clock; started on a 2-bar line (Peter 2026-11-23:
 // a fixed PDur ended mid-tour)
-PBar="48"
+PBar="32"
 SBar="2"
 Glow=".7"

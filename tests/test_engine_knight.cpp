@@ -260,7 +260,7 @@ TEST_CASE("knight: the content scene ends on a phrase line of the live clock (te
                 reforce::scene::compileConfig(file, reforce::scene::SceneType::Solid));
             reforce::scene::Environment env;
             run = std::make_unique<SolidRun>(cfg, env, "Knight's Tour", MeshKind::Knight, 0.0, fade, 40.0, nullptr);
-            REQUIRE(run->bars() == doctest::Approx(64));
+            REQUIRE(run->bars() == doctest::Approx(32));
             reforce::scene::SyncInput s;
             s.on = 1, s.bpm = 125, s.bar = 0, s.beat = 0;
             run->setHold(holdForBars(run->bars(), fade, s, 16, 4.0));
@@ -282,19 +282,19 @@ TEST_CASE("knight: the content scene ends on a phrase line of the live clock (te
         }
     };
     const double frameBar = 140.0 / 240 / 60;
-    {  // steady: four tours, the last hop home on bar 64
+    {  // steady: two tours, the last hop home on bar 32
         Live r(1.0);
-        CHECK(std::abs(r.untilEnd(125, 80) - 64) < 1.5 * frameBar);
+        CHECK(std::abs(r.untilEnd(125, 48) - 32) < 1.5 * frameBar);
     }
     {  // the DJ pushes the tempo mid-scene: fixed seconds would end ~1.3 bars late, mid-tour
         Live r(1.0);
         while (r.bar < 20) r.frame(125);
-        CHECK(std::abs(r.untilEnd(128, 80) - 64) < 1.5 * frameBar);
+        CHECK(std::abs(r.untilEnd(128, 48) - 32) < 1.5 * frameBar);
     }
     {  // a deck start moves the phrase lines: the end moves to the nearest phrase line of the new clock
         Live r(1.0);
         while (r.bar < 20) r.frame(125);
-        r.bar += 9.0;  // 29 + 44 left = 73 -> the line at 80
-        CHECK(std::abs(r.untilEnd(125, 100) - 80) < 1.5 * frameBar);
+        r.bar += 9.0;  // 29 + 12 left = 41 -> the line at 48
+        CHECK(std::abs(r.untilEnd(125, 64) - 48) < 1.5 * frameBar);
     }
 }

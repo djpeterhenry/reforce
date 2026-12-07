@@ -1855,7 +1855,7 @@ void pyroAt(render::DancerStage& st, double seconds, bool chase = false, double 
     const engine::stagefx::Stage s = fxStage(st);
     double beat = 0.98;
     p.step(1.0 / 60.0, beat, 2.0, s);
-    p.fire(chase, open);
+    p.fire(chase ? engine::stagefx::PyroPattern::Chase : engine::stagefx::PyroPattern::Shot, open);
     const int steps = int(std::lround(seconds * 240.0));
     for (int i = 0; i < steps; ++i) {
         beat += 2.0 / 240.0;

@@ -924,7 +924,7 @@ TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back o
             py.step(1.0 / 240.0, beat, 2.0, st);
         }
     };
-    py.fire(true);
+    py.fire(PyroPattern::Chase);
     run(0.02);  // the beat line
     REQUIRE(py.shots() == kPyroJets);
     // Each jet opens a sixteenth (.125 s at 120 BPM) after the one on its left: four open before the next beat.
@@ -949,6 +949,50 @@ TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back o
     run(2.0);
     CHECK(py.shots() == kPyroChaseSweeps * kPyroJets);
     run(3.0);
+    CHECK(!py.active());
+}
+
+TEST_CASE("stagefx: a flame wave fires eight beats: all six, outer, middle, inner, all six, inner, middle, outer") {
+    Pyro py(6);
+    const Stage st = stage();
+    double beat = 0.97;
+    // Which jets open on each beat (bit j: jet j, left to right): the shots fired since the last look, by jet.
+    std::vector<std::uint8_t> steps;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < int(std::lround(seconds * 240)); ++i) {
+            const int before = py.shots();
+            beat += 2.0 / 240.0;
+            py.step(1.0 / 240.0, beat, 2.0, st);
+            if (py.shots() == before) continue;
+            std::vector<Flame> f;
+            py.flames(f);
+            std::uint8_t m = 0;
+            for (const Flame& k : f)
+                if (k.age < 0.01f) {
+                    CHECK(k.open == doctest::Approx(kPyroWaveShot));
+                    for (int j = 0; j < kPyroJets; ++j)
+                        if (k.base.x == py.jets()[std::size_t(j)].x) m |= std::uint8_t(1u << j);
+                }
+            steps.push_back(m);
+        }
+    };
+    py.fire(PyroPattern::Wave);
+    run(5.0);  // ten beats at 120 BPM
+    REQUIRE(steps.size() == kPyroWave.size());
+    for (std::size_t i = 0; i < steps.size(); ++i) CHECK(int(steps[i]) == int(kPyroWave[i]));
+    CHECK(steps[0] == 0x3f);  // all six
+    CHECK(steps[1] == 0x21);  // the outer pair
+    CHECK(steps[3] == 0x0c);  // the inner pair
+    CHECK(py.shots() == 6 + 2 + 2 + 2 + 6 + 2 + 2 + 2);
+    run(3.0);
+    CHECK(!py.active());
+    // Called off with the dance floor mid-wave: no more steps.
+    py.fire(PyroPattern::Wave);
+    run(0.3);
+    const int shots = py.shots();
+    py.clear();
+    run(3.0);
+    CHECK(py.shots() == shots);
     CHECK(!py.active());
 }
 
@@ -1013,7 +1057,7 @@ TEST_CASE("stagefx: flame pyro called off with the dance floor: a shot waiting f
     CHECK(py.shots() == 0);
     CHECK(!py.active());
     // A longer shot (pyro SECONDS) holds its column that long.
-    py.fire(false, 1.5);
+    py.fire(PyroPattern::Shot, 1.5);
     for (int i = 0; i < 60; ++i) {
         beat += 2.0 / 60.0;
         py.step(1.0 / 60.0, beat, 2.0, st);
@@ -1034,7 +1078,7 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
     CHECK_FALSE(parseDropLooks("co2,lava").has_value());
     CHECK_FALSE(parseDropLooks("").has_value());
     CHECK(dropLooksText(0) == "none");
-    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase,prism");
+    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase,prism,flamewave");
     CHECK(parseDropLooks("prism, co2") == ((1u << int(DropLook::Prism)) | (1u << int(DropLook::Co2))));
     for (std::uint32_t m = 0; m <= kAllDropLooks; ++m) CHECK(parseDropLooks(dropLooksText(m)) == m);
 

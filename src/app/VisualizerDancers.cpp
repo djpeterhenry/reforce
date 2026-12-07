@@ -1255,8 +1255,9 @@ void Visualizer::stepStageFx(double t) {
             if (l == DropLook::Co2 || l == DropLook::Co2Sparks) fog_.fireCo2(false);
             if (l == DropLook::Co2Chase) fog_.fireCo2(true);
             if (l == DropLook::Sparks || l == DropLook::Co2Sparks) sparks_.fire(8.0);
-            if (l == DropLook::Flames) pyro_.fire(false);
-            if (l == DropLook::FlameChase) pyro_.fire(true);
+            if (l == DropLook::Flames) pyro_.fire(engine::stagefx::PyroPattern::Shot);
+            if (l == DropLook::FlameChase) pyro_.fire(engine::stagefx::PyroPattern::Chase);
+            if (l == DropLook::FlameWave) pyro_.fire(engine::stagefx::PyroPattern::Wave);
             if (l == DropLook::Prism) {
                 prism_.fire();
                 dronePrismGlance();

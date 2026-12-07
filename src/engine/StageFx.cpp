@@ -1234,9 +1234,9 @@ float Pyro::rand01() {
     return float(rng_ >> 40) / float(1u << 24);
 }
 
-void Pyro::fire(bool chase, double seconds) {
+void Pyro::fire(PyroPattern pattern, double seconds) {
     pending_ = true;
-    pendingChase_ = chase;
+    pendingPattern_ = pattern;
     fresh_ = true;
     pendingSeconds_ = std::clamp(seconds, 0.1, 4.0);
 }
@@ -1244,10 +1244,11 @@ void Pyro::fire(bool chase, double seconds) {
 void Pyro::clear() {
     pending_ = false;
     chaseLeft_ = 0;
+    wave_ = -1;
 }
 
 bool Pyro::active() const {
-    if (pending_ || chaseLeft_ > 0 || !embers_.empty()) return true;
+    if (pending_ || chaseLeft_ > 0 || wave_ >= 0 || !embers_.empty()) return true;
     for (const auto& j : shot_)
         for (const Shot& s : j)
             if (s.on >= 0 && flameBurning(float(time_ - s.on), s.open)) return true;
@@ -1285,6 +1286,13 @@ void Pyro::sweep(double bps, bool leftToRight) {
     for (int k = 0; k < n; ++k) shoot(leftToRight ? k : n - 1 - k, time_ + sixteenth * k, kPyroChaseShot);
 }
 
+void Pyro::waveStep() {
+    const std::uint8_t jets = kPyroWave[std::size_t(wave_)];
+    for (int j = 0; j < int(jets_.size()); ++j)
+        if (jets & (1u << j)) shoot(j, time_, kPyroWaveShot);
+    if (++wave_ >= int(kPyroWave.size())) wave_ = -1;
+}
+
 void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) {
     dt = std::clamp(dt, 0.0, 0.25);
     const double bps = beatsPerSecond > 0 ? beatsPerSecond : 2.0;
@@ -1297,13 +1305,17 @@ void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) 
         const double ph = beat - std::floor(beat);
         if ((fresh_ && ph < 1.0 / 6.0) || beatLine) {
             layout(st);
-            if (pendingChase_) {
+            chaseLeft_ = 0;
+            wave_ = -1;
+            if (pendingPattern_ == PyroPattern::Chase) {
                 sweep(bps, true);
                 chaseRight_ = false;
                 chaseLeft_ = kPyroChaseSweeps - 1;
+            } else if (pendingPattern_ == PyroPattern::Wave) {
+                wave_ = 0;
+                waveStep();
             } else {
                 for (int j = 0; j < int(jets_.size()); ++j) shoot(j, time_, pendingSeconds_);
-                chaseLeft_ = 0;
             }
             pending_ = false;
         }
@@ -1312,6 +1324,8 @@ void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) 
         sweep(bps, chaseRight_);
         chaseRight_ = !chaseRight_;
         --chaseLeft_;
+    } else if (wave_ >= 0 && beatLine) {
+        waveStep();
     }
     emitEmbers(dt);
 }
@@ -1688,7 +1702,7 @@ void Prism::lights(std::vector<SparkLight>& out) const {
 // ---- drop looks
 namespace {
 constexpr const char* kDropLookNames[kDropLookCount] = {"co2", "sparks", "co2sparks", "co2chase", "flames", "flamechase",
-                                                             "prism"};
+                                                             "prism", "flamewave"};
 }  // namespace
 
 const char* dropLookName(DropLook l) {
