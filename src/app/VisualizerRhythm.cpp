@@ -452,13 +452,12 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         sheetByDrop_ = sheetDropFade_ = false;  // by hand now: on stays on, off stays off (until the next drop)
         rlog("[reforce] laser sheets %s\n", sheets_.wanted() ? "on from the next beat" : "off");
     } else if (key == "prism") {
-        // Lasers through a prism (engine/StageFx Prism; Peter 2026-12-05): the diamond comes down and hangs there, every
-        // drop firing it; off: it goes back up.
-        // Saved (Peter 2026-12-06): on with nobody dancing, it comes down when the floor does.
+        // Lasers through a prism (engine/StageFx Prism; Peter 2026-12-05), saved (2026-12-06): every drop the diamond
+        // drops in, the lasers fan out through it and it goes back up; never waiting on stage between drops (Peter
+        // 2026-12-06). Off: a moment running finishes.
         prismPref_ = value == "on" || value == "1";
-        prism_.set(prismPref_ && stageUp());
-        rlog("[reforce] prism %s\n", !prismPref_ ? "going up" : stageUp() ? "coming down (every drop fires it)"
-                                                                             : "on (comes down with the dance floor)");
+        prism_.set(false);
+        rlog("[reforce] prism %s\n", prismPref_ ? "on (every drop fires it)" : "off");
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
         rlog("[reforce] lasers: %s\n", laserColor_.c_str());
@@ -477,7 +476,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "co2drops" || key == "sparkdrops" || key == "pyrodrops") {
         // (Before the drop looks: each on drops or not. Now they tick or untick that one look.)
         using engine::stagefx::DropLook;
-        const DropLook l = key == "co2drops" ? DropLook::Co2 : key == "sparkdrops" ? DropLook::Sparks : DropLook::Flames;
+        // co2drops and sparkdrops: CO2 + sparks (the looks by themselves went 2026-12-06).
+        const DropLook l = key == "pyrodrops" ? DropLook::Flames : DropLook::Co2Sparks;
         if (value == "on" || value == "1") dropLooks_ |= 1u << int(l);
         else dropLooks_ &= ~(1u << int(l));
         rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());

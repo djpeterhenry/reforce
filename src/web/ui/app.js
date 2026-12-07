@@ -2297,7 +2297,7 @@
         </div>
         <div class="dn-grid two">
           <button class="toggle" id="dnLaserDrops" aria-pressed="false" title="On every drop the beat tracker hears, the lasers come on for 16 bars in a random color (a different one each drop): the beams, the sheets or both (a different pick each drop); while they run this shows the bars left. Their patterns still change every 4 bars and on the drop. Lasers or sheets you turned on yourself stay as they are, in your color. During a drop run its Lasers / Sheets button is lit with a dashed edge: pressing it turns them off (and pressing again turns them on by hand) (beatset laserdrops; not saved)">On drops</button>
-          <button class="toggle" id="dnPrism" aria-pressed="false" title="Lasers through a prism: a big diamond comes down over the dancers and hangs there, turning slowly and glinting. Every drop, white laser beams converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4. Through a build one beam hunts for it and finds it at the top. Off: it goes back up. Also a drop look (On drops · one at random, in CO₂, sparks &amp; flames) for a diamond that drops in just for that drop (beatset prism; saved)">Prism</button>
+          <button class="toggle" id="dnPrism" aria-pressed="false" title="Lasers through a prism, every drop: a big diamond drops in over the dancers, white laser beams converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4, then it goes back up. Goes with any of the drop looks (beatset prism; saved)">Prism on drops</button>
         </div>
         <label class="field compact dn-pick" title="The lasers' color: one color, or RGB (the left projector red, the middle green, the right blue). Saved to settings.json (reforce.Dancer.LaserColor; beatset lasercolor).">
           <span>Color</span><select id="dnLaserColor">
@@ -2312,21 +2312,20 @@
           <button id="dnSparks" title="Cold-spark fountains, five along the back and one at each front corner, spray for 2 bars from the next beat, lighting the floor, the dancers and the fog warm (beatset sparks fire)">Sparks</button>
         </div>
         <div class="dn-grid">
-          <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about a second and a half, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
-          <button id="dnPyroChase" title="Four sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
-          <button id="dnPyroWave" title="Eight beats of flames, one step a beat: all six, outer, middle, inner, all six, inner, middle, outer (beatset pyro wave)">Flame wave</button>
+          <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about two seconds, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
+          <button id="dnPyroChase" title="Eight sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
+          <button id="dnPyroWave" title="Sixteen beats of flames, one step a beat: all six, outer, middle, inner, all six, inner, middle, outer, twice (beatset pyro wave)">Flame wave</button>
         </div>
         <div class="dn-sec" id="dnDropLooks" title="What each drop the beat tracker hears sets off: one of the lit looks, picked at random, never the same one twice running (while another is lit). One lit: every drop fires that one. None: nothing on drops. The flames are looks of their own, so they never go off with the CO₂ or the sparks. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropLooks; beatset droplooks)">
           <span>On drops · one at random</span>
           <div class="dn-grid two">
-            <button class="toggle" data-look="co2" aria-pressed="false" title="A CO₂ blast on the drop">CO₂</button>
-            <button class="toggle" data-look="co2chase" aria-pressed="false" title="Four sweeps of the CO₂ jets from the drop, left to right">CO₂ chase</button>
-            <button class="toggle" data-look="sparks" aria-pressed="false" title="Cold sparks for 2 bars from the drop">Sparks</button>
-            <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks together">CO₂ + sparks</button>
+            <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks for 2 bars, together">CO₂ + sparks</button>
+            <button class="toggle" data-look="co2chase" aria-pressed="false" title="Four sweeps of the CO₂ jets from the drop, left to right, and cold sparks for 2 bars">CO₂ chase + sparks</button>
+          </div>
+          <div class="dn-grid">
             <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Flames</button>
-            <button class="toggle" data-look="flamechase" aria-pressed="false" title="Four sweeps of flame shots from the drop">Flame chase</button>
-            <button class="toggle" data-look="flamewave" aria-pressed="false" title="Eight beats of flames from the drop: all six, outer, middle, inner, all six, inner, middle, outer">Flame wave</button>
-            <button class="toggle" data-look="prism" aria-pressed="false" title="Lasers through a prism: a big diamond drops in over the dancers, white laser beams converge on it and it fans them out as rainbow beams for 8 bars, then goes back up">Prism</button>
+            <button class="toggle" data-look="flamechase" aria-pressed="false" title="Eight sweeps of flame shots from the drop">Flame chase</button>
+            <button class="toggle" data-look="flamewave" aria-pressed="false" title="Sixteen beats of flames from the drop: all six, outer, middle, inner, all six, inner, middle, outer, twice">Flame wave</button>
           </div>
         </div>
       </article>
@@ -2641,7 +2640,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase']) {  // (Prism: saved, so always pressable)
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
@@ -2656,7 +2655,11 @@
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
     setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
     $('#dnPrism').setAttribute('aria-pressed', String(!!r.dancePrism));
-    setText($('#dnPrism'), r.dancePrismFiring ? 'Prism · firing' : 'Prism');
+    setText($('#dnPrism'), r.dancePrismFiring ? 'Prism · firing' : 'Prism on drops');
+    // The settings (drops, the drone's) stay pressable with nobody dancing, dimmed like the rest (Peter 2026-12-06).
+    for (const b of [$('#dnLaserDrops'), $('#dnPrism'), $('#dnDroneSwap'), $('#dnDroneBust'), $('#dnDroneHearts'),
+                     ...document.querySelectorAll('#dnDropLooks button')])
+      b.classList.toggle('dim', r.danceStage === false && b.getAttribute('aria-pressed') !== 'true');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);

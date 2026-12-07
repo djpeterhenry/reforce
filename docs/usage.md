@@ -586,7 +586,7 @@ time, and they glance at each other.
 
 **Where the controls are** (Peter 2026-12-01): the stage's effects have their own **Stage** row of cards above
 Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up), **Lights & fog**
-(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, Sheets, On drops, Prism, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
+(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, Sheets, On drops, Prism on drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
 on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
 dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
 dancers themselves: Hide dancers, Max dancers, the guests' status, Guests' hearts, the folded New dancer (a button per style), Start
@@ -636,11 +636,11 @@ from the next beat and light the floor, the dancers and the fog warm; `beatset s
 random color, a different one each drop, fading out in it: the beams, the sheets or both, a different pick each drop;
 lasers or sheets turned on by hand stay as they are; during a run its Lasers / Sheets button is lit with a dashed
 edge, and pressing it turns them off;
-`beatset laserdrops on|off`, on to start, not saved), **Prism** (lasers through a prism, Peter 2026-12-05: a big
-diamond comes down over the dancers and hangs there, turning slowly and glinting; on every drop white laser beams
-converge on it and it throws out fans of rainbow beams that sweep round as it spins, its facets flashing in colors,
-for 4 bars, fading out over the next 4; through a build one beam hunts for it and finds it at the top; off: it goes
-back up; `beatset prism on|off`, saved as reforce.Dancer.Prism (on with nobody dancing: it comes down with the floor);
+`beatset laserdrops on|off`, on to start, not saved), **Prism** (lasers through a prism, Peter 2026-12-05: on every drop
+a big diamond drops in over the dancers, white laser beams converge on it and it throws out fans of rainbow beams that
+sweep round as it spins, its facets flashing in colors, for 4 bars, fading out over the next 4, then it goes back up;
+never waiting on stage between drops (Peter 2026-12-06); goes with any drop look; `beatset prism on|off`, saved as
+reforce.Dancer.Prism, on to start;
 while the camera drone flies it turns to look at the diamond each time it fires; docs/dancers-design.md "Lasers
 through a prism"),
 **Mirror ball** (a mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep
@@ -662,16 +662,16 @@ one after another a sixteenth apart, four such sweeps, one every two beats from 
 smoke slows, curls over, sinks and spreads out over the floor in billowing clouds around the dancers, thinning away
 over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
 **Flames** and **Flame chase** (a prototype, Peter 2026-12-05: flame jets, six along the back; on the next beat a
-column of fire shoots up about 3 m, rolls out at the top and burns out within about a second and a half, lighting the
-floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
-sweeps; **Flame wave**: eight beats, all six, outer, middle, inner, all six, inner, middle, outer;
+column of fire shoots up about 3 m, rolls out at the top and burns out within about two seconds, lighting the
+floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, eight
+sweeps; **Flame wave**: sixteen beats, all six, outer, middle, inner, all six, inner, middle, outer, twice;
 `beatset pyro fire|chase|wave|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
-tracker hears sets off: one of the lit looks, CO₂, Sparks, CO₂ + sparks, CO₂ chase, Flames, Flame chase, Flame wave, Prism (the
-diamond drops in for that drop alone and goes back up after its 8 bars), picked at
+tracker hears sets off: one of the lit looks, CO₂ + sparks, CO₂ chase + sparks, Flames, Flame chase, Flame wave, picked at
 random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
-never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks and Prism to start;
-`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2,sparks,co2sparks,co2chase,flames,flamechase,flamewave,prism`; the older
-`beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look, not saved),
+never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks to start; the prism is the Lasers card's Prism;
+`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2sparks,co2chase,flames,flamechase,flamewave` (the old "co2", "sparks" and
+"prism" are skipped); the older
+`beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight CO₂ + sparks or Flames, not saved),
 **♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), **Guests'
 hearts** (what a heart is, Peter 2026-12-05: **Gems**, small faceted ruby hearts that turn and sparkle, swell on every

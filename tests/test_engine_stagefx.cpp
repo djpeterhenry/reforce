@@ -914,7 +914,7 @@ TEST_CASE("stagefx: flame pyro fires on the next beat, every jet at once, burns 
     CHECK(!py.active());
 }
 
-TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back on the next beat, four sweeps") {
+TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back on the next beat, eight sweeps") {
     Pyro py(4);
     const Stage st = stage();
     double beat = 0.97;
@@ -946,13 +946,13 @@ TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back o
         if (k.base.x == py.jets().front().x) leftNewest = std::min(leftNewest, k.age);
     }
     CHECK(rightNewest < leftNewest);
-    run(2.0);
+    run(4.0);
     CHECK(py.shots() == kPyroChaseSweeps * kPyroJets);
     run(3.0);
     CHECK(!py.active());
 }
 
-TEST_CASE("stagefx: a flame wave fires eight beats: all six, outer, middle, inner, all six, inner, middle, outer") {
+TEST_CASE("stagefx: a flame wave fires all six, outer, middle, inner, all six, inner, middle, outer, twice") {
     Pyro py(6);
     const Stage st = stage();
     double beat = 0.97;
@@ -977,13 +977,13 @@ TEST_CASE("stagefx: a flame wave fires eight beats: all six, outer, middle, inne
         }
     };
     py.fire(PyroPattern::Wave);
-    run(5.0);  // ten beats at 120 BPM
-    REQUIRE(steps.size() == kPyroWave.size());
-    for (std::size_t i = 0; i < steps.size(); ++i) CHECK(int(steps[i]) == int(kPyroWave[i]));
+    run(9.0);  // eighteen beats at 120 BPM
+    REQUIRE(steps.size() == kPyroWave.size() * kPyroWaveRepeats);
+    for (std::size_t i = 0; i < steps.size(); ++i) CHECK(int(steps[i]) == int(kPyroWave[i % kPyroWave.size()]));
     CHECK(steps[0] == 0x3f);  // all six
     CHECK(steps[1] == 0x21);  // the outer pair
     CHECK(steps[3] == 0x0c);  // the inner pair
-    CHECK(py.shots() == 6 + 2 + 2 + 2 + 6 + 2 + 2 + 2);
+    CHECK(py.shots() == kPyroWaveRepeats * (6 + 2 + 2 + 2 + 6 + 2 + 2 + 2));
     run(3.0);
     CHECK(!py.active());
     // Called off with the dance floor mid-wave: no more steps.
@@ -1073,13 +1073,16 @@ TEST_CASE("stagefx: flame pyro called off with the dance floor: a shot waiting f
 TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the last twice running") {
     CHECK(parseDropLooks("none") == 0u);
     CHECK(parseDropLooks("all") == kAllDropLooks);
-    CHECK(parseDropLooks("co2sparks,prism") == kDefaultDropLooks);  // the prism too (Peter 2026-12-06)
+    CHECK(parseDropLooks("co2sparks") == kDefaultDropLooks);
+    // The prism was a look until 2026-12-06 (the Lasers card's Prism now): skipped in a saved list.
+    CHECK(parseDropLooks("co2sparks,prism") == kDefaultDropLooks);
+    CHECK(parseDropLooks("prism") == 0u);
     CHECK(parseDropLooks(" CO2Chase , flamechase") == ((1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase))));
     CHECK_FALSE(parseDropLooks("co2,lava").has_value());
     CHECK_FALSE(parseDropLooks("").has_value());
     CHECK(dropLooksText(0) == "none");
-    CHECK(dropLooksText(kAllDropLooks) == "co2,sparks,co2sparks,co2chase,flames,flamechase,prism,flamewave");
-    CHECK(parseDropLooks("prism, co2") == ((1u << int(DropLook::Prism)) | (1u << int(DropLook::Co2))));
+    CHECK(dropLooksText(kAllDropLooks) == "co2sparks,co2chase,flames,flamechase,flamewave");
+    CHECK(parseDropLooks("prism, co2, sparks, flames") == (1u << int(DropLook::Flames)));
     for (std::uint32_t m = 0; m <= kAllDropLooks; ++m) CHECK(parseDropLooks(dropLooksText(m)) == m);
 
     std::uint32_t rng = 7;

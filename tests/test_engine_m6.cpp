@@ -832,18 +832,25 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "flamechase, co2sparks")), "reforce.Dancer.DropLooks") ==
           "co2sparks,flamechase");
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "none")), "reforce.Dancer.DropLooks") == "none");
-    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "prism,co2")), "reforce.Dancer.DropLooks") == "co2,prism");
-    // The prism over the floor: saved (Peter 2026-12-06); off to start; drops fire it by default.
+    // "prism" (a drop look until 2026-12-06, the Lasers card's Prism now) in a list is skipped.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "prism,co2chase")), "reforce.Dancer.DropLooks") ==
+          "co2chase");
+    // So are "co2" and "sparks" (by themselves until 2026-12-06).
+    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "co2,sparks,flames")), "reforce.Dancer.DropLooks") ==
+          "flames");
+    // The Lasers card's Prism, every drop: saved (Peter 2026-12-06); on to start.
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "on")), "reforce.Dancer.Prism") == "1");
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "off")), "reforce.Dancer.Prism") == "0");
     {
         Settings d;
-        CHECK_FALSE(d.dancerPrism);
-        CHECK(d.dancerDropLooks == "co2sparks,prism");
-        PrefsTable t;
-        t.set("reforce.Dancer.Prism", "1", false);
-        d.apply(t);
         CHECK(d.dancerPrism);
+        CHECK(d.dancerDropLooks == "co2sparks");
+        PrefsTable t;
+        t.set("reforce.Dancer.Prism", "0", false);
+        t.set("reforce.Dancer.DropLooks", "co2sparks,prism", false);  // saved before 2026-12-06
+        d.apply(t);
+        CHECK_FALSE(d.dancerPrism);
+        CHECK(d.dancerDropLooks == "co2sparks");
     }
     CHECK(slideshowSaveEntries(Command::beatSet("droplooks", "lava")).entries().empty());
     // What a guest's heart sends (Peter 2026-12-05): gems or the soap hearts, saved; gems to start, a bad saved value

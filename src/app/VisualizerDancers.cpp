@@ -1191,7 +1191,6 @@ void Visualizer::stepStageFx(double t) {
     if (stageUp()) {
         noStageSince_ = -1;
         stageGoneDone_ = false;
-        if (prismPref_ && !prism_.wanted()) prism_.set(true);  // saved: back down with the floor
     } else {
         if (noStageSince_ < 0) noStageSince_ = t;
         if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
@@ -1225,7 +1224,7 @@ void Visualizer::stepStageFx(double t) {
     fx.flames.clear();
     prismGem_ = {};
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() && !sheets_.active() &&
-        !sparks_.active() && !pyro_.active() && !prism_.active() && !dropLooks_ && !laserDrops_) {
+        !sparks_.active() && !pyro_.active() && !prism_.active() && !dropLooks_ && !laserDrops_ && !prismPref_) {
         fxDrop_ = 0;
         return;
     }
@@ -1252,20 +1251,16 @@ void Visualizer::stepStageFx(double t) {
         if (look >= 0) {
             dropLook_ = look;
             const DropLook l = DropLook(look);
-            if (l == DropLook::Co2 || l == DropLook::Co2Sparks) fog_.fireCo2(false);
+            if (l == DropLook::Co2Sparks) fog_.fireCo2(false);
             if (l == DropLook::Co2Chase) fog_.fireCo2(true);
-            if (l == DropLook::Sparks || l == DropLook::Co2Sparks) sparks_.fire(8.0);
+            if (l == DropLook::Co2Sparks || l == DropLook::Co2Chase) sparks_.fire(8.0);  // the chase too (2026-12-06)
             if (l == DropLook::Flames) pyro_.fire(engine::stagefx::PyroPattern::Shot);
             if (l == DropLook::FlameChase) pyro_.fire(engine::stagefx::PyroPattern::Chase);
             if (l == DropLook::FlameWave) pyro_.fire(engine::stagefx::PyroPattern::Wave);
-            if (l == DropLook::Prism) {
-                prism_.fire();
-                dronePrismGlance();
-            }
             rlog("[reforce] on the drop: %s\n", engine::stagefx::dropLookName(l));
         }
-        // The prism hanging (on by hand): every drop fires it.
-        if (prism_.wanted() && !prism_.firing()) {
+        // The Lasers card's Prism (Peter 2026-12-06): every drop the diamond drops in, fires and goes back up.
+        if (prismPref_ && !prism_.firing()) {
             prism_.fire();
             dronePrismGlance();
             rlog("[reforce] on the drop: the prism\n");

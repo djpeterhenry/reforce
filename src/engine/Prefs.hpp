@@ -243,8 +243,8 @@ struct Settings {
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
     std::string dancerLaserColor = "green";   // reforce.Dancer.LaserColor: the lasers (engine::stagefx::laserColorNames)
     std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
-    bool dancerPrism = false;                 // reforce.Dancer.Prism: the prism hangs over the floor (Peter 2026-12-06: saved)
-    std::string dancerDropLooks = "co2sparks,prism";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
+    bool dancerPrism = true;                  // reforce.Dancer.Prism: every drop fires the prism (Peter 2026-12-06: saved, on)
+    std::string dancerDropLooks = "co2sparks";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
                                                 // (engine::stagefx::DropLook; one at random each drop)
     bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)

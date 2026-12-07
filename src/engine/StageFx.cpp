@@ -1287,10 +1287,10 @@ void Pyro::sweep(double bps, bool leftToRight) {
 }
 
 void Pyro::waveStep() {
-    const std::uint8_t jets = kPyroWave[std::size_t(wave_)];
+    const std::uint8_t jets = kPyroWave[std::size_t(wave_) % kPyroWave.size()];
     for (int j = 0; j < int(jets_.size()); ++j)
         if (jets & (1u << j)) shoot(j, time_, kPyroWaveShot);
-    if (++wave_ >= int(kPyroWave.size())) wave_ = -1;
+    if (++wave_ >= int(kPyroWave.size()) * kPyroWaveRepeats) wave_ = -1;
 }
 
 void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) {
@@ -1701,8 +1701,8 @@ void Prism::lights(std::vector<SparkLight>& out) const {
 
 // ---- drop looks
 namespace {
-constexpr const char* kDropLookNames[kDropLookCount] = {"co2", "sparks", "co2sparks", "co2chase", "flames", "flamechase",
-                                                             "prism", "flamewave"};
+constexpr const char* kDropLookNames[kDropLookCount] = {"co2sparks", "co2chase", "flames", "flamechase",
+                                                             "flamewave"};
 }  // namespace
 
 const char* dropLookName(DropLook l) {
@@ -1735,8 +1735,8 @@ std::optional<std::uint32_t> parseDropLooks(std::string_view list) {
             int found = -1;
             for (int i = 0; i < kDropLookCount; ++i)
                 if (name == kDropLookNames[i]) found = i;
-            if (found < 0) return std::nullopt;
-            mask |= 1u << found;
+            if (found >= 0) mask |= 1u << found;
+            else if (name != "prism" && name != "co2" && name != "sparks") return std::nullopt;  // old looks (2026-12-06)
         }
         at = comma + 1;
     }

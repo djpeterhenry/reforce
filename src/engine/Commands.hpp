@@ -351,8 +351,8 @@ struct RhythmState {
     bool danceSheets = false;         // beatset sheets (session only)
     bool danceLasersByDrop = false;   // ... on because of a drop (off at the end of its run)
     bool danceSheetsByDrop = false;
-    bool dancePrism = false;          // beatset prism (session only): the diamond hangs, every drop fires it
-    bool dancePrismFiring = false;    // ... its moment running (a drop's, or the Prism drop look's)
+    bool dancePrism = false;          // beatset prism (reforce.Dancer.Prism): every drop fires the prism
+    bool dancePrismFiring = false;    // ... its moment running
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)

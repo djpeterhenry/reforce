@@ -1726,7 +1726,8 @@ fire|chase|wave|SECONDS`; session only); on drops: "Drop looks" below.
 **Flame wave** (Peter 2026-12-06: "a pyro effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner,
 middle, outer. This should be a pyro option for drops"): one step a beat from the next (the drop's own beat on a
 drop), the jets in pairs from the ends in: all six, the outer pair, the middle pair, the inner pair, all six, inner,
-middle, outer (engine::stagefx::kPyroWave). Each shot 0.3 s (kPyroWaveShot), between a fire's 0.4 and a chase's 0.18,
+middle, outer (engine::stagefx::kPyroWave), and the same again (kPyroWaveRepeats; Peter 2026-12-06: "Make flame wave
+twice as long repeating the pattern"): 16 beats. Each shot 0.3 s (kPyroWaveShot), between a fire's 0.8 and a chase's 0.18,
 so a beat's shot has let go before the next one at dance tempos. A drop look of its own (`flamewave`).
 Follows the dance floor rule (refused with nobody dancing; a shot still waiting for its beat or a chase's next sweep is
 called off with the last dancer, fire already burning burns out). Previews (stills and a clip): ~/reforce/pyro_previews.
@@ -1734,10 +1735,10 @@ called off with the last dancer, fire already burning burns out). Previews (stil
 - **engine::stagefx::Pyro** (pure, unit-tested): six flame jets along the back, in front of the visuals (.3 in front of
   the wall, across .9 of the width there), straight up. (Front corners as the CO₂'s were tried: from the stage camera
   their nozzles sit on the frame's bottom corners and their fire stood over the back row's outer jets.) A shot opens a
-  jet's valve for `open` seconds (kPyroShot .4; a chase kPyroChaseShot .18; `pyro SECONDS` .1-4 holds the column that
+  jet's valve for `open` seconds (kPyroShot .8, .4 until Peter 2026-12-06: "Maybe make the Flames single shot last twice as long too"; a chase kPyroChaseShot .18; `pyro SECONDS` .1-4 holds the column that
   long); its fire burns on kPyroBurn (.9 s) after the valve closes. Fire: every jet at once on the next beat (at once
   when pressed within a sixth of a beat after one); chase: left to right a sixteenth apart, back right to left on the
-  next beat, four sweeps (kPyroChaseSweeps), each jet up to three shots burning at once. Each shot a little stronger or
+  next beat, eight sweeps (kPyroChaseSweeps; four until Peter 2026-12-06: "twice as long"), each jet up to three shots burning at once. Each shot a little stronger or
   weaker and its own seed. Flame (one shot's fire for the renderer: nozzle, axis, age, open, height kPyroHeight 1.75 =
   about 3 m, power, seed); flameGlow(age, open): how bright (up in about .1 s, held while open, dying away over about
   .3 s, gone at kPyroBurn).
@@ -1805,7 +1806,7 @@ called off with the last dancer, fire already burning burns out). Previews (stil
   it shoots up, .62 at its biggest), .71 with a chase in full swing (13 shots), .55 more than the smoke alone through a
   CO₂ blast's clouds; CPU negligible.
 - Tests: tests/test_engine_stagefx.cpp (on the next beat, every jet at once, six along the back, lights while it
-  burns, gone after kPyroBurn; a chase's stagger and its way back, four sweeps; called off with the dance floor; a
+  burns, gone after kPyroBurn; a chase's stagger and its way back, eight sweeps; called off with the dance floor; a
   longer shot); tests/test_render_dancers.cpp (fire up each jet, warm; nothing between two jets; the floor in front
   warmer; a dancer in front not covered by it; no flames draws byte for byte as before; the cost). Snapshot sheet and a
   clip: `REFORCE_PYRO_VIEWS=dir [REFORCE_PYRO_MOVIE=dir] [REFORCE_PYRO_SIZE=960] reforce_render_tests -tc="*flame pyro
@@ -1825,14 +1826,18 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
 
 - Six looks (engine::stagefx::DropLook): **CO₂**, **Sparks**, **CO₂ + sparks**, **CO₂ chase**, **Flames**, **Flame
   chase**. The flames are looks of their own, so they never go off with the CO₂ or the sparks. A seventh since the same
-  evening: **Prism** ("Lasers through a prism" below); an eighth 2026-12-06: **Flame wave** ("Flame pyro" above).
+  evening: **Prism** ("Lasers through a prism" below), the Lasers card's Prism since 2026-12-06 (Peter: "The prism goes
+  more with lasers than with CO2, sparks, and flames"); **Flame wave** 2026-12-06 ("Flame pyro" above). Since
+  2026-12-06 too (Peter: "Change the CO2 chase on drops option to be both CO2 chase and sparks. And get rid of the
+  basic CO2 and Sparks on drops options"): five looks, **CO₂ + sparks**, **CO₂ chase + sparks** (`co2chase`, the
+  sparks for 2 bars from the drop as with CO₂ + sparks), **Flames**, **Flame chase**, **Flame wave**; "co2", "sparks"
+  and "prism" in a saved list are skipped.
 - Each drop fires one of the lit looks, picked at random (equal odds, pickDropLook), never the one before while another
   is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
   last pick with a dot.
 - The card's **On drops · one at random** chips (in CO₂, sparks & flames); saved (Peter: "Save between sessions"):
-  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks and Prism to start (Prism added 2026-12-06; CO₂ + sparks is what the drops
-  fired before). The older `co2drops`, `sparkdrops`, `pyrodrops on|off` light or unlight the CO₂, Sparks or Flames look
-  (not saved). Lasers on drops is apart, as before, and goes with any look.
+  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks to start (what the drops fired before). The older `co2drops`,
+  `sparkdrops`, `pyrodrops on|off` light or unlight CO₂ + sparks (the first two) or Flames (not saved). Lasers on drops is apart, as before, and goes with any look.
 - Without a beat clock (rekordbox not playing yet) a drop by hand (Drop!) or a heard one set off nothing on the stage:
   syncInput left SYNC_DROP at 0 with no clock (the Director's scene switch took the drop anyway). It passes the drop
   now (not SYNC_BUILD), so the drop looks, lasers on drops and the dancers go off without a clock too.
@@ -1877,12 +1882,13 @@ and fan out into rainbow beams. This would be a strong drop moment."
   rises), and finds it at the top (build .95): three faint fans leave it and it lights a little. The drop then fires
   the whole moment.
 - **How it's turned on**: the Lasers card's **Prism** (`beatset prism on|off`; saved since 2026-12-06,
-  reforce.Dancer.Prism, Peter: "save prism's setting"): it comes down and stays (on with nobody dancing: it comes down
-  with the dance floor, and again whenever the floor comes back), every drop fires it (with whatever drop look fires too), shown as "Prism · firing" while a moment
-  runs; off: it goes back up. And the **Prism** drop look (the "On drops · one at random" chips; `beatset droplooks
-  ...,prism`, saved in reforce.Dancer.DropLooks): on a drop that picks it the diamond drops in and fires, and goes back
-  up after the moment. The Prism drop look is one of the default drop looks (with CO₂ + sparks; Peter 2026-12-06). With
-  the last dancer it goes up, a moment cut short.
+  reforce.Dancer.Prism, Peter: "save prism's setting"; on to start): every drop the diamond drops in, fires and goes
+  back up after the moment, with whatever drop look fires too, shown as "Prism · firing" while a moment runs. Until
+  2026-12-06 it came down and hung there between drops, and the Prism was also a drop look; Peter ("Somehow I got a
+  prism just hanging out with no laser shining through it"; "Keep the switch, but have it mean every drop fires the
+  prism without the diamond waiting on stage between drops. And remove the Prism option under on drops"): no hanging
+  any more (engine Prism::set is unused by the app), and "prism" in a saved drop-look list is skipped. With the last
+  dancer it goes up, a moment cut short.
 - **In the camera drone's picture** (Peter 2026-12-06: it was missing): Visualizer::stepDroneSoap projects it with
   the drone's camera (render::projectDroneView, render::prismGemGpuAt) and draws it over its view with the guests'
   hearts, hidden where the stage is nearer; not when the drone is right by it (over half its view's height: up against
