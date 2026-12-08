@@ -561,10 +561,14 @@ private:
     engine::stagefx::Fog fog_;
     double fxT_ = -1, fxDrop_ = 0;
     // What each drop sets off (engine::stagefx::DropLook; beatset droplooks, saved as reforce.Dancer.DropLooks; the
-    // old co2drops / sparkdrops / pyrodrops tick or untick the CO2, Sparks and Flames looks): one of the ticked looks
-    // at random, never the last one twice running while another is ticked.
+    // old co2drops / sparkdrops / pyrodrops tick or untick CO2 + sparks and Flames): one of the ticked CO2 looks, and
+    // as often as dropFlames_ says (beatset dropflames, reforce.Dancer.DropFlames) one of the ticked flame looks on top;
+    // each never the last one twice running while another is ticked.
     std::uint32_t dropLooks_ = engine::stagefx::kDefaultDropLooks;
-    int dropLook_ = -1;  // the last drop's look (-1: none yet)
+    engine::stagefx::DropFlames dropFlames_ = engine::stagefx::DropFlames::Off;
+    int dropCo2Look_ = -1, dropFlameLook_ = -1;  // the last CO2 / flame look picked (-1: none yet)
+    bool dropFlamesLast_ = false;                // the last drop had flames
+    std::string dropLookNow_;                    // the last drop's looks, for the card ("co2chase,flamewave")
     std::uint32_t dropLookPicks_ = 0x44524f50u;
     // The floor's things (confetti, balloons, the mirror ball, fog, CO2) belong to the dance floor (Peter 2026-11-28):
     // without anyone on stage they are refused, and half a second after the last dancer leaves they go too (the ball goes up,
@@ -586,6 +590,7 @@ private:
     // over the dancers, drawn by the gem renderer after the stage (prismGem_, a[2] 0: not shown).
     engine::stagefx::Prism prism_;
     render::BubbleGpu droneGem_{};  // the prism's diamond in the drone's view (stepDroneSoap)
+    bool fogPref_ = true;     // reforce.Dancer.Fog: roll in whenever the floor is up (saved, Peter 2026-12-07)
     bool prismPref_ = false;  // reforce.Dancer.Prism: hang it whenever the floor is up (saved, Peter 2026-12-06)
     render::BubbleGpu prismGem_{};
     // Lasers on drops (beatset laserdrops on|off, session only): a drop turns the lasers on for 16 bars in a random

@@ -277,8 +277,15 @@ void Settings::apply(const PrefsTable& t) {
         const std::string l = t.string("reforce.Dancer.LaserColor", dancerLaserColor);
         if (engine::stagefx::laserColorKnown(l)) dancerLaserColor = l;
         dancerPrism = t.flag("reforce.Dancer.Prism", dancerPrism);
+        dancerFog = t.flag("reforce.Dancer.Fog", dancerFog);
         if (const auto m = engine::stagefx::parseDropLooks(t.string("reforce.Dancer.DropLooks", dancerDropLooks)))
             dancerDropLooks = engine::stagefx::dropLooksText(*m);
+        if (const auto f = t.get("reforce.Dancer.DropFlames")) {
+            if (const auto p = engine::stagefx::parseDropFlames(*f)) dancerDropFlames = engine::stagefx::dropFlamesName(*p);
+        } else if (const auto m = engine::stagefx::parseDropLooks(dancerDropLooks);
+                   m && (*m & engine::stagefx::kFlameDropLooks)) {
+            dancerDropFlames = "sometimes";
+        }
     }
     dancerFloorVibes = engine::floorVibeListText(
         engine::parseFloorVibeList(t.string("reforce.Dancer.FloorVibes", dancerFloorVibes)).value_or(engine::kAllFloorVibes));

@@ -1234,9 +1234,11 @@ float Pyro::rand01() {
     return float(rng_ >> 40) / float(1u << 24);
 }
 
-void Pyro::fire(PyroPattern pattern, double seconds) {
+void Pyro::fire(PyroPattern pattern, double seconds, int repeats) {
     pending_ = true;
     pendingPattern_ = pattern;
+    if (repeats <= 0) repeats = pattern == PyroPattern::Wave ? kPyroWaveRepeats : kPyroChaseRepeats;
+    pendingRepeats_ = std::clamp(repeats, 1, kPyroMaxRepeats);
     fresh_ = true;
     pendingSeconds_ = std::clamp(seconds, 0.1, 4.0);
 }
@@ -1290,7 +1292,7 @@ void Pyro::waveStep() {
     const std::uint8_t jets = kPyroWave[std::size_t(wave_) % kPyroWave.size()];
     for (int j = 0; j < int(jets_.size()); ++j)
         if (jets & (1u << j)) shoot(j, time_, kPyroWaveShot);
-    if (++wave_ >= int(kPyroWave.size()) * kPyroWaveRepeats) wave_ = -1;
+    if (++wave_ >= waveSteps_) wave_ = -1;
 }
 
 void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) {
@@ -1310,9 +1312,10 @@ void Pyro::step(double dt, double beat, double beatsPerSecond, const Stage& st) 
             if (pendingPattern_ == PyroPattern::Chase) {
                 sweep(bps, true);
                 chaseRight_ = false;
-                chaseLeft_ = kPyroChaseSweeps - 1;
+                chaseLeft_ = kPyroChaseSweeps * pendingRepeats_ - 1;
             } else if (pendingPattern_ == PyroPattern::Wave) {
                 wave_ = 0;
+                waveSteps_ = int(kPyroWave.size()) * pendingRepeats_;
                 waveStep();
             } else {
                 for (int j = 0; j < int(jets_.size()); ++j) shoot(j, time_, pendingSeconds_);
@@ -1770,6 +1773,28 @@ int pickDropLook(std::uint32_t mask, int last, std::uint32_t& rng) {
             --k;
         }
     return -1;
+}
+
+const char* dropFlamesName(DropFlames f) {
+    return f == DropFlames::Every ? "every" : f == DropFlames::Sometimes ? "sometimes" : "off";
+}
+
+std::optional<DropFlames> parseDropFlames(std::string_view s) {
+    std::string v;
+    for (char c : s)
+        if (!std::isspace(static_cast<unsigned char>(c))) v.push_back(char(std::tolower(static_cast<unsigned char>(c))));
+    if (v == "off" || v == "0" || v == "none") return DropFlames::Off;
+    if (v == "sometimes") return DropFlames::Sometimes;
+    if (v == "every" || v == "on" || v == "1") return DropFlames::Every;
+    return std::nullopt;
+}
+
+bool dropFlamesFire(DropFlames f, bool firedLast, std::uint32_t& rng) {
+    if (f == DropFlames::Every) return true;
+    if (f == DropFlames::Off || firedLast) return false;
+    // After a drop without: even odds. The share p of drops with flames: p = (1 - p) / 2, so p = 1/3.
+    rng = rng * 1664525u + 1013904223u;
+    return ((rng >> 16) & 1u) != 0;
 }
 
 }  // namespace reforce::engine::stagefx

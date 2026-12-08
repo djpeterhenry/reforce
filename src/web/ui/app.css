@@ -435,6 +435,7 @@ button.dn-vip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent
 button.dn-vip.dn-way { border-style: dashed; }
 /* On drops (beatset droplooks): the last drop's pick has a dot. */
 #dnDropLooks button.dn-last::after { content: ' •'; color: var(--accent); }
+#dnDropLooks > .dn-sec:first-child { margin-top: 10px; }
 /* The Stage row (the stage's effects, above the extra layers; Peter 2026-12-01): dimmed while nobody is dancing. */
 .stagefx .stagecard { gap: 8px; }
 .stagefx .stagecard h3 { margin: 0; }

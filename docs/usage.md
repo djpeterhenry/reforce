@@ -648,7 +648,7 @@ the floor, the dancers and the visuals, its beams showing in the haze; off: the 
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
 blue, red + blue: one spot each, green, purple, pink, amber; changes at once; `reforce.Dancer.BallColor`, `beatset
 ballcolor NAME`), **Fog** (low fog rolls in from the sides and lies round the dancers'
-shins, lit by the tiles under it; their feet stir it; off: it thins away; `beatset fog on|off`, not saved), **Drone** (a
+shins, lit by the tiles under it; their feet stir it; off: it thins away; saved, on to start (Peter 2026-12-07): on with nobody dancing, it rolls in with the next dancer and leaves with the last; `reforce.Dancer.Fog`, `beatset fog on|off`), **Drone** (a
 little cartoon camera drone flies in over the dancers and what its camera sees shows as a picture in picture in the
 bottom right corner, a new shot every 4 bars: overhead, fly-through, orbit, reveal, follow, shown on the button while it
 flies; its downwash pushes the fog away and blows the balloons and confetti about; off: it flies up and away;
@@ -663,15 +663,19 @@ smoke slows, curls over, sinks and spreads out over the floor in billowing cloud
 over half a minute or so; lasers light it in their colors where they pass through it (Peter 2026-12-01; docs/dancers-design.md "Mirror ball, low fog and CO2"; all of these, Confetti and Balloons need someone dancing and leave with the last dancer),
 **Flames** and **Flame chase** (a prototype, Peter 2026-12-05: flame jets, six along the back; on the next beat a
 column of fire shoots up about 3 m, rolls out at the top and burns out within about two seconds, lighting the
-floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, eight
-sweeps; **Flame wave**: sixteen beats, all six, outer, middle, inner, all six, inner, middle, outer, twice;
+floor, the dancers and the smoke; a chase: short shots left to right a sixteenth apart, back on the next beat, four
+sweeps; **Flame wave**: eight beats, all six, outer, middle, inner, all six, inner, middle, outer;
 `beatset pyro fire|chase|wave|SECONDS`; docs/dancers-design.md "Flame pyro"), **On drops** (what each drop the beat
-tracker hears sets off: one of the lit looks, CO₂ + sparks, CO₂ chase + sparks, Flames, Flame chase, Flame wave, picked at
-random, never the same one twice running while another is lit; one lit: every drop fires it; none: nothing; the flames
-never go off with the CO₂ or the sparks; the last drop's pick has a dot; CO₂ + sparks to start; the prism is the Lasers card's Prism;
-`reforce.Dancer.DropLooks`, `beatset droplooks none|all|co2sparks,co2chase,flames,flamechase,flamewave` (the old "co2", "sparks" and
-"prism" are skipped); the older
-`beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight CO₂ + sparks or Flames, not saved),
+tracker hears sets off, in two parts: **CO₂ + sparks**, one of the lit CO₂ looks every drop (CO₂ blast, CO₂ chase, both
+with cold sparks for 2 bars; none lit: no CO₂); **Flames** on top, **Off**, **1 in 3** (never two drops running) or
+**Every drop**, one of the lit flame looks (Shot, Chase, Wave) each time. Within a part a look is picked at random, never
+the same one twice running while another is lit; the last drop's picks have a dot. Lighting a flame look while the flames
+are off sets them to 1 in 3; turning the flames on with none lit lights all three. CO₂ blast and flames off to start; the
+prism is the Lasers card's Prism; `reforce.Dancer.DropLooks`, `beatset droplooks
+none|all|co2sparks,co2chase,flames,flamechase,flamewave` (the old "co2", "sparks" and "prism" are skipped);
+`reforce.Dancer.DropFlames`, `beatset dropflames off|sometimes|every` (not saved yet: sometimes if the saved looks have a
+flame look, else off); the older `beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight CO₂ + sparks or Flames
+(pyrodrops also sets the flames to every drop or off), not saved),
 **♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), **Guests'
 hearts** (what a heart is, Peter 2026-12-05: **Gems**, small faceted ruby hearts that turn and sparkle, swell on every

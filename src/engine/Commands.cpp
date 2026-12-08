@@ -262,6 +262,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "droplooks")
         return stagefx::parseDropLooks(value) ? std::string()
                                               : "droplooks: none | all | a comma list of " + stagefx::dropLookNames();
+    if (key == "dropflames")
+        return stagefx::parseDropFlames(value) ? std::string() : "dropflames: off | sometimes | every";
     if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone" || key == "dronebust" ||
         key == "droneheart" || key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
@@ -563,7 +565,10 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
         if (c.text == "lasercolor") t.set("reforce.Dancer.LaserColor", v, true);
         if (c.text == "prism") t.set("reforce.Dancer.Prism", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "fog") t.set("reforce.Dancer.Fog", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "droplooks") t.set("reforce.Dancer.DropLooks", stagefx::dropLooksText(*stagefx::parseDropLooks(v)), true);
+        if (c.text == "dropflames")
+            if (const auto f = stagefx::parseDropFlames(v)) t.set("reforce.Dancer.DropFlames", stagefx::dropFlamesName(*f), true);
         if (c.text == "dancefloorhold") t.set("reforce.Dancer.FloorHold", v, false);
         if (c.text == "dancefloorvibes")
             t.set("reforce.Dancer.FloorVibes", floorVibeListText(parseFloorVibeList(v).value_or(kAllFloorVibes)), true);

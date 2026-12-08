@@ -2280,7 +2280,7 @@
         <header class="card-head"><h3 class="lname">Lights &amp; fog</h3></header>
         <div class="dn-grid two">
           <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
-          <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away (beatset fog; not saved)">Fog</button>
+          <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away. On with nobody dancing: it rolls in with the next dancer (beatset fog; saved, on to start)">Fog</button>
         </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
           <span>Spots</span><select id="dnBallColor">
@@ -2313,19 +2313,29 @@
         </div>
         <div class="dn-grid">
           <button id="dnPyro" title="Flame jets, six along the back: a column of fire shoots up about 3 m on the next beat, rolls out at the top and burns out within about two seconds, lighting the floor, the dancers and the smoke (beatset pyro fire)">Flames</button>
-          <button id="dnPyroChase" title="Eight sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
-          <button id="dnPyroWave" title="Sixteen beats of flames, one step a beat: all six, outer, middle, inner, all six, inner, middle, outer, twice (beatset pyro wave)">Flame wave</button>
+          <button id="dnPyroChase" title="Four sweeps of short flame shots, one a beat from the next: left to right a sixteenth apart, then back (beatset pyro chase)">Flame chase</button>
+          <button id="dnPyroWave" title="Eight beats of flames, one step a beat: all six, outer, middle, inner, all six, inner, middle, outer (beatset pyro wave)">Flame wave</button>
         </div>
-        <div class="dn-sec" id="dnDropLooks" title="What each drop the beat tracker hears sets off: one of the lit looks, picked at random, never the same one twice running (while another is lit). One lit: every drop fires that one. None: nothing on drops. The flames are looks of their own, so they never go off with the CO₂ or the sparks. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropLooks; beatset droplooks)">
-          <span>On drops · one at random</span>
-          <div class="dn-grid two">
-            <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks for 2 bars, together">CO₂ + sparks</button>
-            <button class="toggle" data-look="co2chase" aria-pressed="false" title="Four sweeps of the CO₂ jets from the drop, left to right, and cold sparks for 2 bars">CO₂ chase + sparks</button>
+        <div id="dnDropLooks">
+          <div class="dn-sec" title="Every drop the beat tracker hears fires one of the lit CO₂ looks, both with cold sparks for 2 bars: picked at random, never the same one twice running while the other is lit. None lit: no CO₂ on drops. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropLooks; beatset droplooks)">
+            <span>On drops · CO₂ + sparks</span>
+            <div class="dn-grid two">
+              <button class="toggle" data-look="co2sparks" aria-pressed="false" title="A CO₂ blast and cold sparks for 2 bars, together">CO₂ blast</button>
+              <button class="toggle" data-look="co2chase" aria-pressed="false" title="Four sweeps of the CO₂ jets from the drop, left to right, and cold sparks for 2 bars">CO₂ chase</button>
+            </div>
           </div>
-          <div class="dn-grid">
-            <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Flames</button>
-            <button class="toggle" data-look="flamechase" aria-pressed="false" title="Eight sweeps of flame shots from the drop">Flame chase</button>
-            <button class="toggle" data-look="flamewave" aria-pressed="false" title="Sixteen beats of flames from the drop: all six, outer, middle, inner, all six, inner, middle, outer, twice">Flame wave</button>
+          <div class="dn-sec" title="Flames on top of the CO₂ and sparks: never, 1 drop in 3 (never two drops running), or every drop; each time one of the lit flame looks, picked at random, never the same one twice running while another is lit. The last drop's pick has a dot. Saved to settings.json (reforce.Dancer.DropFlames, reforce.Dancer.DropLooks; beatset dropflames, droplooks)">
+            <span>On drops · Flames</span>
+            <div class="dn-grid" id="dnDropFlames">
+              <button class="toggle" data-flames="off" aria-pressed="false" title="No flames on drops">Off</button>
+              <button class="toggle" data-flames="sometimes" aria-pressed="false" title="Flames on 1 drop in 3, never two drops running">1 in 3</button>
+              <button class="toggle" data-flames="every" aria-pressed="false" title="Flames on every drop">Every drop</button>
+            </div>
+            <div class="dn-grid">
+              <button class="toggle" data-look="flames" aria-pressed="false" title="A flame shot on the drop">Shot</button>
+              <button class="toggle" data-look="flamechase" aria-pressed="false" title="Four sweeps of flame shots from the drop">Chase</button>
+              <button class="toggle" data-look="flamewave" aria-pressed="false" title="Eight beats of flames from the drop: all six, outer, middle, inner, all six, inner, middle, outer">Wave</button>
+            </div>
           </div>
         </div>
       </article>
@@ -2359,12 +2369,35 @@
     beatToggle($('#dnDroneBust', stage), 'dronebust');
     beatToggle($('#dnDroneHearts', stage), 'droneheart');
     beatToggle($('#dnDroneSwap', stage), 'droneswap');
-    // On drops: each chip ticks or unticks its look; the whole list goes (saved).
+    // On drops: each chip ticks or unticks its look; the whole list goes (saved). Flames: how often. Lighting a flame
+    // look while the flames are off sets them to 1 in 3; turning the flames on with no flame look lit lights all three.
+    const flameLooks = ['flames', 'flamechase', 'flamewave'];
+    const sendLooks = () => {
+      const on = [...stage.querySelectorAll('#dnDropLooks [data-look][aria-pressed="true"]')].map((x) => x.dataset.look);
+      bset('droplooks', on.length ? on.join(',') : 'none');
+    };
+    const setFlames = (v) => {
+      for (const o of stage.querySelectorAll('#dnDropFlames [data-flames]')) o.setAttribute('aria-pressed', String(o.dataset.flames === v));
+      bset('dropflames', v);
+    };
     for (const b of stage.querySelectorAll('#dnDropLooks [data-look]')) {
       b.addEventListener('click', () => {
-        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-        const on = [...stage.querySelectorAll('#dnDropLooks [data-look][aria-pressed="true"]')].map((x) => x.dataset.look);
-        bset('droplooks', on.length ? on.join(',') : 'none');
+        const on = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', String(on));
+        sendLooks();
+        if (on && flameLooks.includes(b.dataset.look) &&
+            stage.querySelector('#dnDropFlames [data-flames="off"]').getAttribute('aria-pressed') === 'true') setFlames('sometimes');
+      });
+    }
+    for (const b of stage.querySelectorAll('#dnDropFlames [data-flames]')) {
+      b.addEventListener('click', () => {
+        setFlames(b.dataset.flames);
+        if (b.dataset.flames === 'off') return;
+        const lit = flameLooks.some((l) => stage.querySelector(`#dnDropLooks [data-look="${l}"]`).getAttribute('aria-pressed') === 'true');
+        if (!lit) {
+          for (const l of flameLooks) stage.querySelector(`#dnDropLooks [data-look="${l}"]`).setAttribute('aria-pressed', 'true');
+          sendLooks();
+        }
       });
     }
     $('#dnCo2', stage).addEventListener('click', () => bset('co2', 'fire'));
@@ -2624,10 +2657,13 @@
     $('#dnDroneSwap').setAttribute('aria-pressed', String(!!r.danceDroneSwap));
     {
       const looks = new Set((r.danceDropLooks || 'none').split(','));
+      const last = new Set((r.danceDropLook || '').split(','));
       for (const b of document.querySelectorAll('#dnDropLooks [data-look]')) {
         b.setAttribute('aria-pressed', String(looks.has(b.dataset.look)));
-        b.classList.toggle('dn-last', b.dataset.look === r.danceDropLook);
+        b.classList.toggle('dn-last', last.has(b.dataset.look));
       }
+      for (const b of document.querySelectorAll('#dnDropFlames [data-flames]'))
+        b.setAttribute('aria-pressed', String(b.dataset.flames === (r.danceDropFlames || 'off')));
     }
     // Max dancers 0: no new characters (stream guests only).
     for (const b of document.querySelectorAll('#dnNew button')) {
@@ -2640,7 +2676,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnLasers', 'dnSheets', 'dnFog', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnLasers', 'dnSheets', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
@@ -2657,9 +2693,12 @@
     $('#dnPrism').setAttribute('aria-pressed', String(!!r.dancePrism));
     setText($('#dnPrism'), r.dancePrismFiring ? 'Prism · firing' : 'Prism on drops');
     // The settings (drops, the drone's) stay pressable with nobody dancing, dimmed like the rest (Peter 2026-12-06).
-    for (const b of [$('#dnLaserDrops'), $('#dnPrism'), $('#dnDroneSwap'), $('#dnDroneBust'), $('#dnDroneHearts'),
+    for (const b of [$('#dnFog'), $('#dnLaserDrops'), $('#dnPrism'), $('#dnDroneSwap'), $('#dnDroneBust'), $('#dnDroneHearts'),
                      ...document.querySelectorAll('#dnDropLooks button')])
       b.classList.toggle('dim', r.danceStage === false && b.getAttribute('aria-pressed') !== 'true');
+    // The flame looks dim while the flames are off on drops (still pressable).
+    if ((r.danceDropFlames || 'off') === 'off')
+      for (const b of document.querySelectorAll('#dnDropLooks [data-look^="flame"]')) b.classList.add('dim');
     setText($('#dnGuestStatus'), !r.guests ? 'Stream guests off' : !r.guestStatus ? 'Stream guests: connecting…'
       : r.guestStatus === 'ok' ? `Stream guests: ${r.guestArrivals || 0} check-in${r.guestArrivals === 1 ? '' : 's'} this session`
       : `Stream guests: ⚠ ${r.guestStatus}`);

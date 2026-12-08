@@ -1191,6 +1191,7 @@ void Visualizer::stepStageFx(double t) {
     if (stageUp()) {
         noStageSince_ = -1;
         stageGoneDone_ = false;
+        if (fogPref_ && !fog_.wanted()) fog_.set(true);  // the saved Fog: in with the floor (Peter 2026-12-07)
     } else {
         if (noStageSince_ < 0) noStageSince_ = t;
         if (!stageGoneDone_ && t - noStageSince_ >= 0.5) {
@@ -1244,21 +1245,32 @@ void Visualizer::stepStageFx(double t) {
     float hy = 2.5f;
     if (stageAt(stage_.cam, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
 
-    // Each drop one of the ticked looks (droplooks): the drop is on a beat, so it fires at once.
+    // Each drop one of the ticked CO2 looks and, as often as dropflames says, one of the ticked flame looks on top
+    // (Peter 2026-12-07): the drop is on a beat, so they fire at once.
     if (s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
-        using engine::stagefx::DropLook;
-        const int look = engine::stagefx::pickDropLook(dropLooks_, dropLook_, dropLookPicks_);
-        if (look >= 0) {
-            dropLook_ = look;
-            const DropLook l = DropLook(look);
-            if (l == DropLook::Co2Sparks) fog_.fireCo2(false);
-            if (l == DropLook::Co2Chase) fog_.fireCo2(true);
-            if (l == DropLook::Co2Sparks || l == DropLook::Co2Chase) sparks_.fire(8.0);  // the chase too (2026-12-06)
-            if (l == DropLook::Flames) pyro_.fire(engine::stagefx::PyroPattern::Shot);
-            if (l == DropLook::FlameChase) pyro_.fire(engine::stagefx::PyroPattern::Chase);
-            if (l == DropLook::FlameWave) pyro_.fire(engine::stagefx::PyroPattern::Wave);
-            rlog("[reforce] on the drop: %s\n", engine::stagefx::dropLookName(l));
+        namespace sf = engine::stagefx;
+        using sf::DropLook;
+        dropLookNow_.clear();
+        const int co2 = sf::pickDropLook(dropLooks_ & sf::kCo2DropLooks, dropCo2Look_, dropLookPicks_);
+        if (co2 >= 0) {
+            dropCo2Look_ = co2;
+            fog_.fireCo2(DropLook(co2) == DropLook::Co2Chase);
+            sparks_.fire(8.0);  // the chase too (2026-12-06)
+            dropLookNow_ = sf::dropLookName(DropLook(co2));
         }
+        const std::uint32_t flameLooks = dropLooks_ & sf::kFlameDropLooks;
+        dropFlamesLast_ = flameLooks && sf::dropFlamesFire(dropFlames_, dropFlamesLast_, dropLookPicks_);
+        if (dropFlamesLast_) {
+            const int f = sf::pickDropLook(flameLooks, dropFlameLook_, dropLookPicks_);
+            dropFlameLook_ = f;
+            const DropLook l = DropLook(f);
+            pyro_.fire(l == DropLook::FlameChase  ? sf::PyroPattern::Chase
+                       : l == DropLook::FlameWave ? sf::PyroPattern::Wave
+                                                  : sf::PyroPattern::Shot);
+            if (!dropLookNow_.empty()) dropLookNow_ += ',';
+            dropLookNow_ += sf::dropLookName(l);
+        }
+        if (!dropLookNow_.empty()) rlog("[reforce] on the drop: %s\n", dropLookNow_.c_str());
         // The Lasers card's Prism (Peter 2026-12-06): every drop the diamond drops in, fires and goes back up.
         if (prismPref_ && !prism_.firing()) {
             prism_.fire();

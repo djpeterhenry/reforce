@@ -1405,7 +1405,7 @@ with the guests' hearts; kMaxShadows 160).
 ## Mirror ball, low fog and CO2 (Peter 2026-11-28)
 
 Special moments for the dance floor, set off by hand from the Dancers card (**Mirror ball**, **Fog**, **CO₂**, **CO₂
-chase**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`; session only; on drops: "Drop looks" below). Picked
+chase**; beatset `mirrorball`, `fog`, `co2 fire|chase|SECONDS`; session only, except the fog since 2026-12-07 (Peter: "remember the Fog setting ... start on by default": `reforce.Dancer.Fog`, on; it rolls in whenever the floor is up and leaves with it, pressable with nobody dancing like Prism on drops); on drops: "Drop looks" below). Picked
 by Peter from a list of ideas ("make them cool"). `engine/StageFx` decides where things are and when (pure, unit-tested:
 tests/test_engine_stagefx.cpp); render/DancerPipeline draws them in the stage pass and one pass after it
 (tests/test_render_dancers.cpp checks the spots, the fog and a jet on the GPU).
@@ -1726,8 +1726,10 @@ fire|chase|wave|SECONDS`; session only); on drops: "Drop looks" below.
 **Flame wave** (Peter 2026-12-06: "a pyro effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner,
 middle, outer. This should be a pyro option for drops"): one step a beat from the next (the drop's own beat on a
 drop), the jets in pairs from the ends in: all six, the outer pair, the middle pair, the inner pair, all six, inner,
-middle, outer (engine::stagefx::kPyroWave), and the same again (kPyroWaveRepeats; Peter 2026-12-06: "Make flame wave
-twice as long repeating the pattern"): 16 beats. Each shot 0.3 s (kPyroWaveShot), between a fire's 0.8 and a chase's 0.18,
+middle, outer (engine::stagefx::kPyroWave): 8 beats. Twice 2026-12-06..07 (Peter: "Make flame wave twice as long
+repeating the pattern"), once again 2026-12-07 (Peter: "go back to normal length for each of those but leave open the
+option to repeat like now for later"): Pyro::fire's `repeats` plays a chase's or a wave's pattern that many times;
+kPyroWaveRepeats and kPyroChaseRepeats (1) are what the buttons and the drops use, 2 for the doubled length. Each shot 0.3 s (kPyroWaveShot), between a fire's 0.8 and a chase's 0.18,
 so a beat's shot has let go before the next one at dance tempos. A drop look of its own (`flamewave`).
 Follows the dance floor rule (refused with nobody dancing; a shot still waiting for its beat or a chase's next sweep is
 called off with the last dancer, fire already burning burns out). Previews (stills and a clip): ~/reforce/pyro_previews.
@@ -1738,7 +1740,7 @@ called off with the last dancer, fire already burning burns out). Previews (stil
   jet's valve for `open` seconds (kPyroShot .8, .4 until Peter 2026-12-06: "Maybe make the Flames single shot last twice as long too"; a chase kPyroChaseShot .18; `pyro SECONDS` .1-4 holds the column that
   long); its fire burns on kPyroBurn (.9 s) after the valve closes. Fire: every jet at once on the next beat (at once
   when pressed within a sixth of a beat after one); chase: left to right a sixteenth apart, back right to left on the
-  next beat, eight sweeps (kPyroChaseSweeps; four until Peter 2026-12-06: "twice as long"), each jet up to three shots burning at once. Each shot a little stronger or
+  next beat, four sweeps (kPyroChaseSweeps × kPyroChaseRepeats; eight 2026-12-06..07, "Flame wave" above), each jet up to three shots burning at once. Each shot a little stronger or
   weaker and its own seed. Flame (one shot's fire for the renderer: nozzle, axis, age, open, height kPyroHeight 1.75 =
   about 3 m, power, seed); flameGlow(age, open): how bright (up in about .1 s, held while open, dying away over about
   .3 s, gone at kPyroBurn).
@@ -1806,7 +1808,7 @@ called off with the last dancer, fire already burning burns out). Previews (stil
   it shoots up, .62 at its biggest), .71 with a chase in full swing (13 shots), .55 more than the smoke alone through a
   CO₂ blast's clouds; CPU negligible.
 - Tests: tests/test_engine_stagefx.cpp (on the next beat, every jet at once, six along the back, lights while it
-  burns, gone after kPyroBurn; a chase's stagger and its way back, eight sweeps; called off with the dance floor; a
+  burns, gone after kPyroBurn; a chase's stagger and its way back, four sweeps, eight when repeated; called off with the dance floor; a
   longer shot); tests/test_render_dancers.cpp (fire up each jet, warm; nothing between two jets; the floor in front
   warmer; a dancer in front not covered by it; no flames draws byte for byte as before; the cost). Snapshot sheet and a
   clip: `REFORCE_PYRO_VIEWS=dir [REFORCE_PYRO_MOVIE=dir] [REFORCE_PYRO_SIZE=960] reforce_render_tests -tc="*flame pyro
@@ -1843,6 +1845,19 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
   now (not SYNC_BUILD), so the drop looks, lasers on drops and the dancers go off without a clock too.
 - Tests: test_engine_stagefx.cpp (parse / print every mask, one lit always it, never twice running, about even),
   test_web_api.cpp, test_engine_m6.cpp (saved in its own words).
+- **Two parts since 2026-12-07** (Peter: "I now think that I very frequently or even always want CO2 and sparks on
+  drops, and sometimes want flames as well"; "sometimes for the flames be a fixed chance ... 1 in 3 drops"). The
+  flames-alone rule above is gone. Each drop picks one of the lit CO₂ looks (`co2sparks` shown as CO₂ blast,
+  `co2chase`; kCo2DropLooks) as before, and on top of it, as often as **Flames** says (engine::stagefx::DropFlames:
+  **Off**, **1 in 3**, **Every drop**; `reforce.Dancer.DropFlames`, `beatset dropflames off|sometimes|every`), one of
+  the lit flame looks (Shot, Chase, Wave; kFlameDropLooks). Each part never repeats its last pick while another is
+  lit. 1 in 3 (dropFlamesFire): never two drops running, an even chance after a drop without, so p = (1 − p)/2 = 1/3
+  over a set. The saved list (`DropLooks`) keeps its names. With no DropFlames saved yet, a list with a flame look in it
+  loads as 1 in 3 (closest to how the flames came up before), else Off. The card: lighting a flame look while Off sets 1
+  in 3; turning the flames on with none lit lights all three; the flame looks dim while Off. The status's
+  `danceDropLook` is the last drop's picks as a list ("co2chase,flamewave"); `danceDropFlames` the setting.
+  `pyrodrops on|off` also sets Every drop or Off. Tests: test_engine_stagefx.cpp (1 in 3, never twice running),
+  test_engine_m6.cpp (saved, the load rule), test_web_api.cpp.
 
 ## Lasers through a prism (Peter 2026-12-05)
 

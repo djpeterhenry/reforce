@@ -344,7 +344,8 @@ struct RhythmState {
     bool danceDroneHearts = false;    // beatset droneheart: it glances at whoever sends a heart (session only)
     bool danceDroneSwap = false;      // beatset droneswap: its view is the frame, the stage camera's in the picture
     std::string danceDropLooks = "co2sparks";  // reforce.Dancer.DropLooks (beatset droplooks): "none" or a comma list
-    std::string danceDropLook;        // the last drop's look ("" none yet)
+    std::string danceDropLook;        // the last drop's looks, a comma list ("co2chase,flamewave"; "" none yet)
+    std::string danceDropFlames = "off";  // reforce.Dancer.DropFlames (beatset dropflames): off | sometimes | every
     bool danceStage = false;          // someone is dancing (the floor's things work only then)
     std::string danceBallColor = "white";  // reforce.Dancer.BallColor (beatset ballcolor)
     bool danceLasers = false;         // beatset lasers (session only)

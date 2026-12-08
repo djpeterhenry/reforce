@@ -400,7 +400,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
-                              ((key == "mirrorball" || key == "fog" || key == "lasers" || key == "sheets" || key == "bubbles" ||
+                              ((key == "mirrorball" || key == "lasers" || key == "sheets" || key == "bubbles" ||
                                 key == "drone") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
@@ -438,8 +438,11 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             if (value == engine::drone::shotName(engine::drone::Shot(k))) drone_.setShot(engine::drone::Shot(k));
         rlog("[reforce] drone shot: %s\n", value.c_str());
     } else if (key == "fog") {
-        fog_.set(value == "on" || value == "1");
-        rlog("[reforce] low fog %s\n", fog_.wanted() ? "rolling in" : "thinning away");
+        // Saved (Peter 2026-12-07: "remember the Fog setting ... start on by default"): on, it rolls in whenever someone
+        // is dancing (now, or with the next dancer); off, it thins away.
+        fogPref_ = value == "on" || value == "1";
+        if (stageUp() || !fogPref_) fog_.set(fogPref_);
+        rlog("[reforce] low fog %s\n", !fogPref_ ? "off (thinning away)" : stageUp() ? "rolling in" : "on (with the next dancer)");
     } else if (key == "co2") {
         fog_.fireCo2(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kJetSeconds : num);
         rlog("[reforce] CO2 %s on the next beat\n", value == "chase" ? "chase" : "blast");
@@ -473,13 +476,19 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "droplooks") {
         if (const auto m = engine::stagefx::parseDropLooks(value)) dropLooks_ = *m;
         rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());
+    } else if (key == "dropflames") {
+        if (const auto f = engine::stagefx::parseDropFlames(value)) dropFlames_ = *f;
+        rlog("[reforce] flames on drops: %s\n", engine::stagefx::dropFlamesName(dropFlames_));
     } else if (key == "co2drops" || key == "sparkdrops" || key == "pyrodrops") {
-        // (Before the drop looks: each on drops or not. Now they tick or untick that one look.)
+        // (Before the drop looks: each on drops or not. Now they tick or untick that one look; pyrodrops also sets the
+        // flames to every drop or off.)
         using engine::stagefx::DropLook;
         // co2drops and sparkdrops: CO2 + sparks (the looks by themselves went 2026-12-06).
         const DropLook l = key == "pyrodrops" ? DropLook::Flames : DropLook::Co2Sparks;
-        if (value == "on" || value == "1") dropLooks_ |= 1u << int(l);
+        const bool on = value == "on" || value == "1";
+        if (on) dropLooks_ |= 1u << int(l);
         else dropLooks_ &= ~(1u << int(l));
+        if (key == "pyrodrops") dropFlames_ = on ? engine::stagefx::DropFlames::Every : engine::stagefx::DropFlames::Off;
         rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());
     } else if (key == "bubbles") {
         bubbleMachine_ = value == "on" || value == "1";
@@ -592,14 +601,15 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceRandom = danceRandom_;
     r.danceHidden = danceHidden_;
     r.danceBall = ball_.wanted();
-    r.danceFog = fog_.wanted();
+    r.danceFog = fogPref_;
     r.danceDrone = drone_.wanted();
     r.danceDroneShot = drone_.active() ? engine::drone::shotName(drone_.shot()) : "";
     r.danceDroneBust = droneBust_;
     r.danceDroneHearts = droneHearts_;
     r.danceDroneSwap = droneSwap_;
     r.danceDropLooks = engine::stagefx::dropLooksText(dropLooks_);
-    r.danceDropLook = dropLook_ >= 0 ? engine::stagefx::dropLookName(engine::stagefx::DropLook(dropLook_)) : "";
+    r.danceDropLook = dropLookNow_;
+    r.danceDropFlames = engine::stagefx::dropFlamesName(dropFlames_);
     r.danceStage = stageUp();
     r.danceBallColor = ballColor_;
     // Lit whenever on, a drop's run too (Peter 2026-12-02: unlit during a run, pressing Sheets to turn them off turned

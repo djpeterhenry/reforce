@@ -243,9 +243,13 @@ struct Settings {
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
     std::string dancerLaserColor = "green";   // reforce.Dancer.LaserColor: the lasers (engine::stagefx::laserColorNames)
     std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
+    bool dancerFog = true;  // reforce.Dancer.Fog: low fog whenever someone is dancing (Peter 2026-12-07: saved, on)
     bool dancerPrism = true;                  // reforce.Dancer.Prism: every drop fires the prism (Peter 2026-12-06: saved, on)
     std::string dancerDropLooks = "co2sparks";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
-                                                // (engine::stagefx::DropLook; one at random each drop)
+                                                // (engine::stagefx::DropLook; one CO2 look and maybe one flame look)
+    // reforce.Dancer.DropFlames: off | sometimes | every (engine::stagefx::DropFlames). Not saved yet: sometimes when the
+    // saved looks have a flame look (before 2026-12-07 those came up now and then), off otherwise.
+    std::string dancerDropFlames = "off";
     bool dancerFloorMusic = false;            // reforce.Dancer.FloorMusic: breakdowns go Chill, drops change the vibe
     double dancerOutline = 2.0;               // reforce.Dancer.Outline: outline width, px at 1080p (0 = none)
     double dancerHeight = 0.24;               // reforce.Dancer.Height: dancer height, fraction of the frame height

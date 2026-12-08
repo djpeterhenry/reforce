@@ -430,20 +430,25 @@ private:
 // out into a fireball; when the valve closes the fire lets go of the nozzle, rises, breaks up into licks and is gone
 // about kPyroBurn s later. fire(): every jet at once on the next beat (now when pressed just after one); chase: left to
 // right a sixteenth apart, back right to left on the next beat, kPyroChaseSweeps sweeps; wave (Peter 2026-12-06: "a pyro
-// effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner, middle, outer"; then "twice as long repeating
-// the pattern"): one step a beat, the jets in pairs from the ends in (kPyroWave), kPyroWaveRepeats times. The renderer draws each shot
+// effect that goes for 8 beats: all 6, outer, middle, inner, all 6, inner, middle, outer"): one step a beat, the jets in
+// pairs from the ends in (kPyroWave). Either can repeat its pattern (fire's `repeats`): twice 2026-12-06 ("twice as long
+// repeating the pattern"), back to once 2026-12-07 (Peter: "go back to normal length for each of those but leave open
+// the option to repeat like now for later"); kPyroChaseRepeats / kPyroWaveRepeats are what the buttons and the drops
+// use. The renderer draws each shot
 // (Flame) as a volume of fire (render/DancerPipeline pyro_fs); lights() is the warm flash it throws on the floor, the
 // dancers, the fog and the smoke.
 inline constexpr int kPyroJets = 6;
 inline constexpr int kPyroShots = 3;            // shots a jet can have burning at once
 inline constexpr double kPyroShot = 0.8;        // seconds a valve stays open (fire; .4 until Peter 2026-12-06)
 inline constexpr double kPyroChaseShot = 0.18;  // ... in a chase
-inline constexpr int kPyroChaseSweeps = 8;      // a chase: this many sweeps, one a beat, there and back (8: Peter 2026-12-06)
+inline constexpr int kPyroChaseSweeps = 4;      // a chase's pattern: this many sweeps, one a beat, there and back
+inline constexpr int kPyroChaseRepeats = 1;     // the pattern once: 4 beats (twice 2026-12-06..07)
 inline constexpr double kPyroWaveShot = 0.3;    // seconds a valve stays open in a wave's step
 // A wave's steps, one a beat: which jets (bit j: jet j, left to right) fire. All six, outer, middle, inner, all six,
 // inner, middle, outer.
 inline constexpr std::array<std::uint8_t, 8> kPyroWave = {0x3f, 0x21, 0x12, 0x0c, 0x3f, 0x0c, 0x12, 0x21};
-inline constexpr int kPyroWaveRepeats = 2;  // the pattern twice: 16 beats (Peter 2026-12-06)
+inline constexpr int kPyroWaveRepeats = 1;  // the pattern once: 8 beats (twice 2026-12-06..07)
+inline constexpr int kPyroMaxRepeats = 8;
 enum class PyroPattern { Shot, Chase, Wave };
 inline constexpr float kPyroBurn = 0.9f;        // seconds the fire burns on after the valve closes
 inline constexpr float kPyroHeight = 1.75f;     // a column's full height (a dancer is about 1 tall: about 3 m)
@@ -466,8 +471,9 @@ inline bool flameBurning(float age, float open) { return age >= 0.0f && age < op
 class Pyro {
 public:
     explicit Pyro(std::uint64_t seed = 1);
-    // From the next beat: every jet for `seconds` (0.1..4; Shot), a chase or a wave.
-    void fire(PyroPattern pattern = PyroPattern::Shot, double seconds = kPyroShot);
+    // From the next beat: every jet for `seconds` (0.1..4; Shot), a chase or a wave, its pattern `repeats` times
+    // (1..kPyroMaxRepeats; 0: kPyroChaseRepeats or kPyroWaveRepeats; not for Shot).
+    void fire(PyroPattern pattern = PyroPattern::Shot, double seconds = kPyroShot, int repeats = 0);
     void step(double dt, double beat, double beatsPerSecond, const Stage& st);
     // Gone with the dance floor: a shot still waiting for its beat or a chase's next sweep is called off (the fire
     // burning burns out).
@@ -510,7 +516,9 @@ private:
     double pendingSeconds_ = kPyroShot;
     int chaseLeft_ = 0;
     bool chaseRight_ = true;  // the next sweep's way
+    int pendingRepeats_ = 1;
     int wave_ = -1;           // a wave's next step (-1: none)
+    int waveSteps_ = 0;       // ... and its length
     double lastBeat_ = -1;
     bool beatSeen_ = false;
     int shots_ = 0;
@@ -589,8 +597,8 @@ private:
 // What a drop sets off (reforce.Dancer.DropLooks, beatset droplooks; the Dancers card's "On drops" chips; Peter
 // 2026-12-05: "Having either CO2 or sparks at the same time as flames on drops seems like overkill. I also want a way
 // to sometimes get CO2 chase and pyro chase on drops. CO2 and sparks at the same time is fine."). Each drop fires one
-// look, picked at random from the ones ticked, never the one before while there is another; the flames are looks of
-// their own, so they never go off with the CO2 or the sparks. (Before: CO2, sparks and flames each on drops or not,
+// look, picked at random from the ones ticked, never the one before while there is another; the flames were looks of
+// their own, so they never went off with the CO2 or the sparks (until 2026-12-07, below). (Before: CO2, sparks and flames each on drops or not,
 // all of those on together.) Prism was a look 2026-12-05..06; it is the Lasers card's Prism now (Peter 2026-12-06: "The
 // prism goes more with lasers than with CO2, sparks, and flames"), and "prism" in a saved list is skipped.
 // CO2 and Sparks by themselves went 2026-12-06 too, and the CO2 chase brings the sparks (Peter: "Change the CO2 chase
@@ -609,5 +617,19 @@ std::optional<std::uint32_t> parseDropLooks(std::string_view list);
 std::string dropLooksText(std::uint32_t mask);  // "none" or "co2sparks,flames,..."
 // The next drop's look: one of `mask` at random (`rng` steps), not `last` while another is ticked; -1: none ticked.
 int pickDropLook(std::uint32_t mask, int last, std::uint32_t& rng);
+// Two parts since 2026-12-07 (Peter: "I very frequently or even always want CO2 and sparks on drops, and sometimes want
+// flames as well"): each drop picks one of the ticked CO2 looks (CO2 + sparks, CO2 chase + sparks) and, on top of it,
+// how often the flames say (reforce.Dancer.DropFlames, beatset dropflames), one of the ticked flame looks. Flames no
+// longer go instead of the CO2 (the 2026-12-05 "flames never with the CO2" rule is gone).
+inline constexpr std::uint32_t kCo2DropLooks = (1u << int(DropLook::Co2Sparks)) | (1u << int(DropLook::Co2Chase));
+inline constexpr std::uint32_t kFlameDropLooks =
+    (1u << int(DropLook::Flames)) | (1u << int(DropLook::FlameChase)) | (1u << int(DropLook::FlameWave));
+// How often the flames go off on drops: never, 1 drop in 3 (Peter 2026-12-07: "a fixed chance ... 1 in 3 drops"), every.
+enum class DropFlames { Off, Sometimes, Every };
+const char* dropFlamesName(DropFlames f);  // off, sometimes, every
+std::optional<DropFlames> parseDropFlames(std::string_view s);
+// Whether this drop's flames go off. Sometimes: never two drops running, an even chance after a drop without, so 1 drop
+// in 3 over a set (`rng` steps).
+bool dropFlamesFire(DropFlames f, bool firedLast, std::uint32_t& rng);
 
 }  // namespace reforce::engine::stagefx

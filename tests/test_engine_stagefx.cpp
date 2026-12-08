@@ -947,12 +947,19 @@ TEST_CASE("stagefx: a flame chase sweeps left to right a sixteenth apart, back o
     }
     CHECK(rightNewest < leftNewest);
     run(4.0);
-    CHECK(py.shots() == kPyroChaseSweeps * kPyroJets);
+    CHECK(py.shots() == kPyroChaseSweeps * kPyroChaseRepeats * kPyroJets);
+    run(3.0);
+    CHECK(!py.active());
+    // Its pattern twice when asked (the 2026-12-06 length): twice the sweeps.
+    const int before = py.shots();
+    py.fire(PyroPattern::Chase, kPyroShot, 2);
+    run(8.0);
+    CHECK(py.shots() - before == 2 * kPyroChaseSweeps * kPyroJets);
     run(3.0);
     CHECK(!py.active());
 }
 
-TEST_CASE("stagefx: a flame wave fires all six, outer, middle, inner, all six, inner, middle, outer, twice") {
+TEST_CASE("stagefx: a flame wave fires all six, outer, middle, inner, all six, inner, middle, outer, repeated if asked") {
     Pyro py(6);
     const Stage st = stage();
     double beat = 0.97;
@@ -993,6 +1000,14 @@ TEST_CASE("stagefx: a flame wave fires all six, outer, middle, inner, all six, i
     py.clear();
     run(3.0);
     CHECK(py.shots() == shots);
+    CHECK(!py.active());
+    // Twice when asked (the 2026-12-06 length): sixteen steps, the pattern over again.
+    steps.clear();
+    py.fire(PyroPattern::Wave, kPyroShot, 2);
+    run(9.0);
+    REQUIRE(steps.size() == 2 * kPyroWave.size());
+    for (std::size_t i = 0; i < steps.size(); ++i) CHECK(int(steps[i]) == int(kPyroWave[i % kPyroWave.size()]));
+    run(3.0);
     CHECK(!py.active());
 }
 
@@ -1110,6 +1125,31 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
         CHECK(counts[l] > 800);
         CHECK(counts[l] < 1200);
     }
+}
+
+// Flames on drops (Peter 2026-12-07: "a fixed chance ... 1 in 3 drops"), on top of the CO2 look.
+TEST_CASE("stagefx: flames on drops off, 1 in 3 never twice running, or every drop") {
+    CHECK(parseDropFlames("off") == DropFlames::Off);
+    CHECK(parseDropFlames(" Sometimes ") == DropFlames::Sometimes);
+    CHECK(parseDropFlames("every") == DropFlames::Every);
+    CHECK_FALSE(parseDropFlames("often").has_value());
+    for (DropFlames f : {DropFlames::Off, DropFlames::Sometimes, DropFlames::Every})
+        CHECK(parseDropFlames(dropFlamesName(f)) == f);
+    CHECK((kCo2DropLooks | kFlameDropLooks) == kAllDropLooks);
+    CHECK((kCo2DropLooks & kFlameDropLooks) == 0u);
+    std::uint32_t rng = 11;
+    bool last = false;
+    int fired = 0;
+    for (int i = 0; i < 3000; ++i) {
+        CHECK_FALSE(dropFlamesFire(DropFlames::Off, last, rng));
+        CHECK(dropFlamesFire(DropFlames::Every, true, rng));
+        const bool now = dropFlamesFire(DropFlames::Sometimes, last, rng);
+        CHECK_FALSE((now && last));
+        fired += now;
+        last = now;
+    }
+    CHECK(fired > 900);  // about 1000
+    CHECK(fired < 1100);
 }
 
 // ---- lasers through a prism (Peter 2026-12-05: "Your stage lasers could hit a big diamond above the dancers and fan

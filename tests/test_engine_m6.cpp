@@ -853,6 +853,38 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
         CHECK(d.dancerDropLooks == "co2sparks");
     }
     CHECK(slideshowSaveEntries(Command::beatSet("droplooks", "lava")).entries().empty());
+    // The low fog (Peter 2026-12-07): saved, on to start.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("fog", "on")), "reforce.Dancer.Fog") == "1");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("fog", "off")), "reforce.Dancer.Fog") == "0");
+    {
+        Settings d;
+        CHECK(d.dancerFog);
+        PrefsTable t;
+        t.set("reforce.Dancer.Fog", "0", false);
+        d.apply(t);
+        CHECK_FALSE(d.dancerFog);
+    }
+    // Flames on drops (Peter 2026-12-07): saved; not saved yet, sometimes when the saved looks have flames, else off.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("dropflames", "Sometimes")), "reforce.Dancer.DropFlames") == "sometimes");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("dropflames", "every")), "reforce.Dancer.DropFlames") == "every");
+    CHECK(slideshowSaveEntries(Command::beatSet("dropflames", "often")).entries().empty());
+    {
+        Settings d;
+        CHECK(d.dancerDropFlames == "off");
+        PrefsTable t;
+        t.set("reforce.Dancer.DropLooks", "co2sparks", true);
+        d.apply(t);
+        CHECK(d.dancerDropFlames == "off");
+        t.set("reforce.Dancer.DropLooks", "co2sparks,flamechase", true);
+        d.apply(t);
+        CHECK(d.dancerDropFlames == "sometimes");
+        t.set("reforce.Dancer.DropFlames", "every", true);
+        d.apply(t);
+        CHECK(d.dancerDropFlames == "every");
+        t.set("reforce.Dancer.DropFlames", "off", true);
+        d.apply(t);
+        CHECK(d.dancerDropFlames == "off");
+    }
     // What a guest's heart sends (Peter 2026-12-05): gems or the soap hearts, saved; gems to start, a bad saved value
     // gems too.
     CHECK(one(slideshowSaveEntries(Command::beatSet("heartstyle", "SOAP")), "reforce.Guests.HeartStyle") == "soap");

@@ -735,6 +735,8 @@ TEST_CASE("dancers: commands and the Dancers card's settings") {
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"droplooks","value":"co2,lava"})").ok());
     // The prism (Peter 2026-12-05): a drop look, and on / off by hand.
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"droplooks","value":"prism,flames"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"dropflames","value":"sometimes"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"dropflames","value":"often"})").ok());
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"on"})").ok());
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"off"})").ok());
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"fire"})").ok());
