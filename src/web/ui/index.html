@@ -50,8 +50,15 @@
 <section class="favs" id="favs" aria-label="Favorites">
   <button class="fav-drop" id="favDrop" title="A drop now (on the next beat), as if the beat tracker heard one: the visuals switch (Drop switch), the stage's On drops look and lasers on drops, the dancers' drop moves (beatset drop). Not added to the Rhythm card's list of detected drops.">Drop!</button>
   <button class="fav-clear" id="favClear" title="Fade out every sprite and object on screen, movie sprites included (quick fade)">Clear sprites and objects</button>
+  <button class="fav-goodmix" id="favGoodMix" title="Good mix: saves the songs in the mix right now (the decks you can hear, from rkbx_link; pressed a little late, the song that faded out in the last 90 s counts too) to ~/reforce/mixes/good.jsonl, which djtools reads (song browser, actions.py good-mixes)">♥ Good mix</button>
+  <span class="fav-gm-status" id="favGmStatus" aria-live="polite"></span>
+  <button type="button" class="fav-hearts" id="favHearts" aria-expanded="false" title="Guests' hearts: who sent one, when, and during which song (earlier nights too). The number counts hearts since you last opened this list.">♡</button>
   <button type="button" class="favs-title" id="favEdit" aria-pressed="false" title="Favorites: star (☆) a scene in any list to add it here. Click this star to remove favorites from the bar (each gets a ✕; Done when finished).">★</button>
   <div class="fav-buttons" id="favButtons"></div>
+  <div class="hearts-list" id="heartsList" hidden>
+    <div class="hl-head"><b>Guests' hearts</b><span class="hl-note">one guest's hearts close together during one song are one row</span><button type="button" id="heartsClose">Close</button></div>
+    <ol id="heartsRows"></ol>
+  </div>
 </section>
 
 <form class="say-bar" id="sayForm" autocomplete="off" title="Message to guests (docs/say.md): shown over the output. More settings in the Message to guests fold.">

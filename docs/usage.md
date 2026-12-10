@@ -721,6 +721,12 @@ line showing the phrase status, and stays as you left it; Now playing and Lyrics
   start set the phrase plays through a marked point, a new phrase starts there (as at a deck start); a jump over it
   (hot cue, beat jump, loop) does not count. Drops use the song's own 4-bar lines (the deck's rekordbox grid), which
   the marks shift from that point on.
+- **rekordbox phrases for drops**: a song with rekordbox phrase analysis drops only on its phrase starts (any bar)
+  instead of the 4-bar lines. After analyzing songs in rekordbox with **BPM/Grid** and **Phrase** checked (Phrase
+  alone does nothing) and reloading their grids from djtools, run `tools/drop_review/rekordbox_phrases.py`: it writes
+  `~/reforce/rekordbox-phrases.json`, which reforce rereads when it changes, with only the songs whose phrases sit on
+  your grid (rekordbox found them on its own); after the first run it reads only the songs that changed (about a
+  second). Needs pyrekordbox (`python3.11 -m pip install pyrekordbox`).
 - **Slideshow changes / Manual switches / New particles, sprites, solids, organics on**: off, beat, bar or phrase
   (`reforce.Link.Quantize`, `.QuantizeManual`, `reforce.Quantize.Spawn`).
 - **Kick zoom**: the FlowField pushes out (and turns) for a moment on every beat (`reforce.Kick.Zoom`, `.Rotate`,
@@ -780,10 +786,23 @@ shows its type as a small emoji (🌀 FlowField, 〰️ WaveShape, 🎨 ColorMap
 movie sprite, 🧊 Object, 💃 Dancer; the full name is in its tooltip), and the bar stays at the top under the top bar
 while you scroll (on a phone it is one line that scrolls sideways). Saved in
 settings.json as `reforce.Favorites` (`layer:id; layer:id`, e.g. `sprite:External/images/  dj peter henry`).
-The bar ends with two buttons that are always there: **Drop!** (Peter 2026-12-03) makes a drop on the next beat, as if
+The bar starts with buttons that are always there: **Drop!** (Peter 2026-12-03) makes a drop on the next beat, as if
 the beat tracker heard one: the Drop switch's visual change, CO2, sparks and lasers on drops, the dancers' drop moves
 (`beatset drop`; it is not added to the Rhythm card's list of detected drops and does not move the phrase lines), and
 **Clear sprites and objects** fades out every sprite (movie sprites included) and every object (quick fade).
+After them, two for later (Peter 2026-12-07):
+- **♥ Good mix** saves the songs in the mix right now, from rkbx_link's deck tracks and how loud each deck is (channel
+  fader x crossfader from the controller's MIDI; without it, every playing deck): the decks you can hear, and when only
+  one is still up, the one that faded out in the last 90 s, so a press just after a blend still gets both. One JSON line
+  per mix goes to `~/reforce/mixes/good.jsonl` (format in `src/sync/LiveMarks.hpp`), songs in the order they came in;
+  djtools reads it (`good_mixes.py`, `actions.py good-mixes-list [--song TEXT]`). Beside the button: what it saved,
+  with **Undo** (an undo line in the file), for 12 s, then how many this session; a press that saves nothing says why
+  there (no rkbx_link, one song only). `beatset goodmix`, `beatset goodmixundo gm-<id>`.
+- **♡** the guests' hearts (docs/guests.md `heart`): **♥ N new** counts hearts since you last opened the list (kept per
+  browser). The list shows who sent them, when and during which song, earlier nights too: one guest's hearts during one
+  song, each within 2 minutes of the one before, are one row. Every heart is appended to
+  `~/Library/Application Support/reforce/Guests/hearts.jsonl` (not from a `--guests-url` test service) and the last
+  1500 are read back on launch.
 The Sprites list also shows the extra sprite folder (`reforce.ExternalSpritesDir`, ids `External/...`).
 
 ## Skip list (scenes reforce never uses)

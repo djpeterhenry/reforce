@@ -112,7 +112,8 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   polls' `bust` shows what came of it); a service without requests just doesn't send them. `kind` `heart` (Peter,
   2026-11-28: viewers' hearts as bubble hearts; since 2026-12-05 small gems): three hearts float up on stream for
   each heart sent, 0.3 s apart (Peter 2026-12-03; the drone looks at the first); from just above the guest's dancer's
-  head when they are on stage, else from the lower right corner, over whatever the Objects show. What they are is the
+  head when they are on stage, else from the lower right corner, over whatever the Objects show. Each is logged
+  (who, when, the song playing) for the favorites bar's ♡ list (Peter 2026-12-07: hearts missed live; docs/usage.md). What they are is the
   Dancers card's **Guests' hearts** (`reforce.Guests.HeartStyle`, `beatset heartstyle gem|soap|random`, gem to start; **Random**, Peter 2026-12-06: each send is all gems or all
   soap hearts, a coin toss):
   - **Gems** (Peter 2026-12-05: "Send a heart" sends a small ruby heart, a VIP's a diamond): faceted ruby hearts,

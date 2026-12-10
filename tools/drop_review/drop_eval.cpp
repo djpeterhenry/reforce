@@ -2,10 +2,11 @@
 // grid, as rkbx_link does live) and one or more DropDetector configurations side by side, offline and deterministic.
 // tools/drop_review/drop_review.py drives it.
 //
-//   reforce-drop-eval [--phrase BEAT[,SECONDS...]] [--warm LEVEL[,KICK[,HI,DRUMS]]] AUDIO MARKERS OUT.csv CONFIG...
+//   reforce-drop-eval [--phrase BEAT[,SECONDS...]] [--starts] [--warm LEVEL[,KICK[,HI,DRUMS]]] AUDIO MARKERS OUT.csv CONFIG...
 //
 // --phrase BEAT[,SECONDS...]: a phrase starts at this grid beat (the song's start cue, as deck starts set it live), and
 //          again at each of these times (Peter's phrase restarts, snapped to the nearest bar).
+// --starts: those times are the song's phrase starts (rekordbox): drops only on their bars (DropInput::startsOnly).
 //
 // MARKERS: the beat grid, "sec:beat,sec:beat,..." (>= 2 points; piecewise linear, extended past both ends).
 // CONFIG:  NAME:INPUT[:key=value,key=value]   INPUT = low (AudioFrame::low, what the app uses) | bass (BASS);
@@ -54,7 +55,7 @@ bool setKey(sync::DropConfig& c, const std::string& k, double v) {
     }
     F(breakdownLevel) F(breakdownBeats) F(dropFraction) F(minBreakdownBeats) F(peakMargin) F(armBeats) F(minMissing)
     F(kickLevel) F(hitsBands) F(hitsRatio) F(hitsFloor) F(hitsMinElapsed) F(hitsPhraseBars) F(hitsLowLevel)
-    F(phraseBars) F(offGridMissing) F(offGridMargin) F(beatMean) F(barGate) F(endLevel) F(maxBreakdownBeats) F(buildBeats) F(usualBeats) F(restBeats) F(minUsual)
+    F(phraseBars) F(offLineMissing) F(offLineMargin) F(offGridMissing) F(offGridMargin) F(beatMean) F(maxHoldBeats) F(stepFrom) F(stepBeats) F(stepLevel) F(stepRatio) F(barGate) F(endLevel) F(maxBreakdownBeats) F(buildBeats) F(usualBeats) F(restBeats) F(minUsual)
 #undef F
     return false;
 }
@@ -75,6 +76,11 @@ int main(int argc, char** argv) {
         std::string tok;
         for (int k = 0; std::getline(ps, tok, ','); ++k) (k == 0 ? phrase : restarts.emplace_back()) = std::atof(tok.c_str());
         a += 2;
+    }
+    bool startsOnly = false;
+    if (a < argc && std::string(argv[a]) == "--starts") {
+        startsOnly = true;
+        ++a;
     }
     if (a + 1 < argc && std::string(argv[a]) == "--warm") {
         std::stringstream ws(argv[a + 1]);
@@ -260,6 +266,7 @@ int main(int argc, char** argv) {
                 if (t >= r) din.phraseOrigin = phrase + 4.0 * std::round((beatAt(r) - phrase) / 4.0);
             din.gridOrigin = din.phraseOrigin;  // the song's own 4-bar grid: from the start cue (rekordbox's grid
                                                 // beats are multiples of 16 there), shifted by the restarts
+            din.startsOnly = startsOnly;
             const sync::DropState& st = v.det->update(dt, clk, din);
             if (st.breakdown && !v.inBreakdown) std::printf("EV %s breakdown %.3f %.3f\n", v.name.c_str(), t, clk.beat);
             if (v.det->dropped()) std::printf("EV %s drop %.3f %.3f\n", v.name.c_str(), t, clk.beat);

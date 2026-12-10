@@ -202,6 +202,12 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     };
     double v = 0;
     if (key == "phrasenow" || key == "drop") return {};
+    if (key == "goodmix") return {};  // the favorites bar's ♥ Good mix: save the songs in the mix now
+    if (key == "goodmixundo")          // gm-<epoch ms>: take a good mix back
+        return value.rfind("gm-", 0) == 0 && value.size() > 3 &&
+                       value.find_first_not_of("0123456789", 3) == std::string::npos
+                   ? std::string()
+                   : "goodmixundo: gm-<number>";
     if (key == "dropverdict") {
         const auto eq = value.find('=');
         const std::string id = value.substr(0, eq), v = eq == std::string::npos ? std::string() : value.substr(eq + 1);

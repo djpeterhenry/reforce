@@ -897,6 +897,7 @@
   function tickCountdowns() {
     if (!state) return;
     tickDropAges();
+    renderGoodMixStatus();
     const dt = (performance.now() - stateAt) / 1000;
     for (const key of MAIN) {
       const view = views.get(key);
@@ -2083,6 +2084,119 @@
       tickDropAges();
     }
   }
+  // ♥ Good mix (favorites bar): what the last press saved, for GM_FRESH s with Undo, then this session's count.
+  const GM_FRESH = 12;
+  let goodMixes = [];
+  let gmNote = { text: '', epoch: 0 };
+  let gmSig = '';
+  function renderGoodMixStatus() {
+    const el = $('#favGmStatus');
+    const last = goodMixes[0];
+    const kept = goodMixes.filter((m) => !m.undone);
+    const now = Date.now() / 1000;
+    const fresh = last && now - last.epoch < GM_FRESH;
+    const note = gmNote.text && now - gmNote.epoch < GM_FRESH && (!last || gmNote.epoch > last.epoch) ? gmNote.text : '';
+    const sig = (last ? last.id + ':' + last.undone : '') + ':' + kept.length + ':' + fresh + ':' + note;
+    if (sig === gmSig) return;
+    gmSig = sig;
+    el.textContent = '';
+    el.className = 'fav-gm-status';
+    el.title = kept.map((m) => new Date(m.epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '  ' + m.text).join('\n');
+    const text = (t) => {
+      const e = document.createElement('span');
+      e.className = 'gm-text';
+      e.textContent = t;
+      el.append(e);
+    };
+    if (note) {
+      el.classList.add('bad');
+      text(note);
+      el.title = note;
+    } else if (fresh) {
+      el.classList.add('fresh');
+      text(last.undone ? `taken back: ${last.text}` : `✓ ${last.text}`);
+      if (!last.undone) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = 'Undo';
+        b.title = 'Take this good mix back (an undo line is added to the file)';
+        b.addEventListener('click', () => bset('goodmixundo', last.id));
+        el.append(b);
+      }
+    } else if (kept.length) {
+      text(`${kept.length} good mix${kept.length === 1 ? '' : 'es'} this session`);
+    }
+  }
+  // Guests' hearts (favorites bar ♡): the count since the list was last opened (kept in this browser), and the list.
+  const HEARTS_SEEN = 'reforce.heartsSeen';
+  let hearts = [];
+  let heartsSig = '';
+  const heartsSeen = () => +(localStorage.getItem(HEARTS_SEEN) || 0);
+  function renderHearts() {
+    const seen = heartsSeen();
+    const fresh = hearts.filter((h) => h.last > seen).reduce((n, h) => n + h.count, 0);
+    const btn = $('#favHearts');
+    setText(btn, fresh ? `♥ ${fresh} new` : '♡');
+    btn.classList.toggle('new', fresh > 0);
+    const box = $('#heartsList');
+    if (box.hidden) return;
+    const sig = hearts.map((h) => h.first + ':' + h.count).join(',');
+    if (sig === heartsSig) return;
+    heartsSig = sig;
+    const ol = $('#heartsRows');
+    ol.textContent = '';
+    if (!hearts.length) {
+      const li = document.createElement('li');
+      li.textContent = 'No hearts yet.';
+      ol.append(li);
+    }
+    let day = '';
+    for (const h of hearts) {
+      const d = new Date(h.first * 1000);
+      const dayText = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+      if (dayText !== day) {
+        day = dayText;
+        const li = document.createElement('li');
+        li.className = 'day';
+        li.textContent = dayText;
+        ol.append(li);
+      }
+      const li = document.createElement('li');
+      if (h.last > heartsShownSeen) li.className = 'new';
+      const span = (cls, text, title) => {
+        const e = document.createElement('span');
+        e.className = cls;
+        e.textContent = text;
+        if (title) e.title = title;
+        return e;
+      };
+      const kind = h.gems === h.count ? 'gems' : h.gems === 0 ? 'soap' : 'gems and soap';
+      li.append(
+        span('hl-time', d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+        span('hl-who', (h.name || 'a guest') + (h.vip ? ' ★' : ''), h.vip ? 'VIP' : ''),
+        span('hl-n', `♥ ×${h.count}`, `${h.count} heart${h.count === 1 ? '' : 's'} (${kind})`),
+        span('hl-song', h.title ? `${h.artist} – ${h.title}` : '', h.title ? `playing: ${h.artist} – ${h.title}` : ''));
+      ol.append(li);
+    }
+  }
+  // What counted as seen when the list was opened: rows newer than that stay marked new while it is open.
+  let heartsShownSeen = 0;
+  function setupMarks() {
+    $('#favGoodMix').addEventListener('click', () => bset('goodmix'));
+    const box = $('#heartsList');
+    const show = (on) => {
+      box.hidden = !on;
+      $('#favHearts').setAttribute('aria-expanded', String(on));
+      heartsSig = '';
+      if (on) {
+        heartsShownSeen = heartsSeen();
+        if (hearts.length) localStorage.setItem(HEARTS_SEEN, String(Math.max(...hearts.map((h) => h.last))));
+      }
+      renderHearts();
+    };
+    $('#favHearts').addEventListener('click', () => show(box.hidden));
+    $('#heartsClose').addEventListener('click', () => show(false));
+  }
   function beatToggle(el, key) {
     el.addEventListener('click', () => {
       const on = el.getAttribute('aria-pressed') !== 'true';
@@ -2739,6 +2853,14 @@
     setText(dt, hit ? `drop! (${r.drops || 0} so far)` : r.breakdown ? `breakdown · build ${Math.round((r.build || 0) * 100)} %`
       : (r.drops ? `${r.drops} drop${r.drops === 1 ? '' : 's'} so far` : 'waiting for a breakdown'));
     if (r.recentDrops !== undefined) renderRecentDrops(r.recentDrops);
+    if (r.goodMixNote !== undefined) gmNote = { text: r.goodMixNote, epoch: r.goodMixNoteEpoch || 0 };
+    if (r.goodMixes !== undefined) { goodMixes = r.goodMixes; renderGoodMixStatus(); }
+    if (r.hearts !== undefined) {
+      hearts = r.hearts;
+      // New hearts while the list is open are seen as they come.
+      if (!$('#heartsList').hidden && hearts.length) localStorage.setItem(HEARTS_SEEN, String(Math.max(...hearts.map((h) => h.last))));
+      renderHearts();
+    }
     if (r.nowPlayingLine !== undefined) setText($('#rhNpLine'), r.nowPlayingLine || 'nothing yet (needs rkbx_link)');
     if (r.sayLine !== undefined) {
       setText($('#sayLine'), r.say ? `“${r.say}” · ${r.sayLine}` : '');
@@ -2966,6 +3088,7 @@
     setupVideo();
     setupLook();
     setupRhythm();
+    setupMarks();
     if (first) apply(first);
     connect();
     setInterval(tickCountdowns, 250);

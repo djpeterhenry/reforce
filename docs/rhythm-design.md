@@ -195,6 +195,48 @@ it is confident (exactly on the grid, with the beat offset), else from the detec
   overall (new hits are common: at four times the downbeats it needs stricter thresholds and then misses Ruso), 8-bar
   37 with 10, 16-bar of the live phrase 37 with 8 but only as right as the deck start's 16-bar guess. 8-bar of the
   song's grid it is: hot cue 1 is on one for 92 % of songs.
+- **Energy step** (2026-12-08, Peter: "drops can be 'increases in sonic energy', not just following a breakdown"): a
+  drop also on a line when the low end is back to its usual level (`stepLevel` 1.0) from a lower stretch, breakdown or
+  not: the last 8 beats averaged at most .6 x usual (`stepFrom`) and now at least 1.5 x that (`stepRatio`). A
+  half-energy section or a 1-bar gap into the full groove: Solomun "Around" 2:55.3, Madonna "Like a Prayer" 3:52.3,
+  Paul Kalkbrenner "Feed Your Head" 2:46.8, all marked missed by Peter. It fires on the downbeat like the others; it
+  cannot ask whether the step lasts (that needs the bars after). Peter's existing labels mark what is a drop, not
+  everything he would accept, so the drops it adds on reviewed songs are new drops for him to check, not false ones:
+  Orbital "Are We Here" 0:15.3 and 2:31.4, Wiley "Never Be Your Woman" 2:13.3, Nufrequency "Go That Deep" 1:34.2. On
+  the 22 reviewed songs: .5 found the same 3 with 1 new drop, .6 the 3 with 4, .7 one more with 16; looking back 4
+  beats instead of 8 added many more, 12 found none. Over a long half-energy section the usual level drifts down to it
+  (it follows everything above the breakdown level), so a step up after one shorter than about 4 bars counts best.
+- **Held for the line at most a bar** (`maxHoldBeats` 4): bass back earlier than the bar before a line is not held
+  for it. It was firing there up to 2 bars after the bass came back (The Chemical Brothers "Hey Boy Hey Girl (ARTBAT
+  Edit)" 3:48.7 and 4:26.8, Rufus du Sol "Innerbloom (RUMPUS Edit)" 2:40.0: unreviewed songs whose returns land 2 bars
+  off the 4-bar grid, which may want a phrase restart).
+- **Off the 4-bar lines** (2026-12-08, Peter: "I want to move away from the 4-bar line restriction"; some songs drop
+  on odd bars): on any other downbeat, a deep breakdown's unmistakable return drops too: at least 6 beats' worth of
+  energy missing (`offLineMissing`) and the low end back above 1.3 x the breakdown's loudest moment
+  (`offLineMargin`). The lines do not move. Pretty Pink, Gracie Thunder "Echo" (added with `analyze --add`) drops on
+  bars 73, 91, 138 and 156 from hot cue 1, which are exactly where rekordbox's phrase analysis starts a Chorus; the
+  4-bar lines found only 156, this finds all four (plus 2:20.2, unmarked). Peter's 22 reviewed songs have every drop
+  on a 4-bar line, so they only show the cost: 70 found (71), 14 unconfirmed (12): the Wiley stab at 0:57.5 a bar
+  before the drop (marked false) fires and uses up the drop at 0:59.3, and Foals "Late Night" gets 2:59.1 and 5:18.8
+  (2 bars before 5:22.7). 8 / 1.6 missed Echo's bar 91; any downbeat at all (`phraseBars` 1) found the same with 21
+  unconfirmed. Songs with rekordbox phrases now use those instead (next).
+- **rekordbox's phrase starts** (2026-12-09, Peter: "Yes build this"): where a song has trusted rekordbox phrases it
+  drops only on its phrase starts, any bar, instead of the 4-bar lines and off-line drops (`DropInput::startsOnly`:
+  `gridOrigin` is the bar of the last start passed; hot cue 1 before the first). Peter analyzed his whole library in
+  rekordbox with BPM/Grid + Phrase (phrase analysis does not run without BPM/Grid, which re-analyzes the grid), then
+  reloaded every grid from djtools: 9604 of 9605 grids came back identical, and the phrases (ANLZ EXT, PSSI) stay. The
+  phrases are found on rekordbox's own grid, so `tools/drop_review/rekordbox_phrases.py` writes a song to
+  `~/reforce/rekordbox-phrases.json` only when that grid (EXT PQT2) is within 20 ms of djtools' everywhere and every
+  phrase start is on a djtools downbeat: 6794 of 9418 songs (2031 had a different grid: BPM, half / double, tempo
+  changes, offset; 578 a phrase off the downbeats). Same format as phrases.json (artist, title as rkbx_link reports
+  them, starts in seconds, plus rekordbox's names); reforce reads it when it changes (sync/PhraseRestarts) and also
+  takes marked phrase restarts as starts. Reviewed songs: 75 of 80 drops (Echo included) are phrase starts, all 5
+  others on the two songs whose phrases fail the check (Rachael Starr "Till There Was You": rekordbox's grid up to 80
+  ms off; The Prodigy "Smack My Bitch Up"); 52 of them start a "Chorus", most others an "Up". About 1 phrase start in
+  6 is a drop, so the starts say where, the low end whether. 72 found (70), 11 unconfirmed (14): Burial "Archangel"
+  3:35.6 and Wiley 0:59.3 found, the Wiley stab, Foals 2:59.1 / 5:18.8 and Dusky "Take Me High" 2:51.6 / 3:36.1
+  gone; new: Nelly Furtado 2:57.2 and Animal Picnic "XX" 4:15.9 (both phrase starts). Rerun the script after
+  analyzing new songs in rekordbox (and reloading their grids from djtools). The visual phrase clock is unchanged.
 - **4-bar lines from the song's own grid**: drops land only on 4-bar lines. All 45 of Peter's reviewed drops are on
   4-bar lines from hot cue 1 (89 % on 8-bar lines, 58 % on 16-bar lines), against 25 % of all bar lines. Live, the
   lines come from the playing song's grid (`DropInput::gridOrigin`): the deck whose start set the phrase (else the
@@ -248,7 +290,10 @@ drops on the downbeat at 3:04.8, not on the pickup at 3:03.9.
 | Same, scored against Peter's reviews (12 songs) | 44 / 56 | 8 | |
 | + missing energy | 44 / 56 | 7 | |
 | + drums back, lighter-stretch restart | 48 / 56 | 9 | |
-| Now (+ phrase lines; new hits replace drums back) | 50 / 56 | 8 | |
+| + phrase lines; new hits replace drums back | 50 / 56 | 8 | |
+| + beatMean, maxHoldBeats, energy step (22 reviewed songs, 2026-12-08) | 71 / 76 | 12 (4 new to check) | |
+| + off-line drops | 70 / 76 | 14 | |
+| Now (+ rekordbox phrase starts, 2026-12-09) | 72 / 76 | 11 | |
 
 Scoring (Peter, 2026-11-29: "where drums kick in, considering it a drop would be fine"): where the drums kick in
 (found offline from the high band, like the labels) is neutral, and on a reviewed song so are low-end returns he did

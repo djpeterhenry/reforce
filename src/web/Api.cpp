@@ -598,6 +598,17 @@ void writeRhythmLists(json::Writer& w, const engine::RhythmState& r) {
         w.beginObject().field("id", d.id).field("artist", d.artist).field("title", d.title).field("position", d.position)
             .field("epoch", d.epoch).field("verdict", d.verdict).endObject();
     w.endArray();
+    w.key("goodMixes").beginArray();
+    for (const auto& m : r.goodMixes)
+        w.beginObject().field("id", m.id).field("epoch", m.epoch).field("text", m.text).field("undone", m.undone)
+            .endObject();
+    w.endArray();
+    w.field("goodMixNote", r.goodMixNote).field("goodMixNoteEpoch", r.goodMixNoteEpoch);
+    w.key("hearts").beginArray();
+    for (const auto& h : r.hearts)
+        w.beginObject().field("first", h.first).field("last", h.last).field("name", h.name).field("count", h.count)
+            .field("gems", h.gems).field("vip", h.vip).field("artist", h.artist).field("title", h.title).endObject();
+    w.endArray();
     w.key("guestBook").beginArray();
     for (const auto& g : r.guestBook)
         w.beginObject().field("id", g.id).field("label", g.label).field("style", g.style).field("seen", g.seen).endObject();

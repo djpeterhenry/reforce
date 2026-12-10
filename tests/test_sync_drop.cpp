@@ -163,6 +163,7 @@ TEST_CASE("drop: a breakdown that keeps a kick on the one still counts, and that
 TEST_CASE("drop: a dip shorter than minBreakdownBeats ends quietly, and the detector is not stuck") {
     DropConfig cfg;
     cfg.minBreakdownBeats = 12;  // well past the dip (a breakdown's start is dated back to its first quiet beats)
+    cfg.stepFrom = 0;            // the full groove back after the dip is a step up, which the step rule takes as a drop
     DropDetector d(cfg);
     double beat = 0;
     runFn(d, beat, 64, [](double) { return 1.0; });
@@ -227,9 +228,11 @@ TEST_CASE("drop: a shallow 2-bar dip inside a full section is a break, not a dro
         return fired;
     };
     DropConfig on;
+    on.stepFrom = 0;    // this dip is a step up to full, which the step rule takes as a drop: off to test minMissing
     on.minMissing = 7;  // well above this dip's ~5 beats' worth (the default, 4, sits between Peter's cases)
     CHECK(run(on).empty());
     DropConfig off;
+    off.stepFrom = 0;
     off.minMissing = 0;
     CHECK(run(off).size() == 1);
 }
@@ -276,11 +279,13 @@ TEST_CASE("drop: hits newly happening in many bands on a phrase line drop on a b
     CHECK(run(off, true, 0.0).empty());
 }
 
-TEST_CASE("drop: with phrase lines, drops land on 4-bar lines (optionally an unmistakable one off them moves the phrase)") {
+TEST_CASE("drop: with phrase lines, drops land on 4-bar lines (an unmistakable one off them may drop, or move the phrase)") {
     // 64 full beats, a breakdown at `depth` until `back`, full again; and optionally a second breakdown and drop later.
-    auto run = [](double origin, double back, double depth, double second = -1, double offGrid = 0) {
+    auto run = [](double origin, double back, double depth, double second = -1, double offGrid = 0,
+                  double offLine = 0) {
         DropConfig cfg;
         cfg.offGridMargin = offGrid;
+        cfg.offLineMissing = offLine;
         DropDetector d(cfg);
         reforce::expr::Pcg32 rng(13);
         const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
@@ -318,6 +323,12 @@ TEST_CASE("drop: with phrase lines, drops land on 4-bar lines (optionally an unm
     CHECK(f[0] < 96.75);
     // ... an unmistakable one off the grid is not a drop either by default (nothing moves the phrase on its own) ...
     CHECK(run(0.0, 84, 0.05).empty());
+    // ... unless off-line drops are on (the default, offLineMissing 6): then it drops there and the lines stay put ...
+    f = run(0.0, 84, 0.05, -1, 0, 6);
+    REQUIRE(f.size() == 1);
+    CHECK(f[0] - 84.0 < 0.75);
+    // ... while a shallow one off the lines still is not a drop ...
+    CHECK(run(0.0, 84, 0.45, -1, 0, 6).empty());
     // ... but with offGridMargin it fires and moves the detector's phrase lines: the next drop, 8 bars on (bar 29:
     // off the old grid, on the new one), is on a line.
     f = run(0.0, 84, 0.05, 116, 1.6);
@@ -352,7 +363,9 @@ TEST_CASE("drop: a lighter stretch inside a long breakdown does not block the dr
 
 TEST_CASE("drop: the song's own grid decides the 4-bar lines when known, not the phrase") {
     auto run = [](double phraseOrigin, double gridOrigin) {
-        DropDetector d;
+        DropConfig cfg;
+        cfg.offLineMissing = 0;  // only the lines (a deep breakdown's return may drop off them: tested below)
+        DropDetector d(cfg);
         reforce::expr::Pcg32 rng(17);
         const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
         double beat = 0, firedAt = -1;
@@ -378,6 +391,48 @@ TEST_CASE("drop: the song's own grid decides the 4-bar lines when known, not the
     CHECK(t < 84.75);
     // And the other way round: the phrase would allow it, the grid does not.
     CHECK(run(4.0, 0.0) < 0);
+}
+
+TEST_CASE("drop: with the song's phrase starts (startsOnly), drops land only on the last start, odd bar or not") {
+    // A breakdown, the bass back at `back`; with startsOnly the song's last phrase start at `start` (gridOrigin), else
+    // the 4-bar lines from hot cue 1.
+    auto run = [](double start, double back, bool startsOnly, double offLine) {
+        DropConfig cfg;
+        cfg.stepFrom = 0;
+        cfg.offLineMissing = offLine;
+        DropDetector d(cfg);
+        reforce::expr::Pcg32 rng(19);
+        const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
+        double beat = 0, firedAt = -1;
+        auto go = [&](double until, double level) {
+            for (; beat < until; beat += perStep) {
+                DropInput in;
+                in.low = bassAt(beat, level, rng);
+                in.gridOrigin = startsOnly && beat >= start ? start : 0.0;  // else hot cue 1's 4-bar lines
+                in.startsOnly = startsOnly;
+                d.update(dt, clockAt(beat), in);
+                if (d.dropped() && firedAt < 0) firedAt = beat;
+            }
+        };
+        go(64, 1.0);
+        go(back - 12, 0.7);  // lighter: little energy missing before the breakdown proper
+        go(back, 0.1);
+        go(back + 24, 1.0);
+        return firedAt;
+    };
+    // A phrase starts on bar 21 (beat 84, off the 4-bar lines): the return there drops with startsOnly ...
+    double t = run(84, 84, true, 0);
+    CHECK(t >= 84.0);
+    CHECK(t < 84.75);
+    // ... and not on the 4-bar lines alone (bar 21 is off them; off-line drops off) ...
+    CHECK(run(84, 84, false, 0) < 0);
+    // The bass back on a 4-bar line (beat 96) that is not a phrase start: no drop with startsOnly, not even with
+    // off-line drops on (the default) ...
+    CHECK(run(84, 96, true, 6) < 0);
+    // ... while without it the line drops.
+    t = run(84, 96, false, 6);
+    CHECK(t >= 96.0);
+    CHECK(t < 96.75);
 }
 
 TEST_CASE("drop: bass slamming back in at 80 % of usual drops on that downbeat (beatMean)") {
@@ -431,4 +486,79 @@ TEST_CASE("drop: by hand (trigger) fires on the next beat line, once, and says s
     CHECK(firedAt < 17.0 + 2 * perStep);
     CHECK(d.state().drops == 1);
     CHECK(d.state().drop < 0.5);  // the pulse decays as a heard drop's
+}
+
+TEST_CASE("drop: bass back more than a bar before the line is not held for it (maxHoldBeats)") {
+    // Phrase from beat 0, a breakdown, the bass back on beat 3 of bar 22 (beat 90): 6 beats before the line at 96.
+    auto run = [](double hold, double back) {
+        DropConfig cfg;
+        cfg.maxHoldBeats = hold;
+        cfg.stepFrom = 0;
+        cfg.offLineMissing = 0;  // this deep a breakdown's return would drop off the line
+        DropDetector d(cfg);
+        reforce::expr::Pcg32 rng(17);
+        const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
+        double beat = 0;
+        std::vector<double> fired;
+        auto go = [&](double until, double level) {
+            for (; beat < until; beat += perStep) {
+                DropInput in;
+                in.low = bassAt(beat, level, rng);
+                in.phraseOrigin = 0;
+                d.update(dt, clockAt(beat), in);
+                if (d.dropped()) fired.push_back(beat);
+            }
+        };
+        go(64, 1.0);
+        go(back, 0.1);
+        go(back + 24, 1.0);
+        return fired;
+    };
+    // Without the cap it fires on the line, 6 beats after the bass came back (late).
+    auto f = run(0, 90);
+    REQUIRE(f.size() == 1);
+    CHECK(f[0] >= 96.0);
+    // With it, no drop: the moment has passed.
+    CHECK(run(4, 90).empty());
+    // A pickup in the bar before the line still drops on it.
+    f = run(4, 94);
+    REQUIRE(f.size() == 1);
+    CHECK(f[0] >= 96.0);
+    CHECK(f[0] < 96.75);
+}
+
+TEST_CASE("drop: a step up from a half-energy section drops on the line without a breakdown (step)") {
+    // 64 full beats, 2 bars at `mid` x (above the breakdown level), full again from beat 72 (a 4-bar line of a phrase
+    // from beat 8). Over a long half-energy section the usual level drifts down to it, so a short one.
+    auto run = [](double stepFrom, double mid) {
+        DropConfig cfg;
+        cfg.stepFrom = stepFrom;
+        DropDetector d(cfg);
+        reforce::expr::Pcg32 rng(19);
+        const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
+        double beat = 0;
+        std::vector<double> fired;
+        bool breakdown = false;
+        auto go = [&](double until, double level) {
+            for (; beat < until; beat += perStep) {
+                DropInput in;
+                in.low = bassAt(beat, level, rng);
+                in.phraseOrigin = 8;
+                d.update(dt, clockAt(beat), in);
+                breakdown = breakdown || d.state().breakdown;
+                if (d.dropped()) fired.push_back(beat);
+            }
+        };
+        go(64, 1.0);
+        go(72, mid);
+        go(96, 1.0);
+        return std::make_pair(fired, breakdown);
+    };
+    auto [f, bd] = run(0.6, 0.5);
+    CHECK_FALSE(bd);
+    REQUIRE(f.size() == 1);
+    CHECK(f[0] >= 72.0);
+    CHECK(f[0] < 72.75);
+    CHECK(run(0, 0.5).first.empty());    // off: no breakdown, no drop
+    CHECK(run(0.6, 0.8).first.empty());  // a small rise is not a step
 }

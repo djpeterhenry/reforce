@@ -1,7 +1,8 @@
 #!/usr/bin/env python3.11
 """Drop detection review: run reforce's drop detector offline on DJ library songs, listen, and give feedback.
 
-    tools/drop_review/drop_review.py analyze [--songs DIR] [--recent N]   # run the N most recently played songs
+    tools/drop_review/drop_review.py analyze [--songs DIR] [--recent N] [--add "ARTIST - TITLE"]
+                                                       # run the N most recently played songs (+ songs added by name)
     tools/drop_review/drop_review.py                                       # serve the review page, open the browser
     tools/drop_review/drop_review.py score [CONFIG ...]                    # score configs against labels + feedback
 
@@ -59,6 +60,17 @@ SEEN = HOME / "seen.json"  # per reviewed song, the drops shown when it was revi
 # Phrase restarts for reforce (sync/PhraseRestarts): per song, the artist and title rkbx_link reports and the times a
 # new phrase starts. Not a tool file: reforce reads it live (reforce.Phrase.RestartsFile).
 PHRASES = Path.home() / "reforce" / "phrases.json"
+# rekordbox's phrase starts (rekordbox_phrases.py writes them; reforce reads them too): a song there drops only on them.
+RB_PHRASES = Path.home() / "reforce" / "rekordbox-phrases.json"
+_rb: dict[str, list[float]] | None = None
+
+
+def rb_starts(key: str) -> list[float]:
+    """The song's rekordbox phrase starts (s), [] when it has none (then the 4-bar lines)."""
+    global _rb
+    if _rb is None:
+        _rb = {x["song"]: x["restarts"] for x in load_json(RB_PHRASES, {}).get("songs", [])}
+    return _rb.get(key, [])
 # Verdicts Peter gave live in reforce (the Rhythm card's recent drops): one JSON object a line, appended by reforce
 # (sync/LiveDrops): artist and title as rkbx_link reports them, t (seconds into the song), v (false | right | maybe |
 # "" = taken back), at. The last line for a drop wins. Merged into the feedback as if marked on the page.
@@ -130,9 +142,11 @@ def pick(songs: Path, recent: int, keep: list[str]) -> list[dict]:
 
 
 def phrase_arg(s: dict, shift: float | None = None) -> str:
-    """--phrase: the start cue's beat, then the song's phrase restarts (seconds) from the feedback; `shift`: a test
+    """--phrase: the start cue's beat, then the song's phrase restarts (seconds) from the feedback and its rekordbox
+    phrase starts; `shift`: a test
     restart one bar off at that time (a song that drops a bar late and starts a new phrase there)."""
     restarts = sorted(r["t"] for r in load_json(FEEDBACK, {}).get(s["key"], {}).get("phrase", []))
+    restarts = sorted(set(restarts) | set(rb_starts(s["key"])))
     if shift is not None:
         restarts = sorted(restarts + [shift])
     return ",".join(["%g" % s["start"]] + ["%g" % t for t in restarts])
@@ -141,7 +155,7 @@ def phrase_arg(s: dict, shift: float | None = None) -> str:
 def run_song(s: dict, configs: list[str], tag: str, warm: str | None, shift: float | None = None) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     out = RUNS / f"{hashlib.sha1(s['key'].encode()).hexdigest()[:12]}.{tag}.csv"
-    cmd = [str(EVAL), "--phrase", phrase_arg(s, shift)] + (["--warm", warm] if warm is not None else []) + [
+    cmd = [str(EVAL), "--phrase", phrase_arg(s, shift)] + (["--starts"] if rb_starts(s["key"]) else []) + (["--warm", warm] if warm is not None else []) + [
         s["path"], ",".join("%f:%f" % m for m in s["marks"]), str(out)] + configs
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode:
@@ -253,8 +267,19 @@ def analyze(args) -> None:
     fb = load_json(FEEDBACK, {})
     live = live_verdicts()  # songs with live verdicts are kept too
     db = json.loads((songs / "database.json").read_text())
-    keep = [k for k, v in fb.items() if v.get("verdicts") or v.get("missed") or v.get("note")]
+    keep = [k for k, v in fb.items()
+            if v.get("verdicts") or v.get("missed") or v.get("note") or v.get("phrase") or v.get("reviewed")]
     keep += [k for k in db if song_norm(*artist_title(k)) in live and k not in keep]
+    # Songs added by name (--add): exact names, so "Echo" is not "Echo (Jody Wisternoff Extended Mix)".
+    stems = {k.rsplit(".", 1)[0]: k for k in db}
+    for name in args.add:
+        key = name if name in db else stems.get(name)
+        if key is None:
+            sys.exit(f"no song named {name!r} in {songs / 'database.json'}")
+        if key not in cfg.setdefault("added", []):
+            cfg["added"].append(key)
+    save_json(CONFIG, cfg)
+    keep += [k for k in cfg.get("added", []) if k in db and k not in keep]
     sel = pick(songs, args.recent, keep)
     print(f"{len(sel)} songs")
 
@@ -290,7 +315,7 @@ def analyze(args) -> None:
                     pts=pts, bd=bd, drops=drops("now"), bass=drops("bass"), labels=lab,
                     drums=drum_entries(s, cold["csv"] + ".beats"), dpts=dpts,
                     bar=[round(beats[b], 2) for b in sorted(beats) if (b - st) % 4 == 0],
-                    phrase=phrase_lines(beats, st, fbk.get(s["key"], {}).get("phrase", [])),
+                    phrase=phrase_lines(beats, st, fbk.get(s["key"], {}).get("phrase", []), rb_starts(s["key"])),
                     phrase_start=round(beats[st], 2) if st in beats else None)
 
     fbk = load_json(FEEDBACK, {})
@@ -300,10 +325,19 @@ def analyze(args) -> None:
     print(f"wrote {DATA}: {sum(len(d['drops']) for d in data)} drops in {len(data)} songs")
 
 
-def phrase_lines(beats: dict[int, float], start: int, restarts: list[dict]) -> list[float]:
-    """Phrase line times: every 16 bars from the start cue, and from each restart (snapped to the nearest bar) on."""
+def phrase_lines(beats: dict[int, float], start: int, restarts: list[dict], starts: list[float] = ()) -> list[float]:
+    """Phrase line times: every 16 bars from the start cue, and from each restart (snapped to the nearest bar) on; with
+    rekordbox phrase starts, the start cue and those (snapped to the nearest bar), where the song may drop."""
     if not beats:
         return []
+    if starts:
+        out = {round(beats[start], 2)} if start in beats else set()
+        for r in sorted(set(starts) | {x["t"] for x in restarts}):
+            b = min(beats, key=lambda k: abs(beats[k] - r))
+            b = start + 4 * round((b - start) / 4)
+            if b in beats:
+                out.add(round(beats[b], 2))
+        return sorted(out)
     origins = [(float("-inf"), start)]
     for r in sorted(x["t"] for x in restarts):
         b = min(beats, key=lambda k: abs(beats[k] - r))
@@ -384,6 +418,8 @@ def score(args) -> None:
     seen = load_json(SEEN, {})
     songs = songs_dir(None)
     sel = {s["key"]: s for s in pick(songs, 0, [d["key"] for d in data["songs"]])}
+    if args.reviewed:
+        sel = {k: v for k, v in sel.items() if fb.get(k, {}).get("reviewed")}
     configs = args.configs or [APP]
     names = [c.split(":")[0] for c in configs]
 
@@ -417,7 +453,7 @@ def score(args) -> None:
             if n == names[0] and args.detail:
                 miss = [t for t in drops if not any(t - 0.5 * spb <= x <= t + 4 * spb for x in det)]
                 detail.append((d["id"], miss, fa))
-    print(f"{ndrops} drops in {len(runs)} songs ({sum(1 for k in fb if fb[k].get('reviewed'))} reviewed)")
+    print(f"{ndrops} drops in {len(runs)} songs ({sum(1 for d, _ in runs if fb.get(d['key'], {}).get('reviewed'))} reviewed)")
     print("%-28s %5s %6s  %s" % ("config", "found", "false", "median latency (beats)"))
     for n in sorted(names, key=lambda n: -(total[n][0] - total[n][1])):
         h, f, lat = total[n]
@@ -621,9 +657,12 @@ def main(argv: list[str]) -> None:
     a = sub.add_parser("analyze", help="run the detector on recently played songs")
     a.add_argument("--songs", help="djtools Songs folder (database.json)")
     a.add_argument("--recent", type=int, default=20, help="most recently played songs (default 20)")
+    a.add_argument("--add", action="append", default=[], metavar='"ARTIST - TITLE"',
+                   help="also this song (exact name, as in the djtools Songs folder; remembered for later analyses)")
     s = sub.add_parser("score", help="score detector configs against labels + feedback")
     s.add_argument("configs", nargs="*", help='NAME:low|bass[:key=value,...] (default "now:low:")')
     s.add_argument("--detail", action="store_true", help="per song: missed and false drops of the first config")
+    s.add_argument("--reviewed", action="store_true", help="score only the songs Peter reviewed")
     s.add_argument("--shift-test", action="store_true",
                    help="from halfway through each song, the phrase grid one bar off (an unmarked phrase restart)")
     v = sub.add_parser("serve", help="serve the review page (the default)")

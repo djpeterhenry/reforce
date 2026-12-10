@@ -220,6 +220,9 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
             guestBook_->setFileJobs(fileJobs_.get(), [](const std::string& err) {
                 rlog("[reforce] guest not saved: %s\n", err.c_str());
             });
+            // Guests' hearts, earlier nights too (the favorites bar's ♥ list; sync/LiveMarks).
+            heartLogPath_ = settings.substr(0, settings.find_last_of('/') + 1) + "Guests/hearts.jsonl";
+            heartLog_ = sync::readHeartLog(heartLogPath_, 1500);
         }
         if (!opts.guestsTestUrl.empty()) {
             // A test service (--guests-url): its own, remembering nothing between runs.

@@ -78,7 +78,9 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
     const double phraseOrigin = origin(in.phraseOrigin);
     // The lines drops land on: the song's own grid when known, else the phrase.
     const double lines = std::isfinite(in.gridOrigin) ? in.gridOrigin : phraseOrigin;
-    const bool onBar = onLine(clock, lines, cfg_.phraseBars);
+    // The song's phrase starts (rekordbox): only the bar of the last start passed is a line, not every phraseBars-th.
+    const bool startsOnly = in.startsOnly && std::isfinite(in.gridOrigin);
+    const bool onBar = onLine(clock, lines, startsOnly ? 1 << 30 : cfg_.phraseBars);
     const bool onDownbeat = onLine(clock, std::numeric_limits<double>::quiet_NaN(), 0);
     // New hits: once a beat, hitsMinElapsed into it, on every hitsPhraseBars-th bar.
     const double elapsed = beat_ - std::floor(beat_);
@@ -92,6 +94,16 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
     }
     // The low end now: the half-beat average, or (beatMean) the beat's mean so far once far enough into it.
     const double now = cfg_.beatMean > 0 && elapsed >= cfg_.beatMean && count_ > 0 ? std::max(ema_, sum_ / count_) : ema_;
+    // An energy step: on a line, the low end back near full from a clearly lower stretch, breakdown or not.
+    if (cfg_.stepFrom > 0 && onBar && beat_ >= restUntil_ && state_.usual >= cfg_.minUsual &&
+        recentN_ >= std::clamp(cfg_.stepBeats, 1, kRecent)) {
+        const double before = ringMean(lowRing_, 1, std::clamp(cfg_.stepBeats, 1, kRecent));
+        if (before <= cfg_.stepFrom * state_.usual && now >= cfg_.stepLevel * state_.usual &&
+            now >= cfg_.stepRatio * before) {
+            fire();
+            return state_;
+        }
+    }
     if (state_.breakdown) {
         beatPeak_ = std::max(beatPeak_, now);
         state_.build = std::clamp((beat_ - breakdownStart_) / std::max(1.0, cfg_.buildBeats), 0.0, 1.0);
@@ -109,8 +121,24 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
         // Off the phrase grid but on a downbeat: only an unmistakable drop, and then the phrase moved here.
         const bool offGrid = ready && !onBar && onDownbeat && cfg_.offGridMargin > 0 && std::isfinite(phraseOrigin) &&
                              missing_ >= cfg_.offGridMissing && now > cfg_.offGridMargin * bdPeak_;
-        if (ready && !onBar && !offGrid) heldByGate_ = true;
-        if (ready && (onBar || offGrid)) {
+        // Off the lines but on a downbeat, unmistakable: a drop there, the lines stay where they are.
+        const bool offLine = ready && !onBar && !offGrid && onDownbeat && !startsOnly && cfg_.offLineMissing > 0 &&
+                             missing_ >= cfg_.offLineMissing && now > cfg_.offLineMargin * bdPeak_;
+        if (ready && !onBar && !offGrid && !offLine) {
+            heldByGate_ = true;
+            // A held return's run: it starts again after a gap longer than barGate + a beat.
+            if (!std::isfinite(holdStart_) || beat_ - holdLast_ > std::max(1.0, cfg_.barGate) + 1.0) holdStart_ = beat_;
+            holdLast_ = beat_;
+        }
+        // Held since before the bar before this line: the low end has been back too long for this to be the drop.
+        const bool late = ready && onBar && !offGrid && cfg_.maxHoldBeats > 0 && clock.quantum > 0 &&
+                          std::isfinite(holdStart_) && beat_ - holdLast_ <= std::max(1.0, cfg_.barGate) + 1.0 &&
+                          clock.quantum * std::floor(beat_ / clock.quantum + 1e-6) - holdStart_ > cfg_.maxHoldBeats;
+        if (late) {
+            state_.breakdown = false;
+            state_.build = 0;
+            holdStart_ = std::numeric_limits<double>::quiet_NaN();
+        } else if (ready && (onBar || offGrid || offLine)) {
             if (offGrid && clock.quantum > 0) {
                 movedOrigin_ = clock.quantum * std::floor(beat_ / clock.quantum + 1e-6);
                 movedFrom_ = in.phraseOrigin;
@@ -224,6 +252,8 @@ void DropDetector::endBeat(double e, double kick) {
             lightBeats_ = 0;
             quietSince_ = -1e300;
             lastHeld_ = -1e300;
+            holdStart_ = std::numeric_limits<double>::quiet_NaN();
+            holdLast_ = -1e300;
         }
         return;
     }

@@ -396,8 +396,16 @@ void Visualizer::startGuests(double t) {
                                    [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
             const engine::DancerRun* run = on == liveDancers_.end() ? nullptr : on->get();
             const bool vip = heartFromVip(q.id, run);
-            queueHearts(run, vip);
-            rlog("[reforce] guest heart (%s%s)\n", run ? run->name().c_str() : "from the corner", vip ? ", VIP" : "");
+            const bool gem = queueHearts(run, vip);
+            std::string name = run ? run->name() : std::string();
+            if (name.empty())
+                if (auto it = guestNames_.find(q.id); it != guestNames_.end()) name = it->second;
+            if (name.empty() && guestBook_)
+                for (const auto& g : guestBook_->guests())
+                    if (g.id == q.id) name = g.name;
+            logHeart(q.id, name, vip, gem);
+            rlog("[reforce] guest heart (%s%s%s)\n", run ? run->name().c_str() : "from the corner",
+                 !run && !name.empty() ? (": " + name).c_str() : "", vip ? ", VIP" : "");
             continue;
         }
         if (!guestsOn_ || q.kind != "bust") continue;

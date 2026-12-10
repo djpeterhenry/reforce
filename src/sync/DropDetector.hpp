@@ -18,11 +18,16 @@
 //              `hitsPhraseBars`-th bar (8) of the song's grid (else of the phrase). Drums, percussion and stabs
 //              dropping on a bassline that came in first (Ruso "The Word" 0:31.5, 3:08.8). Not on 4-bar lines: new
 //              hits are common, so at four times the downbeats it either fires falsely or misses Ruso
+//   step       a drop also on a line when the low end is back to `stepLevel` x usual from a lower stretch (the last
+//              `stepBeats` at most `stepFrom` x usual, and now `stepRatio` x that), breakdown or not: a rise in energy
 //   timing     with bar lines (Link) a drop lands on a downbeat: within the first `barGate` beats of a bar; bass back
 //              later in a bar (a pickup on beats 3-4) waits for the next downbeat. With the song's own grid (the deck's
 //              beatgrid from rkbx_link; else the phrase lines: a deck start, set by hand or found: sync/PhraseClock)
 //              only on every `phraseBars`-th bar: all of Peter's
-//              reviewed drops are on 4-bar lines, 89 % on 8-bar lines. Optionally (`offGridMargin`, off) an
+//              reviewed drops are on 4-bar lines, 89 % on 8-bar lines. Off them, on a downbeat, only a deep breakdown's
+//              unmistakable return drops (`offLineMissing`, `offLineMargin`): some songs drop on odd bars. A song
+//              with trusted rekordbox phrases drops only on its phrase starts instead (DropInput::startsOnly). A return held for the line fires there only if it came
+//              back in the bar before it (`maxHoldBeats`: a pickup); earlier, it has been back too long. Optionally (`offGridMargin`, off) an
 //              unmistakable drop off those lines fires and the detector's own phrase lines follow from there. After a
 //              drop it rests `restBeats`
 //   no drop    a breakdown ends quietly when its last `breakdownBeats` beats average back above the drop level without
@@ -61,7 +66,22 @@ struct DropConfig {
     double hitsMinElapsed = 0.7;   // ... judged once, when this much of the downbeat's beat has passed ...
     int hitsPhraseBars = 8;        // ... only on every Nth bar of the song's grid (else the phrase) ...
     double hitsLowLevel = 0.6;     // ... with the low end there (half-beat average >= this x usual)
+    double stepFrom = 0.6;         // energy step: a drop also when, on a line (phraseBars), the low end of the last
+                                   //   stepBeats averaged at most this x usual (0 = off) ...
+    int stepBeats = 8;             // ... (1..16) ...
+    double stepLevel = 1.0;        // ... and now (the half-beat average / beat mean) is back to this x usual ...
+    double stepRatio = 1.5;        // ... and this x the last stepBeats' average; no breakdown needed (Peter 2026-12-08:
+                                   //   "drops can be increases in sonic energy, not just following a breakdown").
+                                   //   A half-energy section or a 1-bar gap into the full groove: Solomun "Around"
+                                   //   2:55.3, Madonna "Like a Prayer" 3:52.3, Paul Kalkbrenner "Feed Your Head" 2:46.8.
+                                   //   .5 found the same with fewer new drops, .7 one more with many more
     int phraseBars = 4;            // with phrase lines drops land only on every Nth bar of the phrase (0 = off) ...
+    double offLineMissing = 6;     // > 0: a drop also on a downbeat off those lines (no line moves), when at least this
+                                   //   much energy was missing, in beats ...
+    double offLineMargin = 1.3;    // ... and the low end is back above this x the breakdown's loudest moment (Peter
+                                   //   2026-12-08: "I want to move away from the 4-bar line restriction"; Pretty Pink,
+                                   //   Gracie Thunder "Echo" drops on bars 73, 91 and 138 from hot cue 1; 8 / 1.6 missed
+                                   //   bar 91; any downbeat at all nearly doubled the unmarked drops on reviewed songs)
     double offGridMissing = 10;    // ... unless (on a downbeat) at least this much energy was missing, in beats ...
     double offGridMargin = 0;      // ... and the low end is back above this x the breakdown's loudest moment: then the
                                    //   phrase moved (a song that drops a bar late and starts a new phrase there), and
@@ -74,6 +94,10 @@ struct DropConfig {
                                    //   the breakdown's loudest moment and the drop never fired; Paul Kalkbrenner "Feed
                                    //   Your Head (Robin Schulz Remix)" 4:19.7, Aphex Twin "Windowlicker (Run Jeremy XXX
                                    //   B1)" 0:54.6; 0 = off. 0.6 and 0.8 scored worse)
+    double maxHoldBeats = 4;       // a return held for the next line (phraseBars) fires there only if it came back at most
+                                   //   this many beats before that line's bar (the bar before: a pickup); earlier, the
+                                   //   moment has passed and the breakdown ends quietly (it fired up to 2 bars late:
+                                   //   The Chemical Brothers "Hey Boy Hey Girl (ARTBAT Edit)" 3:48.7; 0 = off)
     double barGate = 0.75;         // with bar lines (Link) a drop fires only this many beats into a bar; later (bass
                                    //   back on beat 3 or 4: a pickup) it waits for the next downbeat (0 = off)
     double endLevel = 0.75;        // a breakdown whose last 8 beats average this x usual without a drop ends (0 = off)
@@ -95,6 +119,10 @@ struct DropInput {
     // 16 on every 4-bar line from hot cue 1, as djtools builds the grid, shifted by Peter's marked phrase restarts).
     // The phraseBars gate uses it rather than the phrase when known: right with any hot cue, through loops and jumps.
     double gridOrigin = std::numeric_limits<double>::quiet_NaN();
+    // gridOrigin is the bar of the song's last phrase start (rekordbox's phrase analysis, tools/drop_review/
+    // rekordbox_phrases.py): drops land only there (the phraseBars gate becomes that one bar; no off-line drops). On
+    // Peter's reviewed songs 75 of 80 drops are rekordbox phrase starts, about 1 in 6 starts a drop.
+    bool startsOnly = false;
 };
 
 struct DropState {
@@ -166,6 +194,8 @@ private:
     int lightBeats_ = 0;          // beats in a row above breakdownLevel inside it
     double quietSince_ = -1e300;  // where it last went quiet again after a lighter stretch
     double lastHeld_ = -1e300;    // the last beat where only barGate held a drop back
+    double holdStart_ = std::numeric_limits<double>::quiet_NaN();  // where the current held return began (maxHoldBeats)
+    double holdLast_ = -1e300;                                      // the last step it was held
     // An off-grid drop's phrase line, kept while the input's origin stays what it overrode (a new deck start wins).
     double movedOrigin_ = std::numeric_limits<double>::quiet_NaN(), movedFrom_ = std::numeric_limits<double>::quiet_NaN();
 };

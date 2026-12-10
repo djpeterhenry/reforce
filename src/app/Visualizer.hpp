@@ -80,6 +80,7 @@
 #include "sync/DeckStarts.hpp"
 #include "sync/DropDetector.hpp"
 #include "sync/LiveDrops.hpp"
+#include "sync/LiveMarks.hpp"
 #include "sync/PhraseClock.hpp"
 #include "video/BodyTracker.hpp"
 #include "video/VideoSource.hpp"
@@ -506,7 +507,7 @@ private:
         bool gem = true;                         // a gem, else a soap heart (heartStyle_ when it was sent)
     };
     std::vector<HeartDue> heartQueue_;
-    void queueHearts(const engine::DancerRun* run, bool vip) {
+    bool queueHearts(const engine::DancerRun* run, bool vip) {  // true: gems
         // random (Peter 2026-12-06): each send is all gems or all soap hearts, a coin toss (seeded by the sends' count).
         bool gem = heartStyle_ != "soap";
         if (heartStyle_ == "random") {
@@ -516,6 +517,7 @@ private:
             gem = ((z ^ (z >> 31)) >> 63) != 0;
         }
         for (int i = 0; i < kHeartsPerSend; ++i) heartQueue_.push_back({run, i, -1, vip, gem});
+        return gem;
     }
     std::uint64_t heartCount_ = 0;
     bool heartsShow_ = false;
@@ -990,17 +992,30 @@ private:
     std::unique_ptr<sync::LyricsLibrary> lyricsLib_;
     std::array<sync::DeckClock, sync::DeckStarts::kDecks> deckClocks_;
     std::unique_ptr<sync::PhraseRestarts> phraseRestarts_;       // songs' mid-song phrase restarts
+    std::unique_ptr<sync::PhraseRestarts> rekordboxPhrases_;     // songs' rekordbox phrase starts (drops land on them)
     std::array<double, sync::DeckStarts::kDecks> restartPos_{};  // each deck's position at the last step (s)
     void stepPhraseRestarts(const sync::BeatClockState& s, double now);
     // Each deck's latest rkbx_link frame and when it came (DeckFeed::now()); the song grid's 4-bar origin for drops.
     std::array<std::pair<sync::DeckFrame, double>, sync::DeckStarts::kDecks> deckFrames_{};
-    double songGridOrigin(const sync::BeatClockState& s) const;
+    // startsOnly: set when the origin is the song's last rekordbox phrase start (drops only on those).
+    double songGridOrigin(const sync::BeatClockState& s, bool* startsOnly = nullptr) const;
     // The deck playing the song drops belong to: the one whose start set the phrase, else the master deck; -1 when
     // none is playing (or no rkbx_link).
     int songDeck() const;
     // The last drops fired live, for the Rhythm card's list (beatset dropverdict ID=false|right|maybe|clear);
     // verdicts go to ~/reforce/drops/live.jsonl for tools/drop_review.
     sync::LiveDrops liveDrops_;
+    // Good mixes (the favorites bar's ♥ Good mix, beatset goodmix / goodmixundo): the songs in the mix, appended to
+    // ~/reforce/mixes/good.jsonl for djtools (sync/LiveMarks); this session's for the panel.
+    sync::GoodMixes goodMixPick_;
+    std::vector<sync::GoodMix> goodMixes_;
+    std::pair<std::string, double> goodMixNote_;  // why the last press saved nothing, and when ("" = it saved)
+    std::string goodMixesPath() const;
+    // Guests' hearts: each "Send a heart" with who and the song, appended to <settings folder>/Guests/hearts.jsonl
+    // (not for a test service) and kept here, the file's last ones read on launch (the favorites bar's ♥ list).
+    std::vector<sync::HeartMark> heartLog_;
+    std::string heartLogPath_;
+    void logHeart(const std::string& guestId, const std::string& name, bool vip, bool gem);
     sync::KaraokePicker karaokePick_;
     std::unique_ptr<render::TextOverlay> lyricsText_;
     bool lyricsOn_ = false;                   // reforce.Lyrics.Show

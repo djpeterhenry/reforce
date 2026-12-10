@@ -329,6 +329,26 @@ struct RhythmState {
         std::string verdict;        // "" | "false" | "right" | "maybe"
     };
     std::vector<RecentDrop> recentDrops;
+    // Good mixes saved this session, newest first (the favorites bar's ♥ Good mix; beatset goodmix / goodmixundo ID).
+    struct GoodMixRow {
+        std::string id;
+        double epoch = 0;
+        std::string text;   // "Artist – Title → Artist – Title"
+        bool undone = false;
+    };
+    std::vector<GoodMixRow> goodMixes;
+    std::string goodMixNote;            // why the last press saved nothing ("" = it saved)
+    double goodMixNoteEpoch = 0;
+    // Guests' hearts (sync/LiveMarks hearts.jsonl, earlier nights too): one guest's hearts close together as one row,
+    // newest first.
+    struct HeartRow {
+        double first = 0, last = 0;  // epochs
+        std::string name;
+        int count = 0, gems = 0;
+        bool vip = false;
+        std::string artist, title;
+    };
+    std::vector<HeartRow> hearts;
     // Dancers (PLAN 5P): the Dancers card's settings and who is dancing what (live).
     bool danceFloor = true;
     std::string danceRandom = "all";  // reforce.Dancer.RandomStyles (beatset dancerandom)
