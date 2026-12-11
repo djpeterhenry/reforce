@@ -364,7 +364,7 @@ TEST_CASE("organics: every committed organic compiles cleanly, grows, and stays 
     for (const auto& e : organics) names.push_back(e.name);
     for (const auto& e : listScenes(content, reforce::scene::SceneType::Solid)) names.push_back(e.name);
     static const char* const kGroups[] = {"Trees", "Pendulums", "Curves", "Cells", "Overlay", "Fractals",
-                                          "Arcade", "Solids", "Puzzles"};
+                                          "Arcade", "Solids", "Puzzles", "Landscapes"};
     std::size_t grouped = 0;
     for (const char* g : kGroups) {
         CAPTURE(g);
@@ -519,8 +519,12 @@ TEST_CASE("PBar: holds in bars end on bar lines, whole phrases on phrase lines; 
 namespace {
 
 std::shared_ptr<const reforce::scene::CompiledConfig> committedOrganic(const std::string& name) {
+    // A content config, or "Lightning": the former object (Peter removed it 2026-12-09), kept as a test fixture of
+    // tree strikes.
     const std::filesystem::path p =
-        std::filesystem::path(REFORCE_SOURCE_DIR) / "content/Packages/reforce.Organic.package" / (name + ".txt");
+        name == "Lightning" ? std::filesystem::path(REFORCE_SOURCE_DIR) / "tests/data/organic-lightning.txt"
+                            : std::filesystem::path(REFORCE_SOURCE_DIR) / "content/Packages/reforce.Organic.package" /
+                                  (name + ".txt");
     std::ifstream in(p, std::ios::binary);
     std::stringstream ss;
     ss << in.rdbuf();

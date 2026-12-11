@@ -493,6 +493,7 @@ button.dn-vip.dn-way { border-style: dashed; }
 .dancing .dn-tagged { flex: none; font-size: 12px; color: var(--muted); }
 .dancing .dn-what { font-size: 12px; color: var(--muted); }
 button.mini { font-size: 11px; padding: 1px 7px; line-height: 1.5; border-radius: 6px; flex: none; }
+select.mini.dn-bottle { font-size: 11px; padding: 1px 4px; line-height: 1.5; border-radius: 6px; flex: none; width: auto; }
 .dn-guest-status { font-size: 12px; color: var(--muted, #9aa); font-weight: normal; }
 .dn-blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 
@@ -559,3 +560,8 @@ button.mini { font-size: 11px; padding: 1px 7px; line-height: 1.5; border-radius
   .review-tools input[type="search"] { flex: 1; width: auto; min-width: 0; }
   .rv-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
 }
+
+/* The Objects card's parameter (PARAM): its slider beside the sweep button. */
+.paramfield .row { display: flex; gap: 8px; align-items: center; margin: 0; }
+.paramfield .row input[type="range"] { flex: 1; min-width: 0; }
+.paramfield .param-sweep { white-space: nowrap; }

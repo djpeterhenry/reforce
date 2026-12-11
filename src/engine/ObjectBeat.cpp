@@ -38,6 +38,7 @@ bool objectFollowsBeat(scene::SceneType type, const scene::CompiledConfig& cfg) 
         if (mesh == MeshKind::Bubbles) return true;  // blown in on bar lines, popped on beat lines
         if (mesh == MeshKind::Shatter) return true;  // cracks land on the beats, the pane shatters on the line
         if (mesh == MeshKind::Kaleido) return true;  // it clicks round and pumps on the beats
+        if (mesh == MeshKind::Terrain) return true;  // new framings on phrase lines, light and trees on the beats
         if (mesh != MeshKind::Model) return false;
         // Moves timed in bars, beat cuts (the cuts preset, or Step keyframes in the scene).
         return cfg.defines("MBAR") || literal(cfg, "MOVE") == "cuts" || (literal(cfg, "STEP") != "" && literal(cfg, "STEP") != "0");

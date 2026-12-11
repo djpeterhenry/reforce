@@ -73,8 +73,9 @@ std::string lyricsKey(const std::string& artist, const std::string& title);
 // Phrase restarts (tools/drop_review, ~/reforce/phrases.json): songs that start a new phrase mid-song (dropping a bar
 // or two late and counting from there). {"version": 1, "songs": [{"artist", "title", "restarts": [seconds, ...]}]},
 // artist and title as rkbx_link reports them, times in the audio file rekordbox plays (as lyrics). Keyed by lyricsKey.
-std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(std::string_view json,
-                                                                               std::string* error = nullptr);
+// `chorus`: also each song's starts whose "kinds" entry (rekordbox's phrase names, same order) is "Chorus".
+std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(
+    std::string_view json, std::string* error = nullptr, std::map<std::string, std::vector<double>>* chorus = nullptr);
 // A restart the deck played through between two positions (s): the latest r with from < r <= to, if the step is a
 // forward play step (0 < to - from <= maxStep), else NaN (a jump, a cue or a loop does not count).
 double phraseRestartCrossed(const std::vector<double>& restarts, double from, double to, double maxStep = 0.5);
@@ -86,6 +87,8 @@ public:
     // Looks at the file (at most once a second): true when it was (re)read.
     bool poll(double now);
     const std::vector<double>* find(const std::string& artist, const std::string& title) const;
+    // The song's starts rekordbox calls a Chorus (null: none).
+    const std::vector<double>* findChorus(const std::string& artist, const std::string& title) const;
     const std::string& path() const { return path_; }
     std::size_t size() const { return songs_.size(); }
     const std::string& error() const { return error_; }
@@ -94,7 +97,7 @@ private:
     std::string path_, error_;
     std::int64_t stamp_ = -2;
     double checked_ = -1e300;
-    std::map<std::string, std::vector<double>> songs_;
+    std::map<std::string, std::vector<double>> songs_, chorus_;
 };
 
 class DeckClock {

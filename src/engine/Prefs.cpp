@@ -3,6 +3,7 @@
 #include "engine/FloorVibes.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/Say.hpp"
+#include "engine/HeartMeter.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -294,7 +295,7 @@ void Settings::apply(const PrefsTable& t) {
     dancerHeight = std::clamp(t.number("reforce.Dancer.Height", dancerHeight), 0.15, 0.9);
     dancerHuman = std::clamp(t.number("reforce.Dancer.Human", dancerHuman), 0.0, 2.0);
     dancerMocap = std::clamp(t.number("reforce.Dancer.Mocap", dancerMocap), 0.0, 1.0);
-    dancerFloorMoves = std::clamp(t.number("reforce.Dancer.FloorMoves", t.number("reforce.Dancer.Footwork", dancerFloorMoves)), 0.0, 4.0);
+    dancerFloorMoves = std::clamp(t.number("reforce.Dancer.FloorMoves", dancerFloorMoves), 0.0, 4.0);
     dancerHair = std::clamp(t.number("reforce.Dancer.Hair", dancerHair), 0.0, 2.0);
     dancerLongHair = t.flag("reforce.Dancer.LongHair", dancerLongHair);
     guestsEnabled = t.flag("reforce.Guests.Enabled", guestsEnabled);
@@ -306,6 +307,14 @@ void Settings::apply(const PrefsTable& t) {
         const std::string hs = t.string("reforce.Guests.HeartStyle", guestsHeartStyle);
         guestsHeartStyle = hs == "soap" || hs == "random" ? hs : "gem";
     }
+    guestsQr = t.flag("reforce.Guests.Qr", guestsQr);
+    guestsHeartMeter = t.flag("reforce.Guests.HeartMeter", guestsHeartMeter);
+    guestsHeartMeterShow = t.string("reforce.Guests.HeartMeterShow", guestsHeartMeterShow);
+    if (!heartmeter::parseDisplay(guestsHeartMeterShow)) guestsHeartMeterShow = "fade";
+    guestsHeartMeterNeed = int(std::lround(std::clamp(t.number("reforce.Guests.HeartMeterNeed", guestsHeartMeterNeed),
+                                                      double(heartmeter::kNeedMin), double(heartmeter::kNeedMax))));
+    guestsHeartMeterReward = t.string("reforce.Guests.HeartMeterReward", guestsHeartMeterReward);
+    if (!heartmeter::parseRewardPick(guestsHeartMeterReward)) guestsHeartMeterReward = "auto";
     dancerMsaa = int(t.number("reforce.Dancer.Msaa", dancerMsaa));
     contentDir = t.string("reforce.ContentDir", contentDir);
     linkEnabled = t.flag("reforce.Link.Enabled", linkEnabled);

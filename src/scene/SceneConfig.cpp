@@ -101,6 +101,7 @@ bool isNativeVar(SceneType type, Var v) {
                 case Var::LINK_ON: case Var::LINK_BPM: case Var::LINK_BEAT: case Var::LINK_PHASE:
                 case Var::SYNC_ON: case Var::SYNC_BPM: case Var::SYNC_BEAT: case Var::SYNC_LOCK:
                 case Var::SYNC_BAR: case Var::SYNC_PHRASE: case Var::SYNC_BUILD: case Var::SYNC_DROP: return true;
+                case Var::PARAM: return true;  // the Objects card's Param
                 case Var::S: return type == SceneType::Organic;
                 default: return false;
             }
@@ -116,13 +117,14 @@ bool isSolidLiteral(const std::string& key) {
     if (key == "FIGS") return true;  // soma: the figures, by name (engine/Soma.hpp)
     if (key == "RAIN") return true;  // rain: window | floor
     if (key == "SRC") return true;   // bubbles: wand | edge | air | side | sides | top
-    if (key == "KIND") return true;  // bubbles: soap | ruby; kaleido: mirror | gem
+    if (key == "KIND") return true;  // bubbles: soap | ruby; kaleido: mirror | gem; terrain: natural | neon | palette
+    if (key == "KIN2") return true;  // terrain: the second look Styl sweeps to
     if (key == "SHAPE" || key == "STONE") return true;  // bubbles kind ruby: the gem's cut and stone
     if (key == "GEM") return true;   // kaleido: clear | ruby | sapphire | emerald | amethyst
     // Camera path keyframes and options (engine/CameraMoves.hpp): K1, K2, ..., Ease, Step, Rand, Push.
     if (key == "EASE" || key == "STEP" || key == "RAND" || key == "PUSH") return true;
     // Fractal solids (docs/3d-design.md "Fractal zoom"): the fractal and its zoom path.
-    if (key == "FRAC" || key == "PATH") return true;
+    if (key == "FRAC" || key == "PATH") return true;  // (terrain: Path flight | river | drift)
     return key.size() >= 2 && key[0] == 'K' &&
            key.find_first_not_of("0123456789", 1) == std::string::npos;
 }
@@ -214,6 +216,9 @@ Tier tierFor(SceneType type, const std::string& key, int& family, int& index, bo
         // The kaleidoscope (docs/kaleidoscope.md): the turn, the beat's click and pump, the drift, the dispersion and the
         // seams (Spin, Zoom, Size, Bend, Sprk, Tint, Brst above).
         if (key == "TICK" || key == "PUMP" || key == "DRFT" || key == "DISP" || key == "SEAM") return Tier::FrameOutput;
+        // The terrain (docs/terrain-design.md): the trees' bob and the energy's swell (Spd, Hite, Fov, Bank, Fog, Glow,
+        // Tint above).
+        if (key == "BOB" || key == "SWEL") return Tier::FrameOutput;
         // Fractal solids (docs/3d-design.md "Fractal zoom"): the zoom position, the camera's sway, the fog.
         if (key == "ZOOM" || key == "ORBT" || key == "LKX" || key == "LKY" || key == "FOG") return Tier::FrameOutput;
         if (key == "MESH") return Tier::Ignored;  // a literal name (CompiledKey::text), not an expression

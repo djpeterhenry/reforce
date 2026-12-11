@@ -11,5 +11,4 @@ Prism Flyby
 Prism Metronome
 Sphere Bounce
 Tetrahedron Hopscotch
-Torus Coin Flip
 "

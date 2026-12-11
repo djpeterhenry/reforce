@@ -87,9 +87,11 @@ public:
     // 0..1: how far the camera is turned to the glance now (0: none running).
     float glancing() const { return glanceW_; }
 
-    // beat: the running beat count; beatsPerSecond: the tempo (<= 0: 2). bodies[0 .. bodyCount): the dancers.
+    // beat: the running beat count; beatsPerSecond: the tempo (<= 0: 2). bodies[0 .. bodyCount): everyone it may
+    // film; bodies[0 .. crowdCount) the dancers (-1: all): the crowd it frames and picks its own shots' subjects
+    // from. Past them only by aim's follow (the bottle service's servers, Peter 2026-12-09).
     void step(double dt, double beat, double beatsPerSecond, const Stage& st, const dance::BodyOut* bodies,
-              int bodyCount);
+              int bodyCount, int crowdCount = -1);
 
     // The drone as stage parts (body, arms, motors, spinning props, lights, the camera on its gimbal).
     void parts(std::vector<dance::BodyPart>& out) const;

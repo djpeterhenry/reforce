@@ -114,7 +114,7 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
     if (!mesh) {
         rlog("[reforce] Solid \"%s\": unknown Mesh \"%s\" (tetrahedron, cube, octahedron, dodecahedron, icosahedron, "
              "sphere, torus, prism, rubik, fifteen, labyrinth, knight, soma, jigsaw, model, rain, fractal, hanoi, bubbles, shatter, "
-             "kaleido)\n",
+             "kaleido, terrain)\n",
              label.c_str(), written.c_str());
         return false;
     }
@@ -168,6 +168,10 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
                  label.c_str(), literal("KIND").c_str(), literal("GEM").c_str());
             return false;
         }
+    }
+    if (*mesh == engine::MeshKind::Terrain && !terrain_) {
+        rlog("[reforce] Solid \"%s\": the terrain is unavailable\n", label.c_str());
+        return false;
     }
     const auto keepCfg = cfg;
     if (*mesh == engine::MeshKind::Shatter) {
@@ -309,6 +313,14 @@ bool Visualizer::startSolid(std::shared_ptr<const scene::CompiledConfig> cfg, co
                  "fade %.2f s, hold %.2f s\n",
                  label.c_str(), k.mirrors, k.mirrors == 2 ? k.segs : 3, static_cast<unsigned long long>(k.seed), slot,
                  e.fade, e.hold);
+    } else if (*mesh == engine::MeshKind::Terrain) {
+        const auto& e = run->envelope();
+        const engine::TerrainSettings& ts = run->terrain();
+        if (!ts.error.empty()) rlog("[reforce] Solid \"%s\": %s\n", label.c_str(), ts.error.c_str());
+        rlog("[reforce] Solid \"%s\" starts: terrain (%s look, %s path%s), seed %llu, slot %d, fade %.2f s, hold %.2f s\n",
+             label.c_str(), engine::terrain::lookName(ts.look), engine::terrain::pathName(ts.path),
+             ts.ownSky ? "" : ", the visuals as the sky",
+             static_cast<unsigned long long>(ts.world->settings().seed), slot, e.fade, e.hold);
     } else if (*mesh == engine::MeshKind::Fractal) {
         const engine::FractalSettings& fs = run->fractal();
         if (!fs.path) return false;  // (checked above)
@@ -502,6 +514,7 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
     soapDraws_.clear();
     shatterDraws_.clear();
     kaleidoDraws_.clear();
+    terrainDraws_.clear();
     modelColorDraws_.clear();
     for (auto it = liveSolids_.begin(); it != liveSolids_.end();) {
         if (it->run->expired(t)) {
@@ -510,6 +523,14 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
         } else {
             ++it;
         }
+    }
+    // Terrain streamers only for the live terrains' worlds (their chunks are dropped when a terrain ends).
+    if (terrain_) {
+        const engine::terrain::World* worlds[2] = {nullptr, nullptr};
+        int nw = 0;
+        for (const auto& s : liveSolids_)
+            if (s.run->mesh() == engine::MeshKind::Terrain && nw < 2) worlds[nw++] = s.run->terrain().world.get();
+        terrain_->retain(worlds[0], worlds[1]);
     }
     if (liveSolids_.empty() && solidTests_.empty()) return;
     // Face sources (PLAN 5L.3), once per step and only when a live solid uses them.
@@ -528,7 +549,8 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
         if (s.run->mesh() == engine::MeshKind::Model || s.run->mesh() == engine::MeshKind::Jigsaw ||
             s.run->mesh() == engine::MeshKind::Rain || s.run->mesh() == engine::MeshKind::Fractal ||
             s.run->mesh() == engine::MeshKind::Hanoi || s.run->mesh() == engine::MeshKind::Bubbles ||
-            s.run->mesh() == engine::MeshKind::Shatter || s.run->mesh() == engine::MeshKind::Kaleido) {
+            s.run->mesh() == engine::MeshKind::Shatter || s.run->mesh() == engine::MeshKind::Kaleido ||
+            s.run->mesh() == engine::MeshKind::Terrain) {
             // models wear their own textures; the jigsaw, rain, bubbles, the shatter pane and the Tower of Hanoi show the
             // colorized frame; fractals are raymarched
             hanoi = hanoi || s.run->mesh() == engine::MeshKind::Hanoi;
@@ -728,6 +750,34 @@ void Visualizer::stepSolids(MTL::CommandBuffer* cmd, double t, const audio::Audi
             if (sp.mesh == engine::MeshKind::Shatter) {
                 // Stepped every frame (the beat schedule), drawn by colorize over the frame (ShatterPipeline::encode).
                 if (shatter_ && sp.shatter && sp.opacity > 0) shatterDraws_.push_back({sp.shatter, sp.shatterLook});
+                continue;
+            }
+            if (sp.mesh == engine::MeshKind::Terrain) {
+                // Flown every step (the chunks stream around the camera from the first, even while invisible); colorize
+                // draws it right after the visuals (TerrainPipeline::encode), its colors from the ColorMap as the look
+                // asks.
+                if (terrain_) {
+                    render::TerrainDraw d;
+                    const engine::TerrainSettings& ts = s.run->terrain();
+                    d.world = ts.world;
+                    d.frame = sp.terrainFrame;
+                    d.look = ts.look;
+                    d.slot = s.slot;
+                    d.ownSky = ts.ownSky;
+                    d.look2 = ts.look2;
+                    d.ownSky2 = ts.ownSky2;
+                    d.style = float(sp.style);
+                    d.res = float(ts.res);
+                    d.fog = float(sp.fog);
+                    d.glow = float(sp.glow);
+                    d.tint = float(sp.tint);
+                    d.bob = float(sp.bob);
+                    for (int i = 0; i < 8; ++i) d.palette[std::size_t(i)] = engine::colorAt(palette_, lut_, float(i) / 7.0f);
+                    d.opacity = float(std::clamp(sp.opacity, 0.0, 1.0));
+                    d.opaque = !sp.colorKey;
+                    terrain_->prepare(d);
+                    if (d.opacity > 0) terrainDraws_.push_back(std::move(d));
+                }
                 continue;
             }
             if (sp.mesh == engine::MeshKind::Kaleido) {

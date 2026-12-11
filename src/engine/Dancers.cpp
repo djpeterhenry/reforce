@@ -1547,7 +1547,7 @@ std::optional<std::string> normalizeRandomStyles(std::string_view value) {
     while (at <= v.size()) {
         const std::size_t end = std::min(v.find(',', at), v.size());
         const std::string_view name = std::string_view(v).substr(at, end - at);
-        if (!name.empty() && name != "latin") {  // latin: a style removed 2026-11-20 (saved settings may name it)
+        if (!name.empty()) {
             const auto st = parseStyle(name);
             if (!st) return std::nullopt;
             on[int(*st)] = true;

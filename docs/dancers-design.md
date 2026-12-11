@@ -1613,6 +1613,50 @@ card's Guests' hearts, `beatset heartstyle`; gem to start). The style and the VI
   colorful visuals it bends them, with a little color fire. A stronger light of its own was tried and left out (it
   looked milky, not brighter).
 
+## The heart meter (Peter 2026-12-09)
+
+Peter: "the idea of a 'heart meter'. When enough guests do 'heart' in a short period of time, it can trigger the disco
+ball or the drone. Maybe start showing the meter in the lower right either always or every time there's a heart that
+starts it, I'm not sure." The logic is engine/HeartMeter (pure, tests/test_engine_heartmeter.cpp); the app's part
+Visualizer::heartMeterAdd / stepHeartMeter / encodeHeartMeter (app/VisualizerHeartMeter.cpp); the picture
+render/HeartMeterPipeline.
+
+- **Filling and draining.** Every "Send a heart" (a guest's, or the panel's ♥: `danceheart`) counts one while someone
+  is dancing; with nobody on stage hearts still float up but don't count (what it brings needs the floor). Hearts to
+  fill: `reforce.Guests.HeartMeterNeed`, 6 to start (3..30). It holds kHoldSeconds (1.5) after each heart counted,
+  then drains a heart's worth every kHeartSeconds (20 s; Peter 2026-12-09, at first a full meter in 30 s, then 10 s a
+  heart, then longer: "a good chance of this happening with a small number of dancers"): with 6 to fill, 7 hearts
+  within about 40 s fill it, one every 21.5 s never does.
+- **Shared by the guests, as many as are dancing.** A sender's hearts count at most Meter::perSender in any
+  kSenderWindow (30 s): the need shared by kSendersToFill (3) senders, rounded up, or by the dancers on stage when
+  fewer (Meter::setCrowd, the live dancers not leaving, set with each heart; Peter 2026-12-09: "if there is 1 or 2
+  dancers they should still be able to fill the heart meter"). With 6: 2 each with 3 or more dancers, 3 each with 2,
+  all 6 by one guest alone with 1. The rest still float up. Full within kFillSlack (.5) of the need: the shares add up
+  to the need exactly, so what drains between the hearts would otherwise keep it from filling (6 hearts by one guest
+  fill it when sent within about 17 s). Senders are the guests' ids; the panel's ♥ by a dancer
+  counts as that dancer's guest (a generated dancer as itself), ♥ "any" as one sender, "panel" (so Peter can fill it by
+  hand from three dancers' ♥s).
+- **Full.** The heart that fills it is the trigger: the meter flashes, swells, sends a ring out and runs empty over
+  kBurstSeconds (2), then cools down kCooldownSeconds (30 s from the fill; at first 90), while hearts don't count (the glow goes
+  silver). What it brings (heartmeter::rewardFor, `reforce.Guests.HeartMeterReward`): **auto** takes whichever of the
+  mirror ball and the drone isn't out (wanted) yet; neither out, they take turns, the ball first; both out, a burst (a
+  confetti drop and cold sparks for 2 bars). **ball** / **drone** always that one, a burst when it is already out. The
+  ball or drone it brought goes again after kRewardSeconds (60; a burst while it is out restarts that); turning it on
+  or off by hand meanwhile (`mirrorball`, `drone`) makes it the DJ's again, so it stays. They go with the floor like
+  always. Each step and trigger is logged ("heart meter: 2.0 of 6", "heart meter full (6 hearts): the drone ...").
+- **Shown** (`reforce.Guests.HeartMeterShow`; Peter undecided): **fade** (to start) from the first heart until it has
+  drained empty, then fading out over 1.2 s; **always** all the time while someone dances (empty until hearts come
+  in). Off (`reforce.Guests.HeartMeter` 0): nothing counts or shows. It fades with Hide dancers.
+- **The look.** Not a widget: a ruby glass heart (Inigo Quilez's exact 2D heart as a distance field, 8.5 % of the
+  frame's height, 92 px at 1080p), dark see-through glass above red liquid that fills from its point up, the
+  surface waving and lit, small bubbles rising in it; a pink rim and a glow round it that grow as it fills; it beats
+  lub-dub on the beat like the ruby hearts, swells as a heart comes in, flashes white and sends a ring out when it
+  fills. Over everything of the stage's, after the drone's picture, under the lyrics and now playing; its coverage goes
+  into the Syphon alpha like the picture's.
+- **Where.** The lower right corner, 3 % of the height in from the edges. The drone's picture is there too (a quarter
+  of the width, DancerPipeline::pipRect): while it shows the meter eases up to just above it, right-aligned with it,
+  and back down when it leaves.
+
 ## Lasers, cold sparks and a bubble machine (Peter 2026-11-28)
 
 Picked from a second list of ideas ("lasers through the fog, cold-spark fountain, and bubble machine"). The card's
@@ -1833,13 +1877,13 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
   2026-12-06 too (Peter: "Change the CO2 chase on drops option to be both CO2 chase and sparks. And get rid of the
   basic CO2 and Sparks on drops options"): five looks, **CO₂ + sparks**, **CO₂ chase + sparks** (`co2chase`, the
   sparks for 2 bars from the drop as with CO₂ + sparks), **Flames**, **Flame chase**, **Flame wave**; "co2", "sparks"
-  and "prism" in a saved list are skipped.
+  and "prism" in a saved list were skipped until 2026-12-09 (now unknown names: the list is ignored).
 - Each drop fires one of the lit looks, picked at random (equal odds, pickDropLook), never the one before while another
   is lit. One lit: every drop fires it. None: nothing on drops. Logged ("on the drop: flamechase"); the card shows the
   last pick with a dot.
 - The card's **On drops · one at random** chips (in CO₂, sparks & flames); saved (Peter: "Save between sessions"):
-  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks to start (what the drops fired before). The older `co2drops`,
-  `sparkdrops`, `pyrodrops on|off` light or unlight CO₂ + sparks (the first two) or Flames (not saved). Lasers on drops is apart, as before, and goes with any look.
+  `reforce.Dancer.DropLooks`, "none" or a comma list, `beatset droplooks`. CO₂ + sparks to start (what the drops fired before). (The older `co2drops`,
+  `sparkdrops`, `pyrodrops on|off` lit or unlit CO₂ + sparks or Flames until 2026-12-09.) Lasers on drops is apart, as before, and goes with any look.
 - Without a beat clock (rekordbox not playing yet) a drop by hand (Drop!) or a heard one set off nothing on the stage:
   syncInput left SYNC_DROP at 0 with no clock (the Director's scene switch took the drop anyway). It passes the drop
   now (not SYNC_BUILD), so the drop looks, lasers on drops and the dancers go off without a clock too.
@@ -1856,7 +1900,7 @@ randomly selecting different behavior per drop." Before, CO₂, sparks and flame
   loads as 1 in 3 (closest to how the flames came up before), else Off. The card: lighting a flame look while Off sets 1
   in 3; turning the flames on with none lit lights all three; the flame looks dim while Off. The status's
   `danceDropLook` is the last drop's picks as a list ("co2chase,flamewave"); `danceDropFlames` the setting.
-  `pyrodrops on|off` also sets Every drop or Off. Tests: test_engine_stagefx.cpp (1 in 3, never twice running),
+  Tests: test_engine_stagefx.cpp (1 in 3, never twice running),
   test_engine_m6.cpp (saved, the load rule), test_web_api.cpp.
 
 ## Lasers through a prism (Peter 2026-12-05)
@@ -1902,7 +1946,7 @@ and fan out into rainbow beams. This would be a strong drop moment."
   2026-12-06 it came down and hung there between drops, and the Prism was also a drop look; Peter ("Somehow I got a
   prism just hanging out with no laser shining through it"; "Keep the switch, but have it mean every drop fires the
   prism without the diamond waiting on stage between drops. And remove the Prism option under on drops"): no hanging
-  any more (engine Prism::set is unused by the app), and "prism" in a saved drop-look list is skipped. With the last
+  any more (engine Prism::set is unused by the app), and "prism" in a saved drop-look list was skipped (until 2026-12-09). With the last
   dancer it goes up, a moment cut short.
 - **In the camera drone's picture** (Peter 2026-12-06: it was missing): Visualizer::stepDroneSoap projects it with
   the drone's camera (render::projectDroneView, render::prismGemGpuAt) and draws it over its view with the guests'
@@ -2010,7 +2054,12 @@ rule above (refused with nobody dancing, gone with the last dancer).
 - **Options** (Peter 2026-11-30: "an option where the drone follows a dancer that is doing bust a move" and "briefly
   turn to look at someone who sends a heart"; the Dancers card's **Drone follows busts** and **Drone looks at
   hearts**, `beatset dronebust on|off`, `beatset droneheart on|off`, session only, on to start: Peter 2026-11-30). Visualizer::stepDrone
-  says who (stage_.bodies[k] is liveDancers_[k]) and Drone::aim(follow, glanceAt) how:
+  says who (stage_.bodies[k] is liveDancers_[k]) and Drone::aim(follow, glanceAt) how. Its crowd (Drone::step's
+  crowdCount: what it frames, its own shots' subjects) is the dancers alone, never the VIP bouncer (Peter 2026-12-09);
+  past them it films only by a follow:
+  - **Bottle service** (Peter 2026-12-09: "The drone should focus on the bottle service ladies when they come out"):
+    from the moment the servers come out until they head back (WalkOut), it follows the one with the bottle (the
+    sparkler server beside her is in the shot), ahead of a bust; then back to its shots.
   - **Follow busts**: a dancer whose bust is on, or due within a bar (Waiting / Room with at most 4 beats to go), is
     followed: the follow shot on them, held past the 4-bar changes (the one it is on keeps it while two bust at
     once), framed for floor work (.4 to the side, 1.25 in front, .75 over their head top and at least 1.75 high, the
@@ -2339,3 +2388,56 @@ FEET_YAW, read with getenv in src/engine/Dancers.hpp / Dancers.cpp pinContacts (
 DancerRun::fixSteps / fixPivots / footHeld / footGaveUp / footLettingGo for the tests). To look at it:
 `open -n -a build/reforce.app --env FEET_MODE=2 --env FEET_STEP=0.08 --env FEET_SHARP=1 --env FEET_DOWN=0.008`
 (add `--env FEET_YAW=1` for the heading). The real version would replace the getenv switches with plain code.
+
+## Bottle service (Peter 2026-12-09)
+
+"I'm thinking it's something that guests can request once they're in VIP. It will be a bottle brought out by special
+feminine dancers, another carrying some sort of sparkler or fancy thing like they do. Maybe set down on a table off to
+the side in the VIP area? Maybe they can choose the type of alcohol and it changes the bottle? Vodka, tequila, scotch?"
+
+- **Asking** (engine/BottleService.hpp): a guest inside the VIP orders on the guest page (request kind `bottle:SPIRIT`,
+  docs/guests.md), or the Dancers card's **Bottle…** on a dancer in the VIP (`beatset dancebottle WHO=SPIRIT`). Anyone
+  not inside (in the line, on the way, on the main floor) is turned away (logged). One service at a time; up to
+  kOrderQueue 3 more wait their turn, more are dropped.
+- **The bottles** (bottleParts, the dancers' rounded parts; nothing downloaded): the body is one part colored the
+  liquid below its `split` and empty glass above it, shiny (it takes the visuals like the brass). **Vodka**: tall and
+  slim, frosted clear glass, a royal blue label with a silver band, a long neck, a silver cap. **Tequila**: squat and
+  round-shouldered, golden amber, a cream label with an agave green band, a cork stopper. **Scotch**: a flat-sided
+  decanter (scaleZ .6) in dark smoky glass, deep amber, a black label trimmed in gold, a round crystal stopper. Drawn
+  at kBottleScale 1.4 (about a head's size: these dancers' heads are big, a true-to-life bottle didn't read on stream).
+- **The table** (tablePlace, tableParts): a high cocktail table (top at .5, black glossy top on a brass rim and
+  pedestal, a weighted base like the posts') in the VIP's back left corner, .3 in front of the back rope: the strip
+  where nobody's spot is planned (kPlanIn), so it takes no room from the VIPs; Mingle's planned spots keep .6 from it
+  (the `held` points, as the line and the bouncer). It pops up with the first order and sinks away once its last bottle
+  is gone. Up to kTableBottles 3 bottles; a fourth takes the oldest one's place (it shrinks away first).
+- **The servers** (serverSpec, serverPose): two generated feminine characters (generateDancer's seed walked on until
+  feminine; new ones each order) in little black cocktail dresses (matte near-black; Peter 2026-12-09, at first gold
+  sequins), black heels, lashes and red lipstick, no hats or glasses. DancerRuns of their own like the bouncer (not
+  in liveDancers_, no name tags; bodies after his), posed by the stage: the left hand on the hip (the sparkler
+  server's up with the right, mirrored: ServerArm::both, a sparkler in each hand), a small sway on the beat, a smile,
+  the right arm blended between rest, up high beside the head (the bottle; the sparkler), reaching forward and down to
+  the table top, and an open hand out to the side, palm up. They are in the crowd (avoidEachOther / keepApart) but
+  not confined to the ropes: they come in from off the frame's left edge, where the VIP is open (no gate, no bouncer).
+- **The order of things** (BottleService::step; named constants): **WalkIn** along a lane in front of the table (clear
+  of it) then to their spots, the bottle up and the sparkler lit (at most kWalkMaxSeconds 9, then on anyway);
+  **Present** kPresentSeconds 4 (the bottle held high, angled towards the table; the sparkler behind her to the right
+  and held up over her, so neither hides the other from the stage camera); **SetDown** kSetDownSeconds 1.4 (she turns
+  to the table and reaches down; the bottle moves from her hand onto its spot over the second half); **Burnout**
+  kSparklerAfter 2.5 s still burning over it, then kSparklerOut 1.5 s sputtering out (dropping out now and then), her
+  open hand towards the bottle; **WalkOut** back to the lane and off the edge, the sparkler a moment after the bottle
+  (removed once off the frame; one held up in sight shrinks away). The bottle stays on the table kBottleStaySeconds 300
+  (5 minutes, a song or two), then shrinks away (kBottleGone .5 s).
+- **The sparklers** (Sparkler, sparklerParts): one in each of her hands, held up (Peter 2026-12-09: "both hands
+  aloft each with a sparkler"; each with a fountain of its own, seeded apart). Each a wire stick burning down as it goes, its end
+  glowing; a fountain of fine sparks (560 a second, a .62 rad cone up, about 40 cm, life .35-.8 s, gravity and drag; Peter 2026-12-09: a little bigger, from 420, 30 cm) drawn
+  as the cold sparks' streaks, white hot cooling to gold, a hot dot at the tip and one warm light (a short reach) on
+  the dancers and floor near it.
+- **The VIP closing** (its last guest out, Clear): the bouncer waving goodbye calls it off: the servers walk off with
+  whatever they carry, waiting orders are dropped, the bottles go with the table.
+- Tested in test_engine_bottles.cpp (request kinds and spirits; each bottle's height, width, flat sides, glass and
+  liquid; the table inside the area's back left strip; the whole sequence with its timings, nobody through the table,
+  the bottle on the table for its time then gone with the table; orders in turn and a full table; the VIP closing; a
+  walk that never arrives; the sparkler's fountain; the servers' looks and poses within reach) and in offline renders
+  (two VIPs ordering tequila then scotch: walk in, present, set down, burn out, walk off, the second served after).
+- Open (Peter): the durations (5 minutes on the table, 4 s presenting), the
+  sparkler's size; a champagne bucket or glasses on the table; the guest's dancer turning to watch.

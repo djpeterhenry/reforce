@@ -1,0 +1,12 @@
+Vers=100
+Meta="reforce solid: low and fast along a river through an endless low-poly landscape (Terrain, Kind natural, Path river). The camera skims the water down the river's bends, through lakes and past the mouths of side streams, between wooded banks and rising hills, banking into every turn. Its speed swells with the music's energy; every phrase it eases into a new framing, it leans on the bars, the water glints and the trees bob on every beat; a build lifts it up over the banks for a look ahead, a drop rushes it on just over the water. Each start is a new river; it covers the visuals."
+Mesh="terrain"
+Kind="natural"
+Path="river"
+// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, six 16-bar phrases (3:00 at 128 BPM, 3:12 at 120)
+PBar="96"
+// more lakes and forest along the way
+Lake=".45"
+Tree="1.3"
+// opaque over the camera backdrop and in the Syphon alpha: the land is never keyed out where it is dark
+ColorKey="0"

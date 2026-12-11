@@ -1089,15 +1089,14 @@ TEST_CASE("stagefx: drop looks parse, print, and pick one at random, never the l
     CHECK(parseDropLooks("none") == 0u);
     CHECK(parseDropLooks("all") == kAllDropLooks);
     CHECK(parseDropLooks("co2sparks") == kDefaultDropLooks);
-    // The prism was a look until 2026-12-06 (the Lasers card's Prism now): skipped in a saved list.
-    CHECK(parseDropLooks("co2sparks,prism") == kDefaultDropLooks);
-    CHECK(parseDropLooks("prism") == 0u);
+    // Looks that are gone (the prism, CO2 or sparks by themselves until 2026-12-06) are unknown names.
+    CHECK_FALSE(parseDropLooks("co2sparks,prism").has_value());
+    CHECK_FALSE(parseDropLooks("sparks").has_value());
     CHECK(parseDropLooks(" CO2Chase , flamechase") == ((1u << int(DropLook::Co2Chase)) | (1u << int(DropLook::FlameChase))));
     CHECK_FALSE(parseDropLooks("co2,lava").has_value());
     CHECK_FALSE(parseDropLooks("").has_value());
     CHECK(dropLooksText(0) == "none");
     CHECK(dropLooksText(kAllDropLooks) == "co2sparks,co2chase,flames,flamechase,flamewave");
-    CHECK(parseDropLooks("prism, co2, sparks, flames") == (1u << int(DropLook::Flames)));
     for (std::uint32_t m = 0; m <= kAllDropLooks; ++m) CHECK(parseDropLooks(dropLooksText(m)) == m);
 
     std::uint32_t rng = 7;

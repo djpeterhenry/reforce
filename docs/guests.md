@@ -17,6 +17,7 @@ from a photo; it is a separate project.)
 | `reforce.Guests.Key` | (none) | a read key, sent as `Authorization: Bearer KEY` (keep it private) |
 | `reforce.Guests.Minutes` | 30 | how long a guest stays on stage |
 | `reforce.Guests.Blocked` | (none) | guest ids never put on stage |
+| `reforce.Guests.Qr` | 0 | the QR code to the guest page (djpeterhenry.com/dance) in the upper left corner (Dancers card **Guest page: QR code**, `beatset guestqr on|off`) |
 
 ```sh
 reforce --write-setting "reforce.Guests.Url=https://guests.example.com" \
@@ -123,6 +124,10 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
     rising a little quicker and a little smaller, gone in 1.2 s (a gem doesn't pop), or it floats out of the top.
   - **Soap bubbles** (as before): soap-bubble hearts that pop on a beat line after 24 beats or float out of the top.
 
+  Hearts also fill the **heart meter** (Peter 2026-12-09; dancers-design.md "The heart meter"): enough of them from a
+  few guests in a short time bring the mirror ball or the drone. It is all on stream: the page and the service need no
+  change for it.
+
   A drop never takes them early (Peter 2026-11-30), and they fade with Hide dancers (2026-12-01; at most 40 at once of
   each; more are dropped until some go). The request is still `heart` either way: the page and the service need no
   change. The hearts are in the stage's 3D
@@ -134,7 +139,13 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   2026-12-02: guests can choose to leave the floor, the page doesn't encourage it): their dancer waves and walks off,
   as the Dancers card's Send off (ignored for a guest not on stage); a later check-in brings them back. The
   maintainer's service takes it only from a guest on the floor while live (`POST /api/leave {token}`; the page's
-  small "Leave the floor" link). `reqSeq`:
+  small "Leave the floor" link). `kind` `bottle:SPIRIT` (Peter 2026-12-09, bottle service; `SPIRIT` `vodka`,
+  `tequila` or `scotch`; plain `bottle`, or a spirit reforce doesn't know, is vodka): two servers bring that bottle
+  out, one with a sparkler, and set it on a table in the VIP's corner, where it stays 5 minutes (docs/dancers-design.md
+  "Bottle service"); only for a guest whose dancer is inside the VIP (the polls' `vip` says `ID:in`), ignored otherwise.
+  Orders while one is served wait their turn (at most 3; more are dropped). The maintainer's service takes it only from
+  a guest in the VIP while live, one per 60 s per guest (`POST /api/bottle {token, spirit}`; the page's "Bottle
+  service" buttons). `reqSeq`:
   as `seq` (lower than reforce has seen: the service was reset). reforce remembers `reqAfter` with the others.
 - `social` (optional): how the guests on the floor (and those arriving) want to dance; when present, it replaces what
   reforce had, so send every guest that has a setting. `vibe`: `solo` (dances alone: never joins anyone, and nobody

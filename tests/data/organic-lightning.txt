@@ -1,5 +1,5 @@
 Vers=100
-Meta="reforce organic: lightning strikes on every other bar line for 16 bars (from the slideshow it starts on an 8-bar line; started by hand, on the next bar): a bolt leaps from a new point along the top edge, forks down the frame in half a beat, flashes and flickers, and fades before the next one."
+Meta="test fixture (the former Lightning object, removed from content 2026-12-09; it tests tree strikes): lightning strikes on every other bar line for 16 bars (from the slideshow it starts on an 8-bar line; started by hand, on the next bar): a bolt leaps from a new point along the top edge, forks down the frame in half a beat, flashes and flickers, and fades before the next one."
 Kind="tree"
 PBar="16"
 // eight strikes, two bars apart, the first on the next bar line (Peter 2026-12-06: "16 bars, with 8 strikes every other bar") (s = beats since the strike began)

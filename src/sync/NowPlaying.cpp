@@ -35,7 +35,8 @@ int tagsYear(const std::string& tags, int currentYear) {
 
 std::string cleanTitle(const std::string& title) {
     static const std::regex mix(R"(\s*\((?:(?:original|extended)\b[^)]*|als)\))", std::regex::icase);
-    static const std::regex tail(R"(\s+(?:fixed|\d)$)", std::regex::icase);
+    // A trailing single digit, "fixed", or a bitrate left in the name, 128 or 192 (Peter 2026-12-10).
+    static const std::regex tail(R"(\s+(?:fixed|\d|128|192)$)", std::regex::icase);
     std::string t = trim(std::regex_replace(trim(title), mix, ""));
     return trim(std::regex_replace(t, tail, ""));
 }

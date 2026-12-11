@@ -157,8 +157,8 @@ std::string lyricsKey(const std::string& artist, const std::string& title) {
 
 // ---------------------------------------------------------------- Phrase restarts
 
-std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(std::string_view text,
-                                                                               std::string* error) {
+std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(
+    std::string_view text, std::string* error, std::map<std::string, std::vector<double>>* chorus) {
     auto j = json::parse(text, error);
     if (!j) return std::nullopt;
     const auto* songs = arr(*j, "songs");
@@ -171,11 +171,18 @@ std::optional<std::map<std::string, std::vector<double>>> parsePhraseRestarts(st
         const std::string title = str(s, "title");
         const auto* rs = arr(s, "restarts");
         if (title.empty() || !rs) continue;
-        std::vector<double> ts;
-        for (const Value& r : *rs)
-            if (r.isNumber() && std::isfinite(r.num) && r.num >= 0) ts.push_back(r.num);
+        const auto* kinds = arr(s, "kinds");
+        std::vector<double> ts, ch;
+        for (std::size_t i = 0; i < rs->size(); ++i) {
+            const Value& r = (*rs)[i];
+            if (!r.isNumber() || !std::isfinite(r.num) || r.num < 0) continue;
+            ts.push_back(r.num);
+            if (kinds && i < kinds->size() && (*kinds)[i].isString() && (*kinds)[i].str == "Chorus") ch.push_back(r.num);
+        }
         std::sort(ts.begin(), ts.end());
-        if (!ts.empty()) out[lyricsKey(str(s, "artist"), title)] = std::move(ts);
+        const std::string key = lyricsKey(str(s, "artist"), title);
+        if (chorus && !ch.empty()) (*chorus)[key] = std::move(ch);
+        if (!ts.empty()) out[key] = std::move(ts);
     }
     return out;
 }
@@ -195,6 +202,7 @@ bool PhraseRestarts::poll(double now) {
     if (st == stamp_) return false;
     stamp_ = st;
     songs_.clear();
+    chorus_.clear();
     error_.clear();
     if (st < 0) return true;  // no file (yet): no restarts
     std::string text, err;
@@ -202,14 +210,22 @@ bool PhraseRestarts::poll(double now) {
         error_ = "cannot read";
         return true;
     }
-    auto parsed = parsePhraseRestarts(text, &err);
+    std::map<std::string, std::vector<double>> chorus;
+    auto parsed = parsePhraseRestarts(text, &err, &chorus);
     if (!parsed) {
         error_ = err;
         stamp_ = -2;  // half written? look again next time
         return true;
     }
     songs_ = std::move(*parsed);
+    chorus_ = std::move(chorus);
     return true;
+}
+
+const std::vector<double>* PhraseRestarts::findChorus(const std::string& artist, const std::string& title) const {
+    if (title.empty()) return nullptr;
+    auto it = chorus_.find(lyricsKey(artist, title));
+    return it == chorus_.end() ? nullptr : &it->second;
 }
 
 const std::vector<double>* PhraseRestarts::find(const std::string& artist, const std::string& title) const {

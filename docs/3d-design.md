@@ -880,6 +880,12 @@ The visuals through a kaleidoscope: two-mirror wedges, the three-mirror triangle
 of a giant round brilliant (Kaleidoscope Mirror and Triangle, Overlay group; Gem and Ruby removed 2026-12-06, Peter). Its own doc:
 [kaleidoscope.md](kaleidoscope.md) (what was built, the options considered, cost).
 
+## Terrain (`Mesh="terrain"`, Peter 2026-12-09)
+
+A flight through an endless low-poly landscape: hills, snowy mountains, a river through lakes, side streams, trees
+(Terrain Flight, River Run, Neon and Palette, Landscapes group). Its own doc: [terrain-design.md](terrain-design.md)
+(the world, streaming, the flight and the music, rendering, cost).
+
 ## Fractal zoom (`Mesh="fractal"`, Peter 2026-11-23)
 
 Peter: "Zooming in on one or more 3D fractals. I'm thinking maybe a 3D Sierpinski, where we can move the camera around

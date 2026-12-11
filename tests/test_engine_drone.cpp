@@ -202,6 +202,42 @@ TEST_CASE("drone: following a dancer holds the shot on them; let go, a new one")
     CHECK(d.following() == -1);
 }
 
+TEST_CASE("drone: its crowd is the dancers; a body past them only by a follow") {
+    // Bodies 0-2 the dancers, 3 the bouncer, 4 a bottle service server (crowdCount 3): its own shots never pick the
+    // bouncer or the server; a follow on the server holds on her; let go, back to the dancers.
+    Drone d(11);
+    Stage st = stage();
+    auto bodies = crowd();
+    for (int k = 0; k < 2; ++k) {
+        dance::BodyOut extra;
+        extra.parts.resize(1);
+        extra.rootFloor = {-2.0f + 0.4f * float(k), 0.0f, -0.8f};
+        extra.headCenter = extra.rootFloor + V3{0, 0.85f, 0};
+        extra.headTop = 1.02f;
+        bodies.push_back(extra);
+    }
+    d.set(true);
+    double beat = 0.3;
+    auto step = [&](double seconds, int count, auto each) {
+        for (int i = 0; i < int(std::lround(seconds * 60)); ++i) {
+            beat += 2.0 / 60.0;
+            d.step(1.0 / 60.0, beat, 2.0, st, bodies.data(), count, 3);
+            each();
+        }
+    };
+    bool dancersOnly = true;
+    step(60.0, 4, [&] { dancersOnly = dancersOnly && d.subject() < 3; });
+    CHECK(dancersOnly);
+    d.aim(4, -1);
+    bool onHer = true;
+    step(10.0, 5, [&] { onHer = onHer && d.following() == 4 && d.subject() == 4; });
+    CHECK(onHer);
+    d.aim(-1, -1);
+    step(1.0 / 60.0, 4, [] {});
+    CHECK(d.following() == -1);
+    CHECK(d.subject() < 3);
+}
+
 TEST_CASE("drone: a glance turns the camera to a dancer, then back") {
     Drone d(9);
     Stage st = stage();

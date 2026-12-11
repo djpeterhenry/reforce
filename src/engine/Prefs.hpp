@@ -256,9 +256,9 @@ struct Settings {
     double dancerHair = 1.0;                  // reforce.Dancer.Hair: 0 classic swing .. 1 hair physics .. 2 loose
     bool dancerLongHair = true;               // reforce.Dancer.LongHair: long hair bends (1) / the rigid tube (0)
     double dancerMocap = 1.0;                 // reforce.Dancer.Mocap: share of routines that are mocap moves (0..1)
-    // reforce.Dancer.FloorMoves (0..4, default 1: a break move like any other; the older Footwork read when it is
-    // missing; 0 = never): how often break dancers do floor moves (low work on the hands, knees and hips), each
-    // against a standing move (DanceClips setFloorWeights; docs/dancers-design.md "Break floor work").
+    // reforce.Dancer.FloorMoves (0..4, default 1: a break move like any other; 0 = never): how often break dancers do
+    // floor moves (low work on the hands, knees and hips), each against a standing move (DanceClips setFloorWeights;
+    // docs/dancers-design.md "Break floor work").
     double dancerFloorMoves = 1.0;
     double dancerHuman = 1.0;                 // reforce.Dancer.Human: 0 machine-exact .. 1 as designed .. 2 sloppy
     bool guestsEnabled = false;  // reforce.Guests.Enabled: poll the guest service for stream guests (docs/guests.md)
@@ -266,6 +266,13 @@ struct Settings {
     std::string guestsKey;       // reforce.Guests.Key: sent as "Authorization: Bearer KEY" when set (private)
     double guestsMinutes = 30;                // reforce.Guests.Minutes
     std::string guestsHeartStyle = "gem";     // reforce.Guests.HeartStyle: what a guest's heart is, gem | soap | random (each send one or the other)
+    bool guestsQr = false;                    // reforce.Guests.Qr: the guests' QR code card, upper left (beatset guestqr)
+    // The heart meter (engine/HeartMeter.hpp): on, how it shows (fade | always), hearts that fill it, what it brings
+    // (auto | ball | drone).
+    bool guestsHeartMeter = true;             // reforce.Guests.HeartMeter
+    std::string guestsHeartMeterShow = "fade";  // reforce.Guests.HeartMeterShow
+    int guestsHeartMeterNeed = 6;             // reforce.Guests.HeartMeterNeed (3..30)
+    std::string guestsHeartMeterReward = "auto";  // reforce.Guests.HeartMeterReward
     std::string guestsBlocked;                // reforce.Guests.Blocked: guest ids never put on stage, comma separated: a guest dances this long per "I'm here"
     int dancerMsaa = 4;                       // reforce.Dancer.Msaa: 4 | 1
     std::string contentDir;                   // reforce.ContentDir: reforce's own content root (Packages/, Themes/,

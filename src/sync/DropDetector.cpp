@@ -94,6 +94,16 @@ const DropState& DropDetector::update(double dt, const BeatClockState& clock, co
     }
     // The low end now: the half-beat average, or (beatMean) the beat's mean so far once far enough into it.
     const double now = cfg_.beatMean > 0 && elapsed >= cfg_.beatMean && count_ > 0 ? std::max(ema_, sum_ / count_) : ema_;
+    // A Chorus start (rekordbox): on its bar, the low end back near full and clearly up on the bars before it.
+    if (cfg_.chorusLevel > 0 && startsOnly && in.chorus && onBar && beat_ >= restUntil_ &&
+        state_.usual >= cfg_.minUsual && recentN_ >= std::clamp(cfg_.chorusBeats, 1, kRecent)) {
+        const double before = ringMean(lowRing_, 1, std::clamp(cfg_.chorusBeats, 1, kRecent));
+        if (before <= cfg_.chorusFrom * state_.usual && now >= cfg_.chorusLevel * state_.usual &&
+            now >= cfg_.chorusRatio * before) {
+            fire();
+            return state_;
+        }
+    }
     // An energy step: on a line, the low end back near full from a clearly lower stretch, breakdown or not.
     if (cfg_.stepFrom > 0 && onBar && beat_ >= restUntil_ && state_.usual >= cfg_.minUsual &&
         recentN_ >= std::clamp(cfg_.stepBeats, 1, kRecent)) {

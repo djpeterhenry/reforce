@@ -105,6 +105,7 @@ struct SyncInput {
     double phrase = 0.0;  // SYNC_PHRASE: running phrase count; wrap(SYNC_PHRASE) = position in the phrase
     double build = 0.0;   // SYNC_BUILD: 0..1 through a breakdown (tension), 0 otherwise
     double drop = 0.0;    // SYNC_DROP: 1 at a drop, decaying over a bar
+    double param = 0.0;   // PARAM: the objects' parameter from the control panel, 0..1 (not a clock: set without one)
 };
 void setSyncVars(expr::EvalContext& ctx, const SyncInput& s);
 

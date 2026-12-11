@@ -7,7 +7,8 @@
 //
 // Scene keys (docs/scene-format.md "Solids"):
 //   Mesh   literal: tetrahedron | cube | octahedron | dodecahedron | icosahedron | sphere | torus | prism | rubik |
-//          fifteen | labyrinth | knight | soma | model | rain | fractal | jigsaw | hanoi | bubbles | shatter | kaleido
+//          fifteen | labyrinth | knight | soma | model | rain | fractal | jigsaw | hanoi | bubbles | shatter | kaleido |
+//          terrain
 //          (default icosahedron)
 //   Text   0 = the current WaveShape on the faces (default), 1 = the previous frame, 2 = flat
 //   Pers   1 = perspective (default), 0 = orthographic
@@ -41,6 +42,8 @@
 //   kaleido (engine/Kaleido.hpp, docs/kaleidoscope.md): Kind (literal mirror | gem), Gem (literal clear | ruby |
 //   sapphire | emerald | amethyst), Mirr, Segs, Cut, Seed (load); Spin, Tick, Pump, Drft, Zoom, Brst, Size, Bend, Disp,
 //   Seam, Sprk, Tint per frame.
+//   terrain (engine/Terrain.hpp, docs/terrain-design.md): Kind (literal natural | neon | palette), Path (literal flight |
+//   river), Seed, Mntn, Tree, Lake, Sky, Res (load); Spd, Hite, Fov, Bank, Swel, Fog, Glow, Tint, Bob per frame.
 //   jigsaw (engine/Jigsaw.hpp, docs/3d-design.md "Jigsaw"): Pcs, Ordr, Cycl, Brk, Gap (load); Turn (beats into the
 //   cycle; no Turn = whole), Seed, Kick, Shak, Dim, Fros per frame.
 //   hanoi (engine/Hanoi.hpp, docs/3d-design.md "Tower of Hanoi"): Disc, Beats, Each, Rset (load); Turn (beats into
@@ -66,6 +69,7 @@
 #include "engine/Rain.hpp"
 #include "engine/Shatter.hpp"
 #include "engine/Sprites.hpp"
+#include "engine/Terrain.hpp"
 #include "scene/Evaluate.hpp"
 
 namespace reforce::engine {
@@ -137,6 +141,25 @@ struct SolidSpec {
     // bend above; depth: Dpth, frame heights from the glass to the visuals; spec: Spec, the highlight).
     hanoi::Frame hanoi;
     double depth = 0.5, spec = 1;
+    // mesh == Terrain (docs/terrain-design.md): the camera this frame (fog: Fog, the fog's reach x this; glow, tint
+    // above: Glow, Tint) and the trees' bob (Bob).
+    terrain::FlightFrame terrainFrame;
+    double bob = 0.05;
+    double style = 0;  // Styl: 0 the scene's look .. 1 its second look (Kin2), swept across the land by a front
+};
+
+// Load-time settings of a terrain solid (Mesh="terrain").
+struct TerrainSettings {
+    std::shared_ptr<const terrain::World> world;
+    terrain::Look look = terrain::Look::Natural;
+    terrain::Path path = terrain::Path::Flight;
+    bool ownSky = true;  // Sky: 1 its own sky, 0 the visuals as the sky
+    // Kin2: a second look that Styl sweeps to (none: Styl does nothing); its sky is its own unless it is palette
+    // (the visuals, as Terrain Palette).
+    std::optional<terrain::Look> look2;
+    bool ownSky2 = true;
+    double res = 1;      // Res: render scale .5 .. 1
+    std::string error;   // unknown Kind / Path (defaults used)
 };
 
 // Load-time settings of a fractal solid (Mesh="fractal").
@@ -234,6 +257,9 @@ public:
     // Kaleidoscope solids (mesh() == Kaleido): the load-time settings (an unknown Kind or Gem: `kaleidoError`).
     const kaleido::Settings& kaleidoSettings() const { return kaleidoSettings_; }
     const std::string& kaleidoError() const { return kaleidoError_; }
+    // Terrain solids (mesh() == Terrain): the world and the look (load time), the flight.
+    const TerrainSettings& terrain() const { return terrain_; }
+    const terrain::Flight* flight() const { return flight_.get(); }
 
 private:
     std::shared_ptr<const scene::CompiledConfig> cfg_;
@@ -255,6 +281,8 @@ private:
     kaleido::Settings kaleidoSettings_;
     std::string kaleidoError_;
     std::unique_ptr<kaleido::Player> kaleido_;
+    TerrainSettings terrain_;
+    std::unique_ptr<terrain::Flight> flight_;
     // Labyrinth solids: the planned runs (made at the start, so frames allocate nothing) and the load-time keys.
     std::unique_ptr<labyrinth::Player> labyrinth_;
     int grid_ = 8, beats_ = 32, traps_ = 3;

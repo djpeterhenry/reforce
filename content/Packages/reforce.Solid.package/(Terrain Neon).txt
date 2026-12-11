@@ -1,0 +1,12 @@
+Vers=100
+Meta="reforce solid: a synthwave landscape flown through at night (Terrain, Kind neon). Dark low-poly hills, mountains and forests, every facet edged in glowing neon (magenta for the land, cyan for the water and the trees, both tinted by the ColorMap), a striped sun sinking on the horizon under the stars, violet haze. The edges and the sun flash on every beat; every phrase a new framing, a lean on each bar; a build slows it and rises, a drop rushes it on with the neon flaring. Each start is a new world; it covers the visuals."
+Mesh="terrain"
+Kind="neon"
+Path="flight"
+// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, six 16-bar phrases (3:00 at 128 BPM, 3:12 at 120)
+PBar="96"
+// a little lower than the high flight: the neon edges read best close by
+Hite="55"
+Tint=".5"
+// opaque over the camera backdrop and in the Syphon alpha: the land is never keyed out where it is dark
+ColorKey="0"

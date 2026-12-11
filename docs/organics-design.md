@@ -194,8 +194,9 @@ growth began).
 | 3 | `Layer::Organic` through Director, Visualizer, commands, settings, themes, web API | `switch:organic:Oak` renders offline |
 | 4 | Control panel Organics card, content configs, Organics theme, docs | Peter tries it |
 
-Content (`content/Packages/reforce.Organic.package`): Oak, Lightning, Neurons, Kelp Forest, Radial Bloom (Willow and
-Roots removed 2026-11-22, Peter); theme `Objects: Trees` (one every ~30 s).
+Content (`content/Packages/reforce.Organic.package`): Oak, Neurons, Kelp Forest, Radial Bloom (Willow and Roots
+removed 2026-11-22, Lightning 2026-12-09, Peter; Lightning's config is the strike test's fixture,
+tests/data/organic-lightning.txt); theme `Objects: Trees` (one every ~30 s).
 
 Cost (Release, 1920x1080): three trees growing at once (Neurons, Kelp Forest, Oak) peak at 6,412 segments; CPU
 p99 0.27 ms for the whole step, GPU 0.17 ms average (the line pass).

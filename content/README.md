@@ -20,7 +20,7 @@ reforce's own scene content, laid out like a G-Force scene root (`Packages/`, `T
 - `Controllers/`: DJ controller MIDI maps (faders, crossfader, assign switches, hot cue pads) for deck starts
   (docs/rhythm-design.md; format in src/sync/ControllerMap.hpp).
 - `Categories/Object/`: the object groups (Trees, Pendulums, Curves, Cells, Overlay, Fractals, Arcade, Solids,
-  Puzzles), which the Objects card browses and the group themes select.
+  Puzzles, Landscapes), which the Objects card browses and the group themes select.
 
 ## Naming scenes
 

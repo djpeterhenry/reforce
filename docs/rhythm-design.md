@@ -237,6 +237,15 @@ it is confident (exactly on the grid, with the beat offset), else from the detec
   3:35.6 and Wiley 0:59.3 found, the Wiley stab, Foals 2:59.1 / 5:18.8 and Dusky "Take Me High" 2:51.6 / 3:36.1
   gone; new: Nelly Furtado 2:57.2 and Animal Picnic "XX" 4:15.9 (both phrase starts). Rerun the script after
   analyzing new songs in rekordbox (and reloading their grids from djtools). The visual phrase clock is unchanged.
+- **Chorus starts** (2026-12-09, Peter: "I like this chorus idea"): rekordbox names its phrases (High mood: Intro, Up,
+  Down, Chorus, Outro; Mid and Low: Intro, Verses, Bridge, Chorus, Outro), and 52 of the 75 of Peter's drops on a phrase
+  start are on a Chorus (Up 8, Down 2, Intro 1; Mid songs: Verses 6, Bridge 2, Chorus 2). On a Chorus start the low end
+  may drop on a return short of full (`chorusLevel` .85 x usual instead of the step's 1.0), from 8 beats averaging at
+  most .8 x usual (`chorusFrom`; the step: .6), at 2 x their average (`chorusRatio`). Without `chorusFrom` every Chorus
+  in a full section fired (59 unconfirmed): a kick's half-beat average is well over its bar's. Found: Nelly Furtado
+  "Say It Right" 3:35.3; new to check: Orbital "Are We Here" 2:01.3, 3:39.6, 4:32.5, Solomun "Around" 0:15.6 (all
+  Chorus starts). Ruso "The Word" 1:34.4 stays missed: its bass never dips (drums arrive), and only a rule with no
+  dip at all caught it. The names come with the starts in rekordbox-phrases.json (`kinds`).
 - **4-bar lines from the song's own grid**: drops land only on 4-bar lines. All 45 of Peter's reviewed drops are on
   4-bar lines from hot cue 1 (89 % on 8-bar lines, 58 % on 16-bar lines), against 25 % of all bar lines. Live, the
   lines come from the playing song's grid (`DropInput::gridOrigin`): the deck whose start set the phrase (else the
@@ -293,7 +302,8 @@ drops on the downbeat at 3:04.8, not on the pickup at 3:03.9.
 | + phrase lines; new hits replace drums back | 50 / 56 | 8 | |
 | + beatMean, maxHoldBeats, energy step (22 reviewed songs, 2026-12-08) | 71 / 76 | 12 (4 new to check) | |
 | + off-line drops | 70 / 76 | 14 | |
-| Now (+ rekordbox phrase starts, 2026-12-09) | 72 / 76 | 11 | |
+| + rekordbox phrase starts (2026-12-09) | 72 / 76 | 11 | |
+| Now (+ Chorus starts) | 73 / 76 | 15 (4 new to check) | |
 
 Scoring (Peter, 2026-11-29: "where drums kick in, considering it a drop would be fine"): where the drums kick in
 (found offline from the high band, like the labels) is neutral, and on a reviewed song so are low-end returns he did

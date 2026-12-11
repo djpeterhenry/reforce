@@ -11,7 +11,7 @@ constexpr std::array<const char*, kVarCount> kNames = {
     "END_TIME", "START_TIME", "DT", "X_EXTENTS", "Y_EXTENTS", "WIDTH", "HEIGHT", "PI", "PATH_ID",
     "FADER", "NUM_FFT_BINS", "NUM_SAMPLE_BINS", "XPOS", "YPOS", "MID", "TREBLE", "BEAT", "TEMPO",
     "LINK_ON", "LINK_BPM", "LINK_BEAT", "LINK_PHASE", "SYNC_ON", "SYNC_BPM", "SYNC_BEAT", "SYNC_LOCK",
-    "SYNC_BAR", "SYNC_PHRASE", "SYNC_BUILD", "SYNC_DROP",
+    "SYNC_BAR", "SYNC_PHRASE", "SYNC_BUILD", "SYNC_DROP", "PARAM",
 };
 }  // namespace
 

@@ -5,6 +5,7 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -245,4 +246,45 @@ TEST_CASE("text: karaoke fill, full left of the split and dim right of it") {
     if (const char* path = std::getenv("REFORCE_TEXT_KARAOKE_PNG")) writePngBgra8(path, px.data(), W, H, std::size_t(W * 4));
     out->release();
     q->release();
+}
+
+TEST_CASE("text: the guests' QR code card") {
+    // A white card, the address over the code; modules whole px, black on white, with a quiet zone; the finder
+    // pattern in the code's top left corner (a dark 7 x 7 ring round a light ring and a dark 3 x 3 center).
+    TextBlockSpec spec;
+    spec.qr = "https://djpeterhenry.com/dance";
+    spec.qrModulePx = 6;
+    spec.lines = {{"djpeterhenry.com/dance", 20, true, 0, 0}};
+    const TextImage img = rasterizeQr(spec);
+    REQUIRE(img.width > 0);
+    REQUIRE(img.height > img.width / 2);
+    const int m = 6, quiet = 3 * m;
+    auto px = [&](int x, int y) {  // (B, G, R, A), rows top to bottom
+        const std::size_t i = (std::size_t(y) * std::size_t(img.width) + std::size_t(x)) * 4;
+        return std::array<int, 4>{img.bgra[i], img.bgra[i + 1], img.bgra[i + 2], img.bgra[i + 3]};
+    };
+    // The code: n x n modules at the bottom, centered across, quiet zone below.
+    const int n = 29;  // (version 3: 30 bytes at error correction M)
+    const int x0 = (img.width - n * m) / 2, y0 = img.height - quiet - n * m;
+    auto dark = [&](int mx, int my) { return px(x0 + mx * m + m / 2, y0 + my * m + m / 2)[0] < 60; };
+    for (int k = 0; k < 7; ++k) {
+        CHECK(dark(k, 0));
+        CHECK(dark(0, k));
+        CHECK(dark(k, 6));
+        CHECK(dark(6, k));
+    }
+    CHECK(!dark(1, 1));
+    CHECK(!dark(5, 3));
+    CHECK(dark(3, 3));
+    CHECK(!dark(7, 7));  // (the separator)
+    // Opaque everywhere inside the card, white in the quiet zone; the caption's dark ink above the code.
+    CHECK(px(img.width / 2, img.height - quiet / 2) == std::array<int, 4>{255, 255, 255, 255});
+    CHECK(px(x0 - 2, y0 + 3 * m)[0] == 255);
+    int ink = 0;
+    for (int y = quiet; y < y0 - 2; ++y)
+        for (int x = 0; x < img.width; ++x) ink += px(x, y)[0] < 100;
+    CHECK(ink > 100);
+    // Too long for any QR code: nothing.
+    spec.qr.assign(5000, 'x');
+    CHECK(rasterizeQr(spec).width == 0);
 }

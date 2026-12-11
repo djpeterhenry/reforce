@@ -53,9 +53,11 @@ namespace reforce::engine {
 // Shatter: a glass pane over the frame that cracks and shatters (engine/Shatter, render/ShatterPipeline; docs/3d-design.md
 // "Shatter"): no mesh.
 // Kaleido: the visuals through a kaleidoscope (engine/Kaleido, render/KaleidoPipeline; docs/kaleidoscope.md): no mesh.
+// Terrain: an endless low-poly landscape flown through (engine/Terrain, render/TerrainPipeline; docs/terrain-design.md):
+// no mesh (its chunks stream in).
 enum class MeshKind {
     Tetrahedron, Cube, Octahedron, Dodecahedron, Icosahedron, Sphere, Torus, Prism, Rubik, Fifteen, Labyrinth, Knight,
-    Soma, Jigsaw, Model, Rain, Fractal, Hanoi, Bubbles, Shatter, Kaleido
+    Soma, Jigsaw, Model, Rain, Fractal, Hanoi, Bubbles, Shatter, Kaleido, Terrain
 };
 // The puzzles (rubik, fifteen, labyrinth, soma): drawn in their own colors (engine/StickerColors, engine/PieceColors,
 // the colorize pass's color overlay).

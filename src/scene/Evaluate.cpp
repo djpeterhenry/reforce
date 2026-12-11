@@ -884,6 +884,7 @@ void setSyncVars(expr::EvalContext& ctx, const SyncInput& s) {
     ctx.set(Var::SYNC_PHRASE, s.phrase);
     ctx.set(Var::SYNC_BUILD, s.build);
     ctx.set(Var::SYNC_DROP, s.drop);
+    ctx.set(Var::PARAM, s.param);
 }
 
 SpriteInstance::SpriteInstance(const CompiledConfig& cfg, const Environment& env) : ConfigInstance(cfg, env) {

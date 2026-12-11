@@ -40,6 +40,8 @@ add_library(reforce_engine STATIC
     src/engine/Jigsaw.cpp
     src/engine/Shatter.cpp
     src/engine/Kaleido.cpp
+    src/engine/Terrain.cpp
+    src/engine/TerrainStream.cpp
     src/engine/StickerColors.cpp
     src/engine/TreeGrowth.cpp
     src/engine/MandelDive.cpp
@@ -64,11 +66,13 @@ add_library(reforce_engine STATIC
     src/engine/StageFx.cpp
     src/engine/Drone.cpp
     src/engine/Vip.cpp
+    src/engine/BottleService.cpp
     src/engine/Themes.cpp
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
     src/engine/Body.cpp
     src/engine/Say.cpp
+    src/engine/HeartMeter.cpp
     src/engine/LightsSettings.cpp
 )
 target_include_directories(reforce_engine PUBLIC src)
@@ -87,13 +91,19 @@ target_sources(reforce_render PRIVATE
     src/render/BubblePipeline.cpp
     src/render/ShatterPipeline.cpp
     src/render/KaleidoPipeline.cpp
+    src/render/TerrainPipeline.cpp
     src/render/FractalPipeline.cpp
     src/render/Downsample.cpp
     src/render/DancerPipeline.cpp
     src/render/FieldPipeline.cpp
     src/render/ImageFiles.cpp
     src/render/TextOverlay.cpp
+    src/render/HeartMeterPipeline.cpp
 )
+# The guests' QR code card (TextOverlay rasterizeQr): Nayuki's QR Code generator (MIT), vendored as is.
+add_library(qrcodegen STATIC third_party/qrcodegen/qrcodegen.cpp)
+target_include_directories(qrcodegen PUBLIC third_party/qrcodegen)
+target_link_libraries(reforce_render PRIVATE qrcodegen)
 target_link_libraries(reforce_render PUBLIC reforce_engine "-framework ImageIO" "-framework CoreGraphics" "-framework CoreText")
 
 target_sources(reforce PRIVATE
@@ -105,6 +115,8 @@ target_sources(reforce PRIVATE
     src/app/Visualizer.cpp
     src/app/VisualizerDancers.cpp
     src/app/VisualizerVip.cpp
+    src/app/VisualizerBottles.cpp
+    src/app/VisualizerHeartMeter.cpp
     src/app/VisualizerLayers.cpp
     src/app/VisualizerOrganics.cpp
     src/app/VisualizerRhythm.cpp
@@ -144,6 +156,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_jigsaw.cpp
         tests/test_engine_shatter.cpp
         tests/test_engine_kaleido.cpp
+        tests/test_engine_terrain.cpp
         tests/test_engine_infinity.cpp
         tests/test_engine_organics.cpp
         tests/test_engine_mandel.cpp
@@ -166,9 +179,11 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_audioflash.cpp
         tests/test_engine_drone.cpp
         tests/test_engine_vip.cpp
+        tests/test_engine_bottles.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
         tests/test_engine_say.cpp
+        tests/test_engine_heartmeter.cpp
         tests/test_hotkeys.cpp
         tests/test_packaging.cpp
         tests/test_perf.cpp
@@ -299,7 +314,7 @@ target_compile_options(reforce-line-lab PRIVATE ${REFORCE_WARNINGS})
 target_link_libraries(reforce-line-lab PRIVATE reforce_render)
 if(REFORCE_BUILD_TESTS)
     add_executable(reforce_render_tests tests/test_main_render.cpp tests/test_render_lines.cpp tests/test_render_look.cpp
-        tests/test_render_solids.cpp tests/test_render_jigsaw.cpp tests/test_render_rain.cpp tests/test_render_hanoi.cpp tests/test_render_bubbles.cpp tests/test_render_shatter.cpp tests/test_render_kaleido.cpp tests/test_render_models.cpp tests/test_render_fractals.cpp tests/test_render_edges.cpp tests/test_render_fields.cpp tests/test_render_dancers.cpp tests/test_render_text.cpp)
+        tests/test_render_solids.cpp tests/test_render_jigsaw.cpp tests/test_render_rain.cpp tests/test_render_hanoi.cpp tests/test_render_bubbles.cpp tests/test_render_shatter.cpp tests/test_render_kaleido.cpp tests/test_render_models.cpp tests/test_render_terrain.cpp tests/test_render_fractals.cpp tests/test_render_edges.cpp tests/test_render_fields.cpp tests/test_render_dancers.cpp tests/test_render_text.cpp tests/test_render_heartmeter.cpp)
     target_compile_options(reforce_render_tests PRIVATE ${REFORCE_WARNINGS})
     target_link_libraries(reforce_render_tests PRIVATE reforce_render doctest::doctest)
     target_compile_definitions(reforce_render_tests PRIVATE REFORCE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

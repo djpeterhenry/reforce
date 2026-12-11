@@ -1738,8 +1738,8 @@ std::optional<std::uint32_t> parseDropLooks(std::string_view list) {
             int found = -1;
             for (int i = 0; i < kDropLookCount; ++i)
                 if (name == kDropLookNames[i]) found = i;
-            if (found >= 0) mask |= 1u << found;
-            else if (name != "prism" && name != "co2" && name != "sparks") return std::nullopt;  // old looks (2026-12-06)
+            if (found < 0) return std::nullopt;
+            mask |= 1u << found;
         }
         at = comma + 1;
     }

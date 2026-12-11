@@ -100,7 +100,7 @@ void Visualizer::stepBeatClock(double t, const audio::AudioFrame* audio) {
         din.nbands = int(audio->bands.size());
     }
     if (ps.on && (ps.how == "deck" || ps.aligned)) din.phraseOrigin = ps.origin;
-    din.gridOrigin = songGridOrigin(s, &din.startsOnly);
+    din.gridOrigin = songGridOrigin(s, &din.startsOnly, &din.chorus);
     drop_.update(beatClockDt_, s, din);
     if (drop_.dropped() && drop_.byHand()) {
         // By hand: everything a heard drop does, but not a phrase hint (a tap is rarely on the line) and not in the
@@ -199,13 +199,14 @@ int Visualizer::songDeck() const {
     return d;
 }
 
-double Visualizer::songGridOrigin(const sync::BeatClockState& s, bool* startsOnly) const {
+double Visualizer::songGridOrigin(const sync::BeatClockState& s, bool* startsOnly, bool* chorus) const {
     // The playing song's own 4-bar lines, as a beat-clock beat: the deck whose start set the phrase (else the master
     // deck), its grid beat now (rkbx_link; a multiple of 16 on every 4-bar line from hot cue 1, as djtools builds the
     // grid), shifted to the bar of the last marked phrase restart it has passed. NaN without a playing deck on a grid.
     // A song with rekordbox phrase starts (~/reforce/rekordbox-phrases.json): the bar of the last start or marked
     // restart it has passed (hot cue 1 before the first), and *startsOnly: drops land only there.
     if (startsOnly) *startsOnly = false;
+    if (chorus) *chorus = false;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     if (!deckFeed_ || !deckFeed_->rkbxActive() || s.source == sync::BeatSource::None || !s.bars) return nan;
     const int d = songDeck();
@@ -228,6 +229,9 @@ double Visualizer::songGridOrigin(const sync::BeatClockState& s, bool* startsOnl
                     if (r <= pos + 0.05) last = std::max(last, r);
         if (last > -1e300) anchor = 4.0 * std::round((gridNow - (pos - last) * f.originalBpm / 60.0) / 4.0);
         if (ps && startsOnly) *startsOnly = true;
+        if (ps && chorus)
+            if (const std::vector<double>* cs = rekordboxPhrases_->findChorus(track.artist, track.title))
+                *chorus = std::any_of(cs->begin(), cs->end(), [&](double c) { return std::abs(c - last) < 1e-3; });
     }
     return std::round(s.beat - (gridNow - anchor));
 }
@@ -379,6 +383,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
     } else if (key == "dancevip") {  // ID (the panel), NAME or #N, then =on|off|auto: into the VIP or out (Vip.hpp)
         if (std::string err = setDancerVip(value); !err.empty()) return err;
+    } else if (key == "dancebottle") {  // ID (the panel), NAME or #N, then =vodka|tequila|scotch: bottle service
+        if (std::string err = orderBottle(value); !err.empty()) return err;
     } else if (key == "dancebust") {  // ID (the panel), NAME or #N: that dancer busts a move
         engine::DancerRun* who = nullptr;
         int n = 0;
@@ -409,6 +415,27 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             if (!who) return "danceheart: no dancer \"" + value + "\" on stage";
         }
         queueHearts(who, who && heartFromVip(who->spec().guestId, who));
+        // The meter: the panel's ♥ by a dancer counts as that dancer's guest (or the dancer); "any" as the panel's.
+        heartMeterAdd(!who ? std::string("panel") : !who->spec().guestId.empty() ? who->spec().guestId
+                                                                                 : "dancer:" + std::to_string(who->seed()),
+                      std::max(0.0, heartMeterT_));
+    } else if (key == "guestqr") {
+        guestQr_ = value == "on" || value == "1";
+        rlog("[reforce] guest page QR code %s\n", guestQr_ ? "on" : "off");
+    } else if (key == "heartmeter") {
+        heartMeterOn_ = value == "on" || value == "1";
+        if (!heartMeterOn_) heartMeter_.reset();
+        rlog("[reforce] heart meter %s\n", heartMeterOn_ ? "on" : "off");
+    } else if (key == "heartmetershow") {
+        heartMeterShow_ = engine::heartmeter::parseDisplay(value).value_or(engine::heartmeter::Display::Fade);
+        rlog("[reforce] heart meter shows %s\n",
+             heartMeterShow_ == engine::heartmeter::Display::Always ? "always" : "from the first heart until empty");
+    } else if (key == "heartmeterneed") {
+        heartMeter_.setNeed(int(std::lround(num)));
+        rlog("[reforce] heart meter: %d hearts fill it\n", heartMeter_.need());
+    } else if (key == "heartmeterreward") {
+        heartMeterPick_ = engine::heartmeter::parseRewardPick(value).value_or(engine::heartmeter::RewardPick::Auto);
+        rlog("[reforce] heart meter brings: %s\n", engine::heartmeter::rewardPickName(heartMeterPick_));
     } else if (key == "heartstyle") {  // gem | soap | random: what a guest's heart sends (saved; those in flight finish)
         heartStyle_ = value;
     } else if (key == "guestsblocked") {
@@ -447,10 +474,12 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "mirrorball") {
         // The floor's special moments (engine/StageFx): the mirror ball comes down / goes back up.
         ball_.set(value == "on" || value == "1");
+        heartBallUntil_ = -1;  // (by hand: the DJ's, not the heart meter's)
         rlog("[reforce] mirror ball %s\n", ball_.wanted() ? "coming down" : "going up");
     } else if (key == "drone") {
         // The camera drone (engine/Drone): flies in / flies off.
         drone_.set(value == "on" || value == "1");
+        heartDroneUntil_ = -1;  // (by hand: the DJ's, not the heart meter's)
         rlog("[reforce] drone %s\n", drone_.wanted() ? "taking off" : "flying off");
     } else if (key == "droneswap") {
         // Swap the views: the drone's view is the frame, the stage camera's in the picture (session only).
@@ -507,17 +536,6 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
     } else if (key == "dropflames") {
         if (const auto f = engine::stagefx::parseDropFlames(value)) dropFlames_ = *f;
         rlog("[reforce] flames on drops: %s\n", engine::stagefx::dropFlamesName(dropFlames_));
-    } else if (key == "co2drops" || key == "sparkdrops" || key == "pyrodrops") {
-        // (Before the drop looks: each on drops or not. Now they tick or untick that one look; pyrodrops also sets the
-        // flames to every drop or off.)
-        using engine::stagefx::DropLook;
-        // co2drops and sparkdrops: CO2 + sparks (the looks by themselves went 2026-12-06).
-        const DropLook l = key == "pyrodrops" ? DropLook::Flames : DropLook::Co2Sparks;
-        const bool on = value == "on" || value == "1";
-        if (on) dropLooks_ |= 1u << int(l);
-        else dropLooks_ &= ~(1u << int(l));
-        if (key == "pyrodrops") dropFlames_ = on ? engine::stagefx::DropFlames::Every : engine::stagefx::DropFlames::Off;
-        rlog("[reforce] on drops: %s\n", engine::stagefx::dropLooksText(dropLooks_).c_str());
     } else if (key == "bubbles") {
         bubbleMachine_ = value == "on" || value == "1";
         rlog("[reforce] bubble machine %s\n", bubbleMachine_ ? "on" : "off");
@@ -706,6 +724,13 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
     r.guestHeartStyle = heartStyle_;
+    r.guestQr = guestQr_;
+    r.heartMeter = heartMeterOn_;
+    r.heartMeterShow = engine::heartmeter::displayName(heartMeterShow_);
+    r.heartMeterNeed = heartMeter_.need();
+    r.heartMeterReward = engine::heartmeter::rewardPickName(heartMeterPick_);
+    r.heartMeterHearts = heartMeter_.hearts();
+    r.heartMeterCooldown = heartMeter_.cooldownLeft(std::max(0.0, heartMeterT_));
     r.guestStatus = !guestsOn_            ? std::string()
                     : guestsUrl_.empty()  ? "no guest service set (reforce.Guests.Url)"
                     : guestFeed_          ? guestFeed_->status()
@@ -834,12 +859,40 @@ std::string Visualizer::beatSummary() const {
     return b;
 }
 
+void Visualizer::setObjectParam(double t, double value) {
+    (void)t;
+    objParam_ = objParamFrom_ = objParamTo_ = std::clamp(std::isfinite(value) ? value : 0.0, 0.0, 1.0);
+    objParamT0_ = -1;
+}
+
+void Visualizer::sweepObjectParam(double t, double seconds) {
+    // To the other end from where it is now (or where it is heading, mid-sweep: back the other way).
+    objParamFrom_ = objParam_;
+    objParamTo_ = objParamT0_ >= 0 ? (objParamTo_ < 0.5 ? 1.0 : 0.0) : (objParam_ < 0.5 ? 1.0 : 0.0);
+    const double full = seconds >= 0 && std::isfinite(seconds) ? seconds : kObjectParamSweep;
+    objParamDur_ = full * std::fabs(objParamTo_ - objParamFrom_);  // a part of the way takes a part of the time
+    objParamT0_ = t;
+    if (objParamDur_ <= 0) {
+        objParam_ = objParamTo_;
+        objParamT0_ = -1;
+    }
+}
+
+void Visualizer::stepObjectParam(double t) {
+    if (objParamT0_ < 0) return;
+    const double p = std::clamp((t - objParamT0_) / objParamDur_, 0.0, 1.0);
+    const double s = p * p * p * (p * (6 * p - 15) + 10);
+    objParam_ = objParamFrom_ + (objParamTo_ - objParamFrom_) * s;
+    if (p >= 1) objParamT0_ = -1;
+}
+
 scene::SyncInput Visualizer::syncInput() const {
     const sync::BeatClockState& s = beatClock_.state();
     scene::SyncInput in;
     // A drop without a beat clock too (Peter 2026-12-05: Drop! with rekordbox not playing yet set off nothing on the
     // stage): the drop detector keeps a clock of its own, and the Director's scene switch (takeDrop) already took
     // those drops; now the stage's drop looks, lasers on drops, the dancers and SYNC_DROP do as well.
+    in.param = objParam_;
     if (s.source == sync::BeatSource::None) {
         in.drop = drop_.state().drop;
         return in;
@@ -917,6 +970,31 @@ void Visualizer::encodeNowPlaying(MTL::CommandBuffer* cmd, MTL::Texture* output)
         d[1].y = H - pad - (mh > 0 ? mh + 48 * s : 0) - vh;
     }
     text_->encode(cmd, output, d, 2, npShadow_, dt);
+}
+
+void Visualizer::encodeGuestQr(MTL::CommandBuffer* cmd, MTL::Texture* output) {
+    // Upper left, 20 px in at 1080p (below now playing when that is in the upper left too). The code about 17 % of the
+    // frame's height (29 modules, 6 px each at 1080p: readable from a phone at a stream's size), whole px each so it
+    // stays crisp; the address over it, bold.
+    if (!qrText_ || !output || qrAlpha_ <= 0) return;  // (qrAlpha_: faded in and out by step)
+    const double H = double(output->height());
+    const int module = std::max(2, int(std::lround(H / 180.0)));
+    render::TextBlockSpec spec;
+    spec.qr = std::string("https://") + kGuestUrl;
+    spec.qrModulePx = module;
+    spec.lines = {{kGuestUrl, 3.4 * module, true, 0, 0}};
+    qrText_->set(0, spec);
+    qrText_->adoptReady();
+    if (qrText_->width(0) <= 0) return;
+    double y = std::round(20.0 * H / 1080.0);
+    if (nowPlayingCorner_ == "tl" && npMain_.alpha > 0 && text_) y += text_->height(0) + std::round(24.0 * H / 1080.0);
+    render::TextOverlay::Draw d;
+    d.slot = 0;
+    d.image = true;
+    d.opacity = qrAlpha_;
+    d.x = std::round(20.0 * H / 1080.0);
+    d.y = y;
+    qrText_->encode(cmd, output, &d, 1);
 }
 
 void Visualizer::setDeckFeed(sync::DeckFeed* feed) {

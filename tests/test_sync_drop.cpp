@@ -435,6 +435,45 @@ TEST_CASE("drop: with the song's phrase starts (startsOnly), drops land only on 
     CHECK(t < 96.75);
 }
 
+TEST_CASE("drop: a Chorus start drops on a return short of full from a quieter stretch (chorus)") {
+    // Full, then 2 bars at `quiet`, then back at `back` on the phrase start at beat 72 (no breakdown: not that deep).
+    auto run = [](double quiet, double back, bool chorus, double level = 0.85) {
+        DropConfig cfg;
+        cfg.chorusLevel = level;
+        cfg.stepFrom = 0;           // only the Chorus rule: no energy step ...
+        cfg.breakdownLevel = 0.3;   // ... and no breakdown
+        DropDetector d(cfg);
+        reforce::expr::Pcg32 rng(23);
+        const double dt = 1.0 / 60.0, perStep = 128.0 / 60.0 * dt;
+        double beat = 0, firedAt = -1;
+        auto go = [&](double until, double lv) {
+            for (; beat < until; beat += perStep) {
+                DropInput in;
+                in.low = bassAt(beat, lv, rng);
+                in.gridOrigin = beat >= 72 ? 72.0 : 0.0;
+                in.startsOnly = true;
+                in.chorus = chorus && beat >= 72;
+                d.update(dt, clockAt(beat), in);
+                if (d.dropped() && firedAt < 0) firedAt = beat;
+            }
+        };
+        go(64, 1.0);
+        go(72, quiet);
+        go(96, back);
+        return firedAt;
+    };
+    // Back to .9 from .4: a Chorus start drops ...
+    const double t = run(0.4, 0.9, true);
+    CHECK(t >= 72.0);
+    CHECK(t < 72.75);
+    // ... any other phrase start does not (the step wants it back to full), nor does chorusLevel 0 ...
+    CHECK(run(0.4, 0.9, false) < 0);
+    CHECK(run(0.4, 0.9, true, 0.0) < 0);
+    // ... nor a Chorus in a full section, or after one barely quieter.
+    CHECK(run(1.0, 1.0, true) < 0);
+    CHECK(run(0.85, 1.0, true) < 0);
+}
+
 TEST_CASE("drop: bass slamming back in at 80 % of usual drops on that downbeat (beatMean)") {
     for (const double bm : {0.7, 0.0}) {
         DropConfig cfg;

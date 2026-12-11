@@ -359,7 +359,7 @@ command `videoset:spritecolor:over|off`.
 ## Objects: 3D solids and organics (one layer)
 
 Since 2026-11-22 (Peter) the 3D solids and the organics are one layer, **Objects**: one control panel card, one
-library browsed by group (Trees, Pendulums, Curves, Cells, Overlay, Fractals, Arcade, Solids, Puzzles;
+library browsed by group (Trees, Pendulums, Curves, Cells, Overlay, Fractals, Arcade, Solids, Puzzles, Landscapes;
 `content/Categories/Object/`), one slideshow timer, one duration and one "at a time" count. Underneath each scene file
 is still a solid (`reforce.Solid.package`, drawn by the 3D solid pipeline, can sit on top with `Over` / `Glas` /
 EPen) or an organic (`reforce.Organic.package`, drawn into the feedback); the two sections below describe them.
@@ -373,11 +373,11 @@ EPen) or an organic (`reforce.Organic.package`, drawn into the feedback); the tw
   expressions read `BEAT`, `TEMPO`, `LINK_*` or `SYNC_*` (engine/ObjectBeat). Its hold in bars (`PBar`) doesn't count.
 - **Commands:** `switch:object:NAME`, `next:object`, `kill:object`, `interval:object:SEC`, `life:object:SEC`.
 - **Start lines:** an object with `SBar=N` starts from the slideshow only on a line every N bars of the phrase clock
-  (Lightning: 8, so its first strike is on an 8-bar line); started by hand it starts at once. Without a beat clock it
+  (Jigsaw: 8); started by hand it starts at once. Without a beat clock it
   never waits.
 - **Lengths** (Peter 2026-12-06: normalized): every object in the slideshow lasts about a minute: those with `PBar`
-  32 bars (two phrases; 64 s at 120 BPM, plus the fades), the rest `Object.Duration`; Lightning alone is 16 bars
-  (8 strikes, Peter 2026-12-06). The Solid / Organic "ended
+  32 bars (two phrases; 64 s at 120 BPM, plus the fades), the rest `Object.Duration`. Exception: the Terrain flights
+  last 96 bars (six phrases, about 3 minutes at 120-128 BPM; Peter 2026-12-10), whatever `Object.Duration`. The Solid / Organic "ended
   after N s" log line gives each one's length.
 - **One at a time:** `reforce.Object.MaxLive` (1) objects at full strength: a new one, solid or organic, fades the
   oldest out under it, and a slideshow start waits until the live one begins its fade-out, so a long one (`PBar`) is
@@ -438,10 +438,22 @@ lock; also in WaveShapes, Particles and Sprites). Ours are committed in `content
 | Sierpinski Apex | an endless zoom onto the tip of a Sierpinski pyramid from outside: every 2 bars twice as close and a third of the way round, which is exactly where it started, so it loops on the bar line with no seam (docs/3d-design.md "Fractal zoom"). Surges after each bar line, glows on the beats, rushes in at a drop, slows in a build |
 | Sierpinski Vortex | the same kind of endless zoom, spiralling into the gaps of a Sierpinski tetrahedron: every 4 bars four times as close and a third of a turn |
 | Menger Tunnels | an endless flight down the tunnels of a Menger sponge: every 4 bars nine times as close |
+| (Terrain Flight) | not in the slideshow (parentheses), by hand only: a flight through an endless low-poly landscape (docs/terrain-design.md; group Landscapes): flat-shaded green hills, forests, rock and snowy peaks, a river winding down the valley through lakes, side streams in their own valleys; high over the valley, climbing over what is in the way and banking into the turns. The speed swells with the music's energy, a new framing every phrase, a lean on every bar, the sun and the water's glints lift on the beats and the trees bob; a build slows it and rises for a view, a drop rushes it low and fast. A new world each start, under its own sky |
+| (Terrain River Run) | by hand only: the same low along the river, through the bends, with more lakes and forest |
+| Terrain Drift Neon | neon, drifting slowly between the overview and the river and back (`Path drift`); the Objects card's **Param** (slider or **⇄ Sweep**) sweeps it to the palette look, a front of light coming in from the horizon |
+| Terrain Drift Palette | the same in the palette look; **Param** sweeps it to neon |
+| (Terrain Neon) | by hand only: synthwave: dark facets under glowing magenta and cyan edges (tinted by the ColorMap), a striped sun and stars, a little lower |
+| (Terrain Palette) | by hand only: every kind of ground in a color of the ColorMap, no sky of its own: the visuals show only in the sky; the land is opaque and fades into a haze of the map's colors that thins out just above the horizon. All the terrains have `ColorKey 0`: the camera backdrop and the Syphon alpha never show through the land (Palette: the sky is keyed like the visuals) |
+| (Terrain River Neon) | by hand only: the river run in the neon look (Peter 2026-12-10: "I really like the river run viewpoint") |
+| (Terrain River Palette) | by hand only: the river run in the palette look, the visuals as the sky |
+
+**Param:** the Objects card's **Param** slider (0..1) and **⇄ Sweep** (to the other end over 8 s; again mid-way
+turns it back) are one generic knob for the objects (`PARAM` in a scene; `objparam:0.5`, `objparam:sweep[:SECONDS]`
+from the command line or `POST /api/command`). Not saved: 0 at launch. So far only the drift terrains use it.
 
 **Starting them:** as Objects (above): the **Objects** card, `switch:object:NAME`, or the `Objects: Solids` /
 `Objects: Puzzles` themes, which start one every ~30 s (the rain, bubble and shatter scenes are in the Overlay group, `Objects: Overlay`; the three
-fractal zooms in the Fractals group, `Objects: Fractals`).
+fractal zooms in the Fractals group, `Objects: Fractals`; the Terrain flights in the Landscapes group, `Objects: Landscapes`).
 
 ```sh
 curl -s -X POST -H 'Content-Type: application/json' localhost:8411/api/command -d '{"layer":"object","action":"switch","config":"Icosahedron Drift"}'
@@ -517,7 +529,6 @@ committed in `content/Packages/reforce.Organic.package/`:
 | Organic | What it does |
 |---|---|
 | Oak | a trunk from the bottom into a wide crown, growth surging on the beat, leafing out as it grows (leaves unfurling over a bar, fluttering on the beat, falling at the end), swaying over and back every 4 beats about its base |
-| Lightning | a strike on every other bar line for 16 bars, each from a new point on the top edge: forks down in half a beat, flashes, flickers away |
 | Neurons | five cells grow dendrites into each other; on every beat one fires, a pulse running out to flash the tips on the next beat, cascading to the neuron it touches; every bar line a lead neuron starts a new wave with a stronger pulse, every phrase line they all fire together and the network rewires (a third of the side branches wither back, new ones grow elsewhere); a drop fires them all hardest. Two phrases long |
 | Kelp Forest | seven stalks rise from the sea floor and wave in the current |
 | Radial Bloom | branches out in every direction from the center, slowly turning, shivering outwards on every beat (harder on the bar line and a drop); buds on the bar line |
@@ -620,7 +631,14 @@ left on a red carpet, with brass posts, velvet ropes and a neon VIP sign, that c
 when the last one leaves; a bouncer in a black suit and shades mans the gate, unhooking the rope, holding it open while
 people pass and hooking it back; lit while in or on the way in, a dashed edge while walking through the gate;
 `beatset dancevip ID|NAME|#N=on|off|auto`, no `=`: toggle, auto: back to the guest's own choice; stream guests have
-"Go VIP" on the guest page; it grows with the crowd, up to 9 inside, then the bouncer keeps the rope closed and a short line waits while the rest dance on the main floor until there is room; docs/dancers-design.md "VIP section"), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
+"Go VIP" on the guest page; it grows with the crowd, up to 9 inside, then the bouncer keeps the rope closed and a short line waits while the rest dance on the main floor until there is room; docs/dancers-design.md "VIP section"), **Bottle…** on each dancer in the VIP (pick
+Vodka, Tequila or Scotch: bottle service, as a guest in the VIP orders it on the guest page; two servers in black
+cocktail dresses walk in from the left edge, one holding the bottle up, one with a lit sparkler held up in each hand, set it on a high
+table in the VIP's back left corner, the sparklers burn out and they walk off; the bottle stays on the table 5 minutes
+(engine::vip::kBottleStaySeconds), at most 3 on it, and goes with the VIP when it closes; orders while one is being
+served wait their turn, up to 3; a tall frosted vodka bottle with a blue label, a squat amber tequila bottle with a
+cork, a flat dark scotch decanter with a black and gold label; `beatset dancebottle ID|NAME|#N=vodka|tequila|scotch`,
+no `=`: vodka; docs/dancers-design.md "Bottle service"), **Confetti** and **Balloons** drop them over the whole floor, wall to front (2400 confetti or 44 balloons a drop;
 confetti lands on the floor and stays, feet kick it up; balloons float down and the dancers knock them around; `beatset confetti drop`, `beatset balloons drop`, or a count) and **Clear**
 sweeps the confetti and pops the balloons and bubbles (`beatset partyclear`; docs/dancers-design.md "Confetti and balloons"),
 **Bubbles** (bubble machines just off both sides blow soap bubbles across the floor; they drift and sink and pop when a
@@ -672,16 +690,29 @@ with cold sparks for 2 bars; none lit: no CO₂); **Flames** on top, **Off**, **
 the same one twice running while another is lit; the last drop's picks have a dot. Lighting a flame look while the flames
 are off sets them to 1 in 3; turning the flames on with none lit lights all three. CO₂ blast and flames off to start; the
 prism is the Lasers card's Prism; `reforce.Dancer.DropLooks`, `beatset droplooks
-none|all|co2sparks,co2chase,flames,flamechase,flamewave` (the old "co2", "sparks" and "prism" are skipped);
+none|all|co2sparks,co2chase,flames,flamechase,flamewave`;
 `reforce.Dancer.DropFlames`, `beatset dropflames off|sometimes|every` (not saved yet: sometimes if the saved looks have a
-flame look, else off); the older `beatset co2drops|sparkdrops|pyrodrops on|off` light or unlight CO₂ + sparks or Flames
-(pyrodrops also sets the flames to every drop or off), not saved),
+flame look, else off)),
 **♥** on each dancer in the list (three hearts float up from over them, 0.3 s apart, as when a guest taps
 "Send a heart" on the guest page; `beatset danceheart ID|NAME|#N|any`, any: from the lower right corner), **Guests'
 hearts** (what a heart is, Peter 2026-12-05: **Gems**, small faceted ruby hearts that turn and sparkle, swell on every
 beat and fade out after 24 beats, a VIP's diamond hearts; or **Soap bubbles**, the soap-bubble hearts that pop as
 before; `reforce.Guests.HeartStyle` gem | soap | random (each send all gems or all soap hearts, at random), gem to start; `beatset heartstyle gem|soap|random`; hearts already in the air
-finish as they are; [guests.md](guests.md)), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
+finish as they are; [guests.md](guests.md)), **Guest page: QR code** (Peter 2026-12-09: a white card in the upper
+left corner, the address djpeterhenry.com/dance in bold over a QR code to https://djpeterhenry.com/dance, so viewers can
+scan it off the stream; the code about 17 % of the frame's height, whole px a module (6 at 1080p: decodes from a 1080p
+or 720p frame), below now playing when that is in the upper left too; fades in and out over .5 s;
+`reforce.Guests.Qr`, off to start; `beatset guestqr on|off`; Nayuki's QR Code generator, MIT, in
+third_party/qrcodegen), **Heart meter** (Peter 2026-12-09: a glowing ruby heart in the lower right
+corner, above the drone's picture while that shows, that fills with the guests' hearts while someone is dancing and drains
+a heart's worth every 20 s; one guest's hearts count at most 2 in 30 s (with 6 to fill; 3 with only 2 dancers on stage, all 6 with 1); full, it brings the mirror ball or the drone for a minute,
+whichever isn't out, both out a confetti drop and cold sparks, then cools down 30 s, silver meanwhile; **Off**, **On a
+heart** (it shows from the first heart and fades out once empty) or **Always** (all the time while someone dances);
+**Hearts to fill** 3-30, 6 to start; **Brings** Ball or drone (they take turns, the ball first) | Mirror ball | Drone;
+turning the ball or the drone on or off by hand makes it yours again (it stays); the panel's ♥ by a dancer counts as that
+dancer's guest; `reforce.Guests.HeartMeter` (on to start), `.HeartMeterShow` fade|always, `.HeartMeterNeed`,
+`.HeartMeterReward` auto|ball|drone; `beatset heartmeter on|off`, `heartmetershow`, `heartmeterneed`, `heartmeterreward`;
+[dancers-design.md](dancers-design.md) "The heart meter"), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);
 Hide dancers (beatset `dancehide`, not saved) fades the stage out while it keeps going;
@@ -727,6 +758,10 @@ line showing the phrase status, and stays as you left it; Now playing and Lyrics
   `~/reforce/rekordbox-phrases.json`, which reforce rereads when it changes, with only the songs whose phrases sit on
   your grid (rekordbox found them on its own); after the first run it reads only the songs that changed (about a
   second). Needs pyrekordbox (`python3.11 -m pip install pyrekordbox`).
+  rekordbox keeps phrases as beat numbers on the grid it analyzed, so after the reload it draws them shifted on songs
+  whose djtools grid starts on another beat (La Tromba: 4 bars late). `tools/drop_review/rekordbox_phrase_shift.py
+  --song "ARTIST - TITLE"` (or `--all`) shows which; with `--write` (rekordbox closed) it renumbers them on your grid,
+  backing up each file to `~/reforce/drops/rekordbox-backup/`; then run `rekordbox_phrases.py` again.
 - **Slideshow changes / Manual switches / New particles, sprites, solids, organics on**: off, beat, bar or phrase
   (`reforce.Link.Quantize`, `.QuantizeManual`, `reforce.Quantize.Spawn`).
 - **Kick zoom**: the FlowField pushes out (and turns) for a moment on every beat (`reforce.Kick.Zoom`, `.Rotate`,
@@ -898,7 +933,7 @@ their own.
 |---|---|---|
 | `reforce.Video.BeatSync` | 1 | movies with a `BPM` play beat-synced, sprites and color layer (panel toggle, saved) |
 | `reforce.BeatClock.Source` | `auto` | `auto` (Link, else audio) / `link` / `audio` / `off` |
-| `reforce.BeatClock.AudioOffsetMs` | 0 | audio onset detection latency (+ = the audio clock's beats earlier) |
+| `reforce.BeatClock.AudioOffsetMs` | 10 | the beat detector's own delay: it hears a kick about 10 ms after it is in the audio (measured, docs/beat-detection.md), so the beats it finds are moved this much earlier. A correction, not a taste nudge (that is `OffsetMs`); leave it at 10 |
 | `reforce.BeatClock.OffsetMs` | 0 | beats this much earlier (−200..500 ms), for audio / display latency: Link sampled ahead, the audio clock's count shifted. Top bar **Beat ‹ ›** nudge (5 ms, Shift 1 ms, double-click 0), saved |
 | `reforce.BeatClock.SteadyTempo` | 1 | audio tempo and beat lock assume a steady tempo (breakdowns hold it); read at startup |
 

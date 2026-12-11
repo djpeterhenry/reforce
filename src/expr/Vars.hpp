@@ -35,6 +35,9 @@ enum class Var : std::uint8_t {
     SYNC_BAR, SYNC_PHRASE,
     // reforce extensions: breakdowns and drops (sync/DropDetector.hpp; PLAN 5O.5)
     SYNC_BUILD, SYNC_DROP,
+    // reforce extension: the objects' parameter, 0..1, set from the control panel (Peter 2026-12-10; first used by the
+    // terrain's look sweep)
+    PARAM,
     Count
 };
 

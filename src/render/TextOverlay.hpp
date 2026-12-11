@@ -47,6 +47,11 @@ struct TextBlockSpec {
     // A bubble's tail: where its tip is across the box, 0..1 (0.5 = the bottom center, pointing straight down;
     // towards a side it leans out that way). The tip's x (px from the image's left) is the image's only span.
     double tail = 0.5;
+    // A QR code card (the guests' link, Peter 2026-12-09): non-empty = the text it encodes. A white rounded card with
+    // the first line's text (dark, centered) over the code, each module qrModulePx (whole px: crisp when drawn at
+    // whole px, scale 1); a quiet zone of 3 modules. A color image (draw with Draw::image).
+    std::string qr;
+    int qrModulePx = 6;
     bool operator==(const TextBlockSpec& o) const;
 };
 
@@ -62,6 +67,8 @@ struct TextImage {
 TextImage rasterizeText(const TextBlockSpec& spec);
 // A speech bubble (TextBlockSpec::bubble): premultiplied BGRA in full color, inset 0.
 TextImage rasterizeBubble(const TextBlockSpec& spec);
+// A QR code card (TextBlockSpec::qr): premultiplied BGRA, inset 0; 0 x 0 when the text doesn't fit a QR code.
+TextImage rasterizeQr(const TextBlockSpec& spec);
 
 struct TextShadow {
     double strength = 0;    // 0..1; 0 = off

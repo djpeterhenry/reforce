@@ -13,6 +13,7 @@
 #include "engine/Perf.hpp"
 #include "render/GpuPoison.hpp"
 #include "render/ShaderCompiler.hpp"
+#include "qrcodegen.hpp"
 
 namespace reforce::render {
 
@@ -110,7 +111,8 @@ CTLineRef makeLine(const std::string& text, CTFontRef font, bool upper) {
 
 bool TextBlockSpec::operator==(const TextBlockSpec& o) const {
     if (maxWidth != o.maxWidth || uppercase != o.uppercase || bubble != o.bubble || fit != o.fit || spans != o.spans ||
-        center != o.center || tail != o.tail || lines.size() != o.lines.size())
+        center != o.center || tail != o.tail || qr != o.qr || qrModulePx != o.qrModulePx ||
+        lines.size() != o.lines.size())
         return false;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const TextLine &a = lines[i], &b = o.lines[i];
@@ -327,6 +329,89 @@ TextImage rasterizeBubble(const TextBlockSpec& spec) {
     return img;
 }
 
+TextImage rasterizeQr(const TextBlockSpec& spec) {
+    TextImage img;
+    std::vector<std::uint8_t> modules;
+    int n = 0;
+    try {
+        const qrcodegen::QrCode code = qrcodegen::QrCode::encodeText(spec.qr.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+        n = code.getSize();
+        modules.resize(std::size_t(n) * std::size_t(n));
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) modules[std::size_t(y) * std::size_t(n) + std::size_t(x)] = code.getModule(x, y);
+    } catch (const std::exception&) {
+        return img;  // (too long for a QR code)
+    }
+    const int m = std::max(1, spec.qrModulePx), quiet = 3 * m;
+    const int codePx = n * m;
+    // The caption over the code (dark on the card), its size the first line's; centered.
+    const bool caption = !spec.lines.empty() && !spec.lines[0].text.empty();
+    const double size = caption ? spec.lines[0].sizePx : 0;
+    CTFontRef font = caption ? CTFontCreateUIFontForLanguage(
+                                   spec.lines[0].bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem, CGFloat(size), nullptr)
+                             : nullptr;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CTLineRef line = nullptr;
+    double textW = 0, ascent = 0, descent = 0;
+    if (font) {
+        const CGFloat ink[] = {0.08f, 0.06f, 0.12f, 1};
+        CGColorRef color = CGColorCreate(rgb, ink);
+        CFStringRef str = cfString(spec.lines[0].text, spec.uppercase);
+        const void* keys[] = {kCTFontAttributeName, kCTForegroundColorAttributeName};
+        const void* vals[] = {font, color};
+        CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, 2, &kCFTypeDictionaryKeyCallBacks,
+                                                   &kCFTypeDictionaryValueCallBacks);
+        CFAttributedStringRef as = CFAttributedStringCreate(kCFAllocatorDefault, str, attrs);
+        line = CTLineCreateWithAttributedString(as);
+        CGFloat a = 0, d = 0;
+        textW = std::ceil(CTLineGetTypographicBounds(line, &a, &d, nullptr));
+        ascent = a;
+        descent = d;
+        CFRelease(as);
+        CFRelease(attrs);
+        CFRelease(str);
+        CGColorRelease(color);
+    }
+    const double textH = line ? std::ceil(ascent + descent) : 0, gap = line ? 0.35 * size : 0;
+    img.width = std::max(codePx + 2 * quiet, int(textW) + 2 * quiet);
+    img.height = int(std::ceil(quiet + textH + gap)) + codePx + quiet;
+    img.inset = 0;
+    img.bgra.assign(std::size_t(img.width) * std::size_t(img.height) * 4, 0);
+    CGContextRef ctx = CGBitmapContextCreate(img.bgra.data(), std::size_t(img.width), std::size_t(img.height), 8,
+                                             std::size_t(img.width) * 4, rgb,
+                                             uint32_t(kCGImageAlphaPremultipliedFirst) | uint32_t(kCGBitmapByteOrder32Little));
+    if (ctx) {
+        // The card (CG's y up): white, rounded.
+        CGContextSetShouldAntialias(ctx, true);
+        const double r = 1.5 * m;
+        CGPathRef card = CGPathCreateWithRoundedRect(CGRectMake(0, 0, CGFloat(img.width), CGFloat(img.height)),
+                                                     CGFloat(r), CGFloat(r), nullptr);
+        CGContextAddPath(ctx, card);
+        CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+        CGContextFillPath(ctx);
+        CGPathRelease(card);
+        // The modules: hard edges on whole px.
+        CGContextSetShouldAntialias(ctx, false);
+        CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
+        const int x0 = (img.width - codePx) / 2, yTop = quiet + codePx;  // the code's top edge (y up; the quiet zone below)
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+                if (modules[std::size_t(y) * std::size_t(n) + std::size_t(x)])
+                    CGContextFillRect(ctx, CGRectMake(CGFloat(x0 + x * m), CGFloat(yTop - (y + 1) * m), CGFloat(m), CGFloat(m)));
+        // The caption on top.
+        if (line) {
+            CGContextSetShouldAntialias(ctx, true);
+            CGContextSetTextPosition(ctx, CGFloat(0.5 * (img.width - textW)), CGFloat(img.height - quiet - ascent));
+            CTLineDraw(line, ctx);
+        }
+        CGContextRelease(ctx);
+    }
+    if (line) CFRelease(line);
+    if (font) CFRelease(font);
+    CGColorSpaceRelease(rgb);
+    return img;
+}
+
 TextOverlay::TextOverlay(MTL::Device* device, int slots)
     : device_(device), slots_(std::size_t(std::max(1, slots))), serial_(std::size_t(std::max(1, slots)), 0) {
     MTL::Library* lib = compileLibrary(device, kShader, "text overlay");
@@ -425,7 +510,9 @@ void TextOverlay::worker() {
             jobs_.erase(jobs_.begin());
         }
         NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-        const TextImage img = job.spec.bubble ? rasterizeBubble(job.spec) : rasterizeText(job.spec);
+        const TextImage img = !job.spec.qr.empty() ? rasterizeQr(job.spec)
+                              : job.spec.bubble    ? rasterizeBubble(job.spec)
+                                                   : rasterizeText(job.spec);
         Done done{job.slot, nullptr, img.width, img.height, img.inset, job.serial, img.spans};
         if (img.width > 0 && img.height > 0) {
             MTL::TextureDescriptor* td = MTL::TextureDescriptor::texture2DDescriptor(

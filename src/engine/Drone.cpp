@@ -222,7 +222,9 @@ float Drone::wash() const {
     return std::clamp(1.3f - 0.42f * p_.y, 0.15f, 0.8f);
 }
 
-void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st, const BodyOut* bodies, int bodyCount) {
+void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st, const BodyOut* bodies, int bodyCount,
+                 int crowdCount) {
+    const int crowdN = crowdCount < 0 ? bodyCount : std::min(crowdCount, bodyCount);
     if (phase_ == Phase::Gone) return;
     dt = std::clamp(dt, 0.0, 0.25);
     (void)beatsPerSecond;
@@ -234,7 +236,7 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
     {
         float sx = 0, sz = 0;
         float x0 = 1e9f, x1 = -1e9f;
-        for (int k = 0; k < bodyCount; ++k) {
+        for (int k = 0; k < crowdN; ++k) {
             if (bodies[k].parts.empty()) continue;
             const V3 r = bodies[k].rootFloor;
             sx += r.x;
@@ -258,7 +260,7 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
         yaw_ = 0;
         camFwd_ = dance::normalize({-entrySide_ * 0.6f, -0.35f, -1.0f});
         started_ = true;
-        pickShot(beat, crowd, bodyCount);
+        pickShot(beat, crowd, crowdN);
     }
     // Following one dancer (aim): the follow shot on them, held while they are set; let go, a new shot at once.
     const bool canFollow = follow_ >= 0 && follow_ < bodyCount && !bodies[follow_].parts.empty();
@@ -274,12 +276,12 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
         shotForced_ = false;  // (the follow comes first)
     } else if (following_) {
         following_ = false;
-        if (phase_ != Phase::Leaving) pickShot(beat, crowd, bodyCount);
+        if (phase_ != Phase::Leaving) pickShot(beat, crowd, crowdN);
     }
-    if (phase_ != Phase::Leaving && (beat >= shotEnd_ || shotForced_)) pickShot(beat, crowd, bodyCount);
-    if (subject_ >= bodyCount || (subject_ >= 0 && bodies[subject_].parts.empty())) {
+    if (phase_ != Phase::Leaving && (beat >= shotEnd_ || shotForced_)) pickShot(beat, crowd, crowdN);
+    if (subject_ >= (following_ ? bodyCount : crowdN) || (subject_ >= 0 && bodies[subject_].parts.empty())) {
         subject_ = -1;
-        for (int k = 0; k < bodyCount; ++k)
+        for (int k = 0; k < crowdN; ++k)
             if (!bodies[k].parts.empty()) {
                 subject_ = k;
                 break;

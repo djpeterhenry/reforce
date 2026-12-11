@@ -1,0 +1,10 @@
+Vers=100
+Meta="reforce solid: an endless low-poly landscape painted in the ColorMap's colors, with the visuals as its sky (Terrain, Kind palette, Sky 0). Hills, rock, snow, river and forests each take a color of the current map, lit by a low sun; far off, the land fades into the visuals behind it, which keep running overhead. The camera follows the valley and banks into the turns; its speed swells with the energy, every phrase a new framing, the light and the water's glints lift on every beat and the trees bob; a build rises for a view, a drop rushes it low and fast. Each start is a new world."
+Mesh="terrain"
+Kind="palette"
+Path="flight"
+Sky="0"
+// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, six 16-bar phrases (3:00 at 128 BPM, 3:12 at 120)
+PBar="96"
+// the land opaque over the camera backdrop and in the Syphon alpha; only the sky (the visuals) is keyed
+ColorKey="0"

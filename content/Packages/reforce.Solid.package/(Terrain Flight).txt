@@ -1,0 +1,9 @@
+Vers=100
+Meta="reforce solid: an endless low-poly landscape, flown through high over the valleys and between the mountains (Terrain, Kind natural, Path flight). Flat-shaded facets under a low afternoon sun: green hills, dark forest patches, gray rock, snow on the peaks, a river winding down the valley floor through lakes, side streams joining it from carved valleys, conifers and round leafy trees by height, slope and moisture. The camera follows the valley, climbs over what is in its way and banks into the turns. Its speed swells with the music's energy; every phrase it eases into a new framing (left, right, higher, lower), it leans on the bars, the sun and the water's glints lift on every beat and the trees bob; a build slows it and rises for a view over the land, a drop rushes it low and fast. Each start is a new world; it covers the visuals, its haze fading into its own sky."
+Mesh="terrain"
+Kind="natural"
+Path="flight"
+// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, six 16-bar phrases (3:00 at 128 BPM, 3:12 at 120)
+PBar="96"
+// opaque over the camera backdrop and in the Syphon alpha: the land is never keyed out where it is dark
+ColorKey="0"

@@ -238,6 +238,15 @@ TEST_CASE("phrase restarts: the file, looked up like lyrics; only played through
     REQUIRE(z.size() == 2);
     CHECK(z[0] == doctest::Approx(92.6));  // sorted
     CHECK(m->count(lyricsKey("", "no artist")) == 1);
+    // rekordbox's phrase names (rekordbox-phrases.json): the starts called "Chorus", in the restarts' order.
+    std::map<std::string, std::vector<double>> chorus;
+    const auto rb = parsePhraseRestarts(R"J({"songs": [
+        {"artist": "A", "title": "T", "restarts": [61.4, 46.1, 92.2, -1, 120], "kinds": ["Chorus", "Up", "Chorus", "Chorus", 5]},
+        {"artist": "B", "title": "U", "restarts": [10, 20]}]})J", nullptr, &chorus);
+    REQUIRE(rb);
+    CHECK(rb->at(lyricsKey("a", "t")) == std::vector<double>{46.1, 61.4, 92.2, 120});
+    REQUIRE(chorus.size() == 1);
+    CHECK(chorus.at(lyricsKey("a", "t")) == std::vector<double>{61.4, 92.2});
     CHECK_FALSE(parsePhraseRestarts("{\"songs\": 3}"));
     CHECK_FALSE(parsePhraseRestarts("not json"));
 

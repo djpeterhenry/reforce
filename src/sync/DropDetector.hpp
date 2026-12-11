@@ -18,6 +18,9 @@
 //              `hitsPhraseBars`-th bar (8) of the song's grid (else of the phrase). Drums, percussion and stabs
 //              dropping on a bassline that came in first (Ruso "The Word" 0:31.5, 3:08.8). Not on 4-bar lines: new
 //              hits are common, so at four times the downbeats it either fires falsely or misses Ruso
+//   chorus     a drop also on a phrase start rekordbox calls a Chorus (DropInput::chorus) when the low end there is
+//              back to `chorusLevel` x usual from a last `chorusBeats` at most `chorusFrom` x usual, and now
+//              `chorusRatio` x that: a step that need not come back all the way, nor from as low
 //   step       a drop also on a line when the low end is back to `stepLevel` x usual from a lower stretch (the last
 //              `stepBeats` at most `stepFrom` x usual, and now `stepRatio` x that), breakdown or not: a rise in energy
 //   timing     with bar lines (Link) a drop lands on a downbeat: within the first `barGate` beats of a bar; bass back
@@ -66,6 +69,13 @@ struct DropConfig {
     double hitsMinElapsed = 0.7;   // ... judged once, when this much of the downbeat's beat has passed ...
     int hitsPhraseBars = 8;        // ... only on every Nth bar of the song's grid (else the phrase) ...
     double hitsLowLevel = 0.6;     // ... with the low end there (half-beat average >= this x usual)
+    double chorusLevel = 0.85;     // a Chorus start (rekordbox's phrase name; DropInput::chorus) drops also when the low
+                                   //   end there is back to this x usual (0 = off; the energy step wants 1.0) ...
+    double chorusFrom = 0.8;       // ... from a last chorusBeats that averaged at most this x usual (the step: .6) ...
+    double chorusRatio = 2.0;      // ... and now this x their average (Peter 2026-12-09: "I like this chorus idea").
+    int chorusBeats = 8;           //   52 of the 75 of Peter's drops on a phrase start are on a Chorus. Without
+                                   //   chorusFrom every Chorus in a full section fired (a kick's half-beat average is
+                                   //   well over its bar's); with it Nelly Furtado "Say It Right" 3:35.3 is found
     double stepFrom = 0.6;         // energy step: a drop also when, on a line (phraseBars), the low end of the last
                                    //   stepBeats averaged at most this x usual (0 = off) ...
     int stepBeats = 8;             // ... (1..16) ...
@@ -123,6 +133,8 @@ struct DropInput {
     // rekordbox_phrases.py): drops land only there (the phraseBars gate becomes that one bar; no off-line drops). On
     // Peter's reviewed songs 75 of 80 drops are rekordbox phrase starts, about 1 in 6 starts a drop.
     bool startsOnly = false;
+    // With startsOnly: rekordbox calls the last phrase start passed a "Chorus" (chorusLevel, chorusRatio).
+    bool chorus = false;
 };
 
 struct DropState {

@@ -181,6 +181,40 @@ SolidRun::SolidRun(std::shared_ptr<const scene::CompiledConfig> cfg, const scene
         kaleidoSettings_ = kaleido::clampSettings(k);
         kaleido_ = std::make_unique<kaleido::Player>(kaleidoSettings_, startTime);
     }
+    if (mesh_ == MeshKind::Terrain) {
+        auto num = [&](const char* key, double fb, double lo, double hi) {
+            const double v = inst_->loaded(key, fb);
+            return std::isfinite(v) ? std::clamp(v, lo, hi) : fb;
+        };
+        const std::string kind = inst_->literal("KIND"), path = inst_->literal("PATH");
+        if (const auto v = terrain::parseLook(kind)) terrain_.look = *v;
+        else terrain_.error += "unknown Kind \"" + kind + "\" (natural, neon, palette); ";
+        if (const auto v = terrain::parsePath(path)) terrain_.path = *v;
+        else terrain_.error += "unknown Path \"" + path + "\" (flight, river, drift); ";
+        const std::string kind2 = inst_->literal("KIN2");
+        if (!kind2.empty()) {
+            if (const auto v = terrain::parseLook(kind2)) {
+                terrain_.look2 = *v;
+                terrain_.ownSky2 = *v != terrain::Look::Palette;
+            } else {
+                terrain_.error += "unknown Kin2 \"" + kind2 + "\" (natural, neon, palette); ";
+            }
+        }
+        terrain::Settings ws;
+        double seed = double(env.seed % 1000003u);
+        if (inst_->defines("SEED")) {
+            const double v = inst_->frameKey("SEED", seed);
+            if (std::isfinite(v)) seed = std::fabs(std::floor(std::clamp(v, -1e15, 1e15)));
+        }
+        ws.seed = std::uint64_t(seed);
+        ws.mountains = num("MNTN", 1.0, 0.0, 2.0);
+        ws.trees = num("TREE", 1.0, 0.0, 2.0);
+        ws.lakes = num("LAKE", 0.3, 0.0, 1.0);
+        terrain_.ownSky = num("SKY", 1.0, 0.0, 1.0) >= 0.5;
+        terrain_.res = num("RES", 1.0, 0.5, 1.0);
+        terrain_.world = std::make_shared<const terrain::World>(ws);
+        flight_ = std::make_unique<terrain::Flight>(terrain_.world, terrain::flightDefaults(terrain_.path), startTime);
+    }
     if (mesh_ == MeshKind::Fractal) {
         auto num = [&](const char* key, double fb, double lo, double hi) {
             const double v = inst_->loaded(key, fb);
@@ -413,6 +447,32 @@ SolidSpec SolidRun::evaluate(double t, const SpriteAudio& audio) {
         l.tint = float(key("TINT", 0.0, 0.0, 1.0));
         l.opacity = float(std::clamp(in.fader, 0.0, 1.0));
         l.opaque = !s.colorKey;
+    }
+    if (mesh_ == MeshKind::Terrain && flight_) {
+        auto key = [&](const char* k, double fb, double lo, double hi) {
+            const double v = inst_->frameKey(k, fb);
+            return std::isfinite(v) ? std::clamp(v, lo, hi) : fb;
+        };
+        terrain::FlightClock clk;
+        clk.on = audio.sync.on > 0.5;
+        clk.beat = audio.sync.beat;
+        clk.bar = audio.sync.bar;
+        clk.phrase = audio.sync.phrase;
+        clk.build = audio.sync.build;
+        clk.drop = audio.sync.drop;
+        clk.energy = audio.energy;
+        terrain::FlightControls c;
+        if (inst_->defines("SPD")) c.speed = key("SPD", 45.0, 0.0, 400.0);
+        if (inst_->defines("HITE")) c.height = key("HITE", 85.0, 2.0, 3000.0);
+        c.fov = key("FOV", 0.0, 0.0, 120.0);
+        c.bank = key("BANK", 1.0, 0.0, 3.0);
+        c.swell = key("SWEL", 0.3, 0.0, 1.0);
+        s.terrainFrame = flight_->step(t, clk, c);
+        s.fog = key("FOG", 1.0, 0.1, 1.0);
+        s.glow = key("GLOW", 1.0, 0.0, 4.0);
+        s.tint = key("TINT", 0.0, 0.0, 1.0);
+        s.bob = key("BOB", 0.05, 0.0, 0.3);
+        s.style = terrain_.look2 ? key("STYL", 0.0, 0.0, 1.0) : 0.0;
     }
     if (mesh_ == MeshKind::Knight) {
         s.turn = finite(f.turn, 64.0);

@@ -600,19 +600,17 @@ private:
 // look, picked at random from the ones ticked, never the one before while there is another; the flames were looks of
 // their own, so they never went off with the CO2 or the sparks (until 2026-12-07, below). (Before: CO2, sparks and flames each on drops or not,
 // all of those on together.) Prism was a look 2026-12-05..06; it is the Lasers card's Prism now (Peter 2026-12-06: "The
-// prism goes more with lasers than with CO2, sparks, and flames"), and "prism" in a saved list is skipped.
+// prism goes more with lasers than with CO2, sparks, and flames").
 // CO2 and Sparks by themselves went 2026-12-06 too, and the CO2 chase brings the sparks (Peter: "Change the CO2 chase
-// on drops option to be both CO2 chase and sparks. And get rid of the basic CO2 and Sparks on drops options"); "co2"
-// and "sparks" in a saved list are skipped like "prism".
+// on drops option to be both CO2 chase and sparks. And get rid of the basic CO2 and Sparks on drops options").
 enum class DropLook { Co2Sparks, Co2Chase, Flames, FlameChase, FlameWave };
 inline constexpr int kDropLookCount = 5;
 inline constexpr std::uint32_t kAllDropLooks = (1u << kDropLookCount) - 1;
 // CO2 + sparks: what the drops fired before (CO2 and sparks on drops on, flames off).
 inline constexpr std::uint32_t kDefaultDropLooks = 1u << int(DropLook::Co2Sparks);
 const char* dropLookName(DropLook l);  // co2sparks, co2chase, flames, flamechase, flamewave
-std::string dropLookNames();           // "co2, sparks, ..." (for messages)
-// "none" (0), "all", or a comma list of names; nullopt when a name is unknown (the old looks "prism", "co2" and
-// "sparks" are skipped).
+std::string dropLookNames();           // "co2sparks, co2chase, ..." (for messages)
+// "none" (0), "all", or a comma list of names; nullopt when a name is unknown.
 std::optional<std::uint32_t> parseDropLooks(std::string_view list);
 std::string dropLooksText(std::uint32_t mask);  // "none" or "co2sparks,flames,..."
 // The next drop's look: one of `mask` at random (`rng` steps), not `last` while another is ticked; -1: none ticked.

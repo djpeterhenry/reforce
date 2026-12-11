@@ -832,12 +832,6 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "flamechase, co2sparks")), "reforce.Dancer.DropLooks") ==
           "co2sparks,flamechase");
     CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "none")), "reforce.Dancer.DropLooks") == "none");
-    // "prism" (a drop look until 2026-12-06, the Lasers card's Prism now) in a list is skipped.
-    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "prism,co2chase")), "reforce.Dancer.DropLooks") ==
-          "co2chase");
-    // So are "co2" and "sparks" (by themselves until 2026-12-06).
-    CHECK(one(slideshowSaveEntries(Command::beatSet("droplooks", "co2,sparks,flames")), "reforce.Dancer.DropLooks") ==
-          "flames");
     // The Lasers card's Prism, every drop: saved (Peter 2026-12-06); on to start.
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "on")), "reforce.Dancer.Prism") == "1");
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "off")), "reforce.Dancer.Prism") == "0");
@@ -847,10 +841,10 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
         CHECK(d.dancerDropLooks == "co2sparks");
         PrefsTable t;
         t.set("reforce.Dancer.Prism", "0", false);
-        t.set("reforce.Dancer.DropLooks", "co2sparks,prism", false);  // saved before 2026-12-06
+        t.set("reforce.Dancer.DropLooks", "co2chase", false);
         d.apply(t);
         CHECK_FALSE(d.dancerPrism);
-        CHECK(d.dancerDropLooks == "co2sparks");
+        CHECK(d.dancerDropLooks == "co2chase");
     }
     CHECK(slideshowSaveEntries(Command::beatSet("droplooks", "lava")).entries().empty());
     // The low fog (Peter 2026-12-07): saved, on to start.
@@ -964,4 +958,24 @@ TEST_CASE("spritemix command: parse, describe, settings") {
     CHECK(st.movieSpriteGamma == doctest::Approx(0.7));
     CHECK(st.spriteMix == doctest::Approx(0.4));
     CHECK(st.movieSpriteMix == doctest::Approx(1.0));
+}
+
+TEST_CASE("commands: objparam (the Objects card's Param)") {
+    auto c = parseCommand("objparam:0.25");
+    REQUIRE(c);
+    CHECK(c->type == CommandType::ObjectParam);
+    CHECK_FALSE(c->flag);
+    CHECK(c->value == doctest::Approx(0.25));
+    c = parseCommand("objparam:sweep");
+    REQUIRE(c);
+    CHECK(c->flag);
+    CHECK(c->seconds < 0);
+    c = parseCommand("objparam:sweep:3");
+    REQUIRE(c);
+    CHECK(c->seconds == doctest::Approx(3.0));
+    std::string err;
+    CHECK_FALSE(parseCommand("objparam:1.5", &err));
+    CHECK_FALSE(err.empty());
+    CHECK_FALSE(parseCommand("objparam:", &err));
+    CHECK_FALSE(parseCommand("objparam:sweep:-1", &err));
 }

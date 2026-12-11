@@ -681,6 +681,12 @@ void Director::handle(const engine::Command& c, double t) {
         if (!names.empty()) vis_->fadeOutSprites(t, d.slideshow.quickDuration(), names);
         return;
     }
+    if (c.type == engine::CommandType::ObjectParam) {  // the objects' parameter (PARAM)
+        log("command: " + engine::describe(c));
+        if (c.flag) vis_->sweepObjectParam(t, c.seconds);
+        else vis_->setObjectParam(t, c.value);
+        return;
+    }
     if (c.type == engine::CommandType::Look) {  // rendering-quality A/B (engine/Look.hpp)
         log("command: " + engine::describe(c) + vis_->handleLook(c));
         return;
@@ -808,6 +814,7 @@ void Director::handle(const engine::Command& c, double t) {
         case engine::CommandType::VideoStop:
         case engine::CommandType::VideoSet:
         case engine::CommandType::VideoHold: break;  // handleVideo
+        case engine::CommandType::ObjectParam: break;  // handled above
         case engine::CommandType::Look: break;     // handled above
         case engine::CommandType::BeatSet: break;  // handled above
         case engine::CommandType::SetSpriteHidden: break;  // handled above
@@ -1059,6 +1066,8 @@ void Director::publish(double t) {
     s.simTime = t;
     s.simSteps = steps_;
     s.simRate = opts_.simRate;
+    s.objectParam = vis_->objectParam();
+    s.objectParamTarget = vis_->objectParamTarget();
     s.audio = audioState_;
     s.theme = theme_;
     s.themes.resize(themes_.themes().size());

@@ -713,13 +713,17 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceLaserDrops", r.danceLaserDrops).field("danceLaserDropBars", r.danceLaserDropBars);
         w.field("danceBubbles", r.danceBubbles);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)
-            .field("guestHeartStyle", r.guestHeartStyle)
+            .field("guestHeartStyle", r.guestHeartStyle).field("guestQr", r.guestQr)
+            .field("heartMeter", r.heartMeter).field("heartMeterShow", r.heartMeterShow)
+            .field("heartMeterNeed", r.heartMeterNeed).field("heartMeterReward", r.heartMeterReward)
+            .field("heartMeterHearts", r.heartMeterHearts).field("heartMeterCooldown", r.heartMeterCooldown)
             .field("guestArrivals", r.guestArrivals);
         w.field("danceOutline", r.danceOutline).field("danceHeight", r.danceHeight).field("danceHuman", r.danceHuman);
         w.field("danceMax", r.danceMax).field("danceMocap", r.danceMocap).field("danceHair", r.danceHair).field("danceLongHair", r.danceLongHair).field("danceTry", r.danceTry);
         w.endObject();
     }
     w.field("simRate", s.simRate);
+    w.field("objectParam", s.objectParam).field("objectParamTarget", s.objectParamTarget);
     w.field("theme", s.theme);
     w.key("themes").stringArray(s.themes);
     bool anyOn = false, allOn = !s.layers.empty(), anyHeld = false, allHeld = !s.layers.empty();

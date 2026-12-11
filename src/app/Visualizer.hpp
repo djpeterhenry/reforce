@@ -49,7 +49,9 @@
 #include "engine/Party.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/Drone.hpp"
+#include "engine/HeartMeter.hpp"
 #include "engine/Vip.hpp"
+#include "engine/BottleService.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
@@ -66,6 +68,7 @@
 #include "render/BubblePipeline.hpp"
 #include "render/ShatterPipeline.hpp"
 #include "render/KaleidoPipeline.hpp"
+#include "render/TerrainPipeline.hpp"
 #include "render/FractalPipeline.hpp"
 #include "app/ModelLoader.hpp"
 #include "render/VideoMips.hpp"
@@ -75,6 +78,7 @@
 #include "sync/NowPlaying.hpp"
 #include "sync/Lyrics.hpp"
 #include "render/TextOverlay.hpp"
+#include "render/HeartMeterPipeline.hpp"
 #include "web/GuestBook.hpp"
 #include "web/Guests.hpp"
 #include "sync/DeckStarts.hpp"
@@ -297,6 +301,13 @@ public:
     // start loops and stays (no ageing out, not replaced by new background
     // sprites) until a stop or kill. Session only. Returns how many.
     int holdVideoSprites();
+    // The objects' parameter (PARAM in every object's expressions, 0..1; Peter 2026-12-10): set at once, or swept to
+    // the other end over `seconds` (< 0: kObjectParamSweep), smootherstep. Not saved: 0 on each launch.
+    void setObjectParam(double t, double value);
+    void sweepObjectParam(double t, double seconds = -1);
+    double objectParam() const { return objParam_; }
+    double objectParamTarget() const { return objParamTo_; }
+    static constexpr double kObjectParamSweep = 8.0;
     bool videoSpritesHeld() const;
     // Color video layer: opens `spec` (preroll on its own thread) and
     // crossfades to it over params().crossfade once its first frame is in.
@@ -538,6 +549,31 @@ private:
     // A guest's send is a VIP's: they asked for the VIP (the page, or beatset dancevip on their dancer).
     bool heartFromVip(const std::string& guestId, const engine::DancerRun* run) const;
     void stepGuestHearts(double t);
+    // The heart meter (engine/HeartMeter.hpp; Peter 2026-12-09: "When enough guests do 'heart' in a short period of
+    // time, it can trigger the disco ball or the drone"): every heart sent while someone dances fills it a step (one
+    // sender at most kPerSender a window), it drains, and filled it brings the mirror ball or the drone
+    // (heartmeter::rewardFor) for kRewardSeconds, then cools down. Saved: reforce.Guests.HeartMeter (beatset heartmeter
+    // on|off, on to start), ...HeartMeterShow (heartmetershow fade|always), ...HeartMeterNeed (heartmeterneed 3..30),
+    // ...HeartMeterReward (heartmeterreward auto|ball|drone). Drawn lower right (above the drone's picture while it
+    // shows) by render/HeartMeterPipeline.
+    engine::heartmeter::Meter heartMeter_;
+    bool heartMeterOn_ = true;
+    engine::heartmeter::Display heartMeterShow_ = engine::heartmeter::Display::Fade;
+    engine::heartmeter::RewardPick heartMeterPick_ = engine::heartmeter::RewardPick::Auto;
+    std::optional<engine::heartmeter::Reward> heartMeterLast_;  // what it brought last (auto takes turns)
+    // The ball / the drone the meter brought: back up / away at this time (s; < 0: not the meter's). Turned on or off
+    // by hand meanwhile, they are the DJ's again.
+    double heartBallUntil_ = -1, heartDroneUntil_ = -1;
+    double heartMeterT_ = -1;            // the last stepHeartMeter's time
+    double heartMeterAlpha_ = 0;         // shown 0..1 (fades in and out)
+    double heartMeterPopAt_ = -1e9;      // when the last heart came in (the swell)
+    float heartMeterY_ = -1;             // its middle's y, px (eases up over the drone's picture and back)
+    static constexpr float kHeartMeterSize = 0.085f;  // the heart's height over the frame's (92 px at 1080p)
+    std::unique_ptr<render::HeartMeterPipeline> heartMeterPipe_;
+    // A heart for the meter: from `sender` (a guest's id; the panel's ♥ the dancer's) at `t` (the frame time).
+    void heartMeterAdd(const std::string& sender, double t);
+    void stepHeartMeter(double t);
+    void encodeHeartMeter(MTL::CommandBuffer* cmd, MTL::Texture* output, bool trackAlpha);
     // A stage bubble sim's bubbles' distances from the stage camera's eye and radii (render::BubbleOcclusion::at;
     // Bubble::tag is its stage depth): those stuck together (a cluster, a heart's halves) share their mean distance,
     // so they are hidden together.
@@ -562,9 +598,8 @@ private:
     engine::stagefx::MirrorBall ball_;
     engine::stagefx::Fog fog_;
     double fxT_ = -1, fxDrop_ = 0;
-    // What each drop sets off (engine::stagefx::DropLook; beatset droplooks, saved as reforce.Dancer.DropLooks; the
-    // old co2drops / sparkdrops / pyrodrops tick or untick CO2 + sparks and Flames): one of the ticked CO2 looks, and
-    // as often as dropFlames_ says (beatset dropflames, reforce.Dancer.DropFlames) one of the ticked flame looks on top;
+    // What each drop sets off (engine::stagefx::DropLook; beatset droplooks, saved as reforce.Dancer.DropLooks): one of
+    // the ticked CO2 looks, and as often as dropFlames_ says (beatset dropflames, reforce.Dancer.DropFlames) one of the ticked flame looks on top;
     // each never the last one twice running while another is ticked.
     std::uint32_t dropLooks_ = engine::stagefx::kDefaultDropLooks;
     engine::stagefx::DropFlames dropFlames_ = engine::stagefx::DropFlames::Off;
@@ -692,6 +727,9 @@ private:
         engine::kaleido::Look look;
     };
     std::vector<KaleidoDraw> kaleidoDraws_;
+    // The low-poly landscape (Mesh="terrain", docs/terrain-design.md): drawn right after colorize, under everything else.
+    std::unique_ptr<render::TerrainPipeline> terrain_;
+    std::vector<render::TerrainDraw> terrainDraws_;
     std::vector<render::ModelDraw> modelColorDraws_;  // this step's look-B models (encodeColor after colorize)
     // The jigsaw (docs/3d-design.md "Jigsaw"): its pass over the colorized frame and this step's draws.
     std::unique_ptr<render::JigsawPipeline> jigsaws_;
@@ -817,6 +855,38 @@ public:
     std::string setDancerVip(const std::string& value);  // "" or an error
     // Whether a dancer is in the VIP, on their way in or out (for the panel): "in", "going in", "going out", "".
     std::string dancerVipState(const engine::DancerRun& d) const;
+private:
+    // Bottle service (engine/BottleService.hpp; docs/dancers-design.md "Bottle service"; Peter 2026-12-09): a guest in
+    // the VIP orders a bottle (the guest page's request bottle:SPIRIT, or beatset dancebottle); two servers walk in
+    // from the frame's left edge, one holding it high, one with a lit sparkler, set it on a table in the VIP's back
+    // left corner and walk off; it stays there engine::vip::kBottleStaySeconds. The servers are DancerRuns of their
+    // own (not in liveDancers_, no name tags, not in the panel's list; their bodies after the bouncer's).
+    engine::vip::BottleService bottles_;
+    std::unique_ptr<engine::DancerRun> bottleServer_[2];  // 0 the bottle, 1 the sparkler
+    engine::dance::Skeleton bottleServerSk_[2]{};
+    engine::dance::V3 bottleHand_[2]{};  // each one's right wrist as last built (world)
+    float bottleHandSize_[2] = {1, 1};   // ... and her size then (the entrance pop)
+    bool bottleHandSet_[2] = {false, false};
+    engine::dance::V3 sparklerHandL_{};  // the sparkler server's left wrist (her second sparkler)
+    std::uint32_t bottleServerSeed_ = 0xb071u;
+    engine::vip::Sparkler bottleSparkler_;      // her right hand's fountain
+    engine::vip::Sparkler bottleSparklerL_{29};  // ... and her left's (a seed of its own: not in step)
+    static constexpr float kBottleScale = 1.4f;  // the bottles' size (cartoon big: about her head's size, readable on stream)
+    bool bottlesActive() const {
+        return bottles_.serving() || bottles_.tableShown() > 0 || bottleServer_[0] || bottleServer_[1] ||
+               bottleSparkler_.active() || bottleSparklerL_.active();
+    }
+    void stepBottleService(double t, double dt, const engine::dance::MusicState& m);
+    // After the bodies are built (`first`: the first server's index in stage_.bodies): the hands, the sparkler.
+    void bottleServersBuilt(std::size_t first, double dt);
+    void bottleProps();   // the table, the bottles, the sparkler stick (Visualizer::step, with the other props)
+    void bottleSparks();  // the sparkler's sparks and glow (after stepStageFx)
+    // An order for dancer `d` (they must be in the VIP): "" or why not.
+    std::string orderBottleFor(const engine::DancerRun& d, engine::vip::Spirit s);
+public:
+    // beatset dancebottle WHO[=vodka|tequila|scotch] (vodka when none is named): a bottle brought to that dancer in
+    // the VIP, as when a guest orders one on the page. "" or an error.
+    std::string orderBottle(const std::string& value);
 private:
     // Name tags (stream guests'): a name over each guest's head, following them about. The anchor is the
     // dancer's floor spot at a steadied head height (a low-passed head, so the tag doesn't bob with every move); the
@@ -986,6 +1056,13 @@ private:
     TextFade npMain_, npVocal_;
     double npLastT_ = -1;
     void encodeNowPlaying(MTL::CommandBuffer* cmd, MTL::Texture* output);
+    // The QR code to the guest page (Peter 2026-12-09), upper left: a white card with the address over the code
+    // (render/TextOverlay rasterizeQr), faded in and out over .5 s. reforce.Guests.Qr (beatset guestqr on|off).
+    static constexpr const char* kGuestUrl = "djpeterhenry.com/dance";
+    std::unique_ptr<render::TextOverlay> qrText_;
+    bool guestQr_ = false;
+    double qrAlpha_ = 0, qrLastT_ = -1;  // (stepped on the simulation clock)
+    void encodeGuestQr(MTL::CommandBuffer* cmd, MTL::Texture* output);
     // Lyrics (sync/Lyrics): karaoke for the deck heard most that has lyrics, over the finished frame. Line i of the
     // song is laid out in slot i % kLyricSlots (at most three lines show at once).
     static constexpr int kLyricSlots = 4;
@@ -997,8 +1074,9 @@ private:
     void stepPhraseRestarts(const sync::BeatClockState& s, double now);
     // Each deck's latest rkbx_link frame and when it came (DeckFeed::now()); the song grid's 4-bar origin for drops.
     std::array<std::pair<sync::DeckFrame, double>, sync::DeckStarts::kDecks> deckFrames_{};
-    // startsOnly: set when the origin is the song's last rekordbox phrase start (drops only on those).
-    double songGridOrigin(const sync::BeatClockState& s, bool* startsOnly = nullptr) const;
+    // startsOnly: set when the origin is the song's last rekordbox phrase start (drops only on those); chorus: that
+    // start is one rekordbox calls a Chorus.
+    double songGridOrigin(const sync::BeatClockState& s, bool* startsOnly = nullptr, bool* chorus = nullptr) const;
     // The deck playing the song drops belong to: the one whose start set the phrase, else the master deck; -1 when
     // none is playing (or no rkbx_link).
     int songDeck() const;
@@ -1078,6 +1156,8 @@ private:
     engine::BeatSample beatSample() const;
     // The beat clock as SYNC_* scene variables (PLAN 5L.4); all 0 without a source.
     scene::SyncInput syncInput() const;
+    void stepObjectParam(double t);
+    double objParam_ = 0, objParamFrom_ = 0, objParamTo_ = 0, objParamT0_ = -1, objParamDur_ = 0;
     // Analyzer scalars + LINK_* + SYNC_* for sprite and solid configs.
     engine::SpriteAudio spriteAudio(const audio::AudioFrame* audio) const;
     // A beat sync for a movie whose options have a BPM (else null); `who` for the log.

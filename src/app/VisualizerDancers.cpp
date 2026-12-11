@@ -378,7 +378,8 @@ void Visualizer::startGuests(double t) {
     // Requests (docs/guests.md): "bust" ("Bust a move") gives the guest's dancer two break routines with floor
     // work), ignored for a guest not on the floor; "heart" floats a ruby heart up, a VIP's a diamond one (or a bubble
     // heart: reforce.Guests.HeartStyle; stepGuestHearts); "leave" sends
-    // their dancer off, waving (as Send off). Other kinds are ignored.
+    // their dancer off, waving (as Send off); "bottle:SPIRIT" brings a guest in the VIP a bottle (bottle service).
+    // Other kinds are ignored.
     for (const web::GuestRequest& q : batch.requests) {
         if (guestsOn_) guestTagged_[q.id] = nowMs;
         if (guestsOn_ && q.kind == "leave") {
@@ -406,6 +407,22 @@ void Visualizer::startGuests(double t) {
             logHeart(q.id, name, vip, gem);
             rlog("[reforce] guest heart (%s%s%s)\n", run ? run->name().c_str() : "from the corner",
                  !run && !name.empty() ? (": " + name).c_str() : "", vip ? ", VIP" : "");
+            heartMeterAdd(q.id, t);
+            continue;
+        }
+        // Bottle service (Peter 2026-12-09): "bottle:SPIRIT" from a guest in the VIP (engine/BottleService).
+        if (guestsOn_ && q.kind.rfind("bottle", 0) == 0) {
+            const auto spirit = engine::vip::parseBottleRequest(q.kind);
+            if (!spirit) continue;
+            if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), q.id) != guestsBlocked_.end()) continue;
+            auto on = std::find_if(liveDancers_.begin(), liveDancers_.end(),
+                                   [&](const auto& d) { return !d->leaving() && d->spec().guestId == q.id; });
+            if (on == liveDancers_.end()) {
+                rlog("[reforce] guest bottle order ignored (not on stage)\n");
+                continue;
+            }
+            if (const std::string err = orderBottleFor(**on, *spirit); !err.empty())
+                rlog("[reforce] guest bottle order ignored: %s\n", err.c_str());
             continue;
         }
         if (!guestsOn_ || q.kind != "bust") continue;
@@ -567,7 +584,7 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     const int n = int(liveDancers_.size());
     stage_.bodyCount = 0;
     stepVipWays(t, dt);
-    if (n == 0 && !vipBouncer_ && !vipRopes_.active()) {
+    if (n == 0 && !vipBouncer_ && !vipRopes_.active() && !bottlesActive()) {
         nameTags_.clear();
         stage_.shadows = 0;
         if (stage_.floor <= 0) return;
@@ -659,6 +676,11 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
                 held.push_back({d.x(), d.z()});
             }
         if (vipBouncer_ && !vipBouncer_->leaving()) held.push_back({vipGate_.spotX(), vipGate_.spotZ()});
+        // Bottle service: the table, and the servers where they are going.
+        if (bottles_.tableShown() > 0) held.push_back({bottles_.table().x, bottles_.table().z});
+        for (int i = 0; i < 2; ++i)
+            if (bottleServer_[i] && !bottleServer_[i]->leaving())
+                held.push_back({bottles_.slotX(i), bottles_.slotZ(i)});
         for (const auto* of : {&mainOf, &vipOf})
             for (const std::size_t a : *of)
                 for (const auto& [hx, hz] : held) {
@@ -676,6 +698,8 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     std::vector<engine::DancerRun*> crowd;
     for (auto& d : liveDancers_) crowd.push_back(d.get());
     if (vipBouncer_) crowd.push_back(vipBouncer_.get());
+    for (auto& b : bottleServer_)
+        if (b) crowd.push_back(b.get());
     engine::avoidEachOther(crowd);
     steerOffRopes();
     for (std::size_t a = 0; a < act.size(); ++a) {
@@ -721,9 +745,20 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             liveDancers_[std::size_t(k)]->step(t, dt, m, energy);
         }
     stepVipBouncer(t, dt, m);
+    stepBottleService(t, dt, m);
+    // (Servers come and go inside stepBottleService: the crowd as it is now.)
+    std::erase_if(crowd, [&](const engine::DancerRun* r) {
+        return r != vipBouncer_.get() && std::none_of(liveDancers_.begin(), liveDancers_.end(), [&](const auto& d) {
+                   return d.get() == r;
+               }) && r != bottleServer_[0].get() && r != bottleServer_[1].get();
+    });
+    for (auto& b : bottleServer_)
+        if (b && std::find(crowd.begin(), crowd.end(), b.get()) == crowd.end()) crowd.push_back(b.get());
     engine::keepApart(crowd);
     confineVip(dt);
-    const int nb = n + (vipBouncer_ ? 1 : 0);  // (the bouncer after the dancers: stage_.bodies[k] is still liveDancers_[k])
+    // (The bouncer after the dancers, then the bottle service's servers: stage_.bodies[k] is still liveDancers_[k].)
+    const int servers = (bottleServer_[0] ? 1 : 0) + (bottleServer_[1] ? 1 : 0);
+    const int nb = n + (vipBouncer_ ? 1 : 0) + servers;
     if (int(stage_.bodies.size()) < nb) stage_.bodies.resize(std::size_t(nb));
     for (int k = 0; k < n; ++k) {
         auto& body = stage_.bodies[std::size_t(k)];
@@ -738,6 +773,17 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             vipHand_ = body.handsWorld[1];
             vipHandSet_ = true;
         }
+    }
+    {
+        std::size_t k = std::size_t(n + (vipBouncer_ ? 1 : 0));
+        const std::size_t first = k;
+        for (auto& b : bottleServer_) {
+            if (!b) continue;
+            auto& body = stage_.bodies[k++];
+            body.parts.clear();
+            b->build(body);
+        }
+        bottleServersBuilt(first, dt);
     }
     stage_.bodyCount = nb;
     if (!opts_.dancerProbe.empty()) writeDancerProbe(t, m.beat);
@@ -1430,7 +1476,18 @@ void Visualizer::stepDrone(double t) {
         st.ball = ball_.center();
         st.ballRadius = ball_.radius();
     }
-    const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
+    // Its crowd is the dancers alone: the VIP bouncer is the body after them, and it never films the bouncer (Peter
+    // 2026-12-09: "The drone should only focus specifically on dancers, not on the bouncer"). After him come the bottle
+    // service's servers: it follows the one with the bottle from the moment they come out until they head back (Peter
+    // 2026-12-09: "The drone should focus on the bottle service ladies when they come out").
+    const int all = std::min(stage_.bodyCount, int(stage_.bodies.size()));
+    const int nb = std::min(all, int(liveDancers_.size()));
+    int serverAt = -1;
+    if (bottleServer_[0] && !bottleServer_[0]->leaving() && bottles_.serving() &&
+        bottles_.phase() != engine::vip::Serve::WalkOut) {
+        const int k = nb + (vipBouncer_ ? 1 : 0);  // (server 0 is the first after the bouncer)
+        if (k < all) serverAt = k;
+    }
     // Who it films (stage_.bodies[k] is liveDancers_[k]): a dancer busting a move (dronebust: from a bar before it
     // starts to its end; the one it is on keeps it while busting), the sender of the last heart (droneheart).
     int follow = -1, glanceAt = -1;
@@ -1447,10 +1504,13 @@ void Visualizer::stepDrone(double t) {
             if (d.leaving() || !busting(d)) continue;
             if (follow < 0 || &d == droneBustRun_) follow = k;
         }
-        const engine::DancerRun* now = follow >= 0 ? liveDancers_[std::size_t(follow)].get() : nullptr;
+        if (serverAt >= 0) follow = serverAt;  // (ahead of a bust: bottle service is the rarer sight)
+        const engine::DancerRun* now = serverAt >= 0 ? bottleServer_[0].get()
+                                       : follow >= 0 ? liveDancers_[std::size_t(follow)].get()
+                                                     : nullptr;
         if (now != droneBustRun_) {
-            if (now) rlog("[reforce] drone: following %s (bust a move)\n", now->name().c_str());
-            else rlog("[reforce] drone: back to its shots (the bust is over)\n");
+            if (now) rlog("[reforce] drone: following %s (%s)\n", now->name().c_str(), serverAt >= 0 ? "bottle service" : "bust a move");
+            else rlog("[reforce] drone: back to its shots (done following)\n");
             droneBustRun_ = now;
         }
         if (droneGlanceRun_)
@@ -1469,7 +1529,7 @@ void Visualizer::stepDrone(double t) {
     }
     const engine::drone::Shot before = drone_.shot();
     const bool was = drone_.active();
-    drone_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
+    drone_.step(dt, beat, bps, st, stage_.bodies.data(), serverAt >= 0 ? serverAt + 1 : nb, nb);
     if (drone_.shot() != before) rlog("[reforce] drone: %s\n", engine::drone::shotName(drone_.shot()));
     if (!drone_.active()) {
         if (was) rlog("[reforce] drone landed (gone)\n");

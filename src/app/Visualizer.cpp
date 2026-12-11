@@ -158,6 +158,13 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
                 kaleido_.reset();
             }
             try {
+                terrain_ = std::make_unique<render::TerrainPipeline>(*solids_);
+                terrainDraws_.reserve(4);
+            } catch (const std::exception& e) {
+                rlog("[reforce] the terrain is unavailable: %s\n", e.what());
+                terrain_.reset();
+            }
+            try {
                 fractals_ = std::make_unique<render::FractalPipeline>(*solids_);
             } catch (const std::exception& e) {
                 rlog("[reforce] fractal zooms unavailable: %s\n", e.what());
@@ -175,8 +182,14 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
             text_ = std::make_unique<render::TextOverlay>(pipeline_->device());
             lyricsText_ = std::make_unique<render::TextOverlay>(pipeline_->device(), kLyricSlots);
             sayText_ = std::make_unique<render::TextOverlay>(pipeline_->device(), 2);
+            qrText_ = std::make_unique<render::TextOverlay>(pipeline_->device(), 1);
         } catch (const std::exception& e) {
             rlog("[reforce] now playing text unavailable: %s\n", e.what());
+        }
+        try {
+            heartMeterPipe_ = std::make_unique<render::HeartMeterPipeline>(pipeline_->device());
+        } catch (const std::exception& e) {
+            rlog("[reforce] heart meter unavailable: %s\n", e.what());
         }
         try {
             tags_ = std::make_unique<render::TextOverlay>(pipeline_->device(), kMaxNameTags);
@@ -211,6 +224,11 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         guestsKey_ = opts.prefs.guestsKey;
         guestsMinutes_ = opts.prefs.guestsMinutes;
         heartStyle_ = opts.prefs.guestsHeartStyle;
+        heartMeterOn_ = opts.prefs.guestsHeartMeter;
+        guestQr_ = opts.prefs.guestsQr;
+        heartMeterShow_ = engine::heartmeter::parseDisplay(opts.prefs.guestsHeartMeterShow).value_or(heartMeterShow_);
+        heartMeter_.setNeed(opts.prefs.guestsHeartMeterNeed);
+        heartMeterPick_ = engine::heartmeter::parseRewardPick(opts.prefs.guestsHeartMeterReward).value_or(heartMeterPick_);
         setGuestsBlocked(opts.prefs.guestsBlocked);
         {
             // Every guest's latest dancer, to bring back by hand later (Dancers card: Past guests). Read even without
@@ -595,6 +613,7 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     timings_ = {};
     if (!clocksStepped_) stepBeatClock(t, audio);  // first: SYNC_* for every config this step, movie beat sync
     clocksStepped_ = false;
+    stepObjectParam(t);  // PARAM
     // The audio sync test flash: this frame's new samples, as the waveforms get them (no new samples: peak 0).
     if (beatFlash_ && audioFlash_) {
         audioKicks_.step(t, audio ? audio->rms : 0.0f, audio && audio->peak > 0.0f);
@@ -617,8 +636,16 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     if (dancers_) {  // the VIP's ropes, posts and sign (stepVipBouncer)
         vipRopes_.parts(stage_.props);
         vipRopes_.shadows(stage_.extraShadows);
+        bottleProps();  // bottle service: the table, the bottles, the sparkler
     }
     stepStageFx(t);
+    if (dancers_) bottleSparks();  // (after the stage's effects: they start the streaks and lights afresh)
+    stepHeartMeter(t);  // (before the drone: what it brings flies in this step)
+    {  // The guest page's QR code fading in or out (the simulation clock: offline renders too).
+        const double dt = qrLastT_ < 0 ? 0 : std::clamp(t - qrLastT_, 0.0, 0.25);
+        qrLastT_ = t;
+        qrAlpha_ = guestQr_ ? std::min(1.0, qrAlpha_ + dt / 0.5) : std::max(0.0, qrAlpha_ - dt / 0.5);
+    }
     stepDrone(t);
     stepBubbleMachine(t);
     stepSoapOnStage();
@@ -709,6 +736,10 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     pipeline_->encodeColorize(cmd, palette_, lut_, output, layer, colorQuads_.data(), colorQuads_.size(),
                               trackAlpha || backdrop, opaque->data(), opaque->size(),
                               colorSolids_.data(), colorSolids_.size());
+    // The terrain's landscape over the visuals (or under them as its sky), before anything else goes on top
+    // (docs/terrain-design.md).
+    if (terrain_)
+        for (const auto& d : terrainDraws_) terrain_->encode(cmd, output, d, trackAlpha || backdrop);
     // The kaleidoscope folds the colorized frame (the color video layer and color sprites with it) before anything
     // else goes on top (docs/kaleidoscope.md).
     if (kaleido_)
@@ -819,9 +850,11 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // The camera drone's picture in picture over all of the stage's (Peter 2026-11-30: the bubbles in front of the
     // dancers were laid over it); the lyrics and now playing still go on top.
     if (dancersDrawn) dancers_->encodeDronePicture(cmd, output, stage_, trackAlpha && !backdrop);
+    encodeHeartMeter(cmd, output, trackAlpha && !backdrop);  // (lower right, above the drone's picture)
     encodeLyrics(cmd, output);
     encodeSay(cmd, output);
     encodeNowPlaying(cmd, output);
+    encodeGuestQr(cmd, output);
 }
 
 void Visualizer::encodeSyphonAlpha(MTL::CommandBuffer* cmd, MTL::Texture* frame, MTL::Texture* output) {

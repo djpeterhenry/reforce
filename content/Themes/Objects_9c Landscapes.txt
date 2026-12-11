@@ -1,0 +1,4 @@
+ThemeName = "Objects: Landscapes"
+About = "reforce: everything as in (Standard), plus a flight through an endless low-poly landscape (rivers, lakes, forests, snowy mountains; natural, neon or in the ColorMap's colors) every 30 seconds or so."
+Object.CategoryExpr = "+Landscapes"
+Object.Slideshow.Interval.Duration = 30

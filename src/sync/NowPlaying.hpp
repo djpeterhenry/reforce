@@ -11,7 +11,8 @@
 //   vocal  the loudest audible deck tagged [#vocal], once audible for `vocalSeconds`; gone `vocalHoldSeconds`
 //          after it is no longer audible.
 // Titles are cleaned as history_server does: "(Original ...)" / "(Extended ...)" / "(als)" dropped, a trailing single digit
-// or "fixed" dropped ("Lost Signal 2", not "Tay Do 22"); the vocal line reads "<title before any '('> (Vocal)". The year comes from the [#yNN] tag:
+// or "fixed" dropped ("Lost Signal 2", not "Tay Do 22"), and a trailing 128 or 192 (a bitrate in the name; reforce, Peter
+// 2026-12-10); the vocal line reads "<title before any '('> (Vocal)". The year comes from the [#yNN] tag:
 // 20NN up to this year, else 19NN.
 //
 // Pure and single-threaded (the render thread); times are seconds on one clock.

@@ -341,6 +341,7 @@ while the clock has no source.
 | `SYNC_BAR` | Running bar count, aligned to the phrase clock (PLAN 5O.1): whole numbers on the bar lines. With Link the bar lines are Link's; with the audio clock, bar 1 is wherever the phrase clock puts the phrase start. |
 | `SYNC_PHRASE` | Running phrase count (`reforce.Phrase.Bars` bars each, 16): `wrap(SYNC_PHRASE)` = position in the phrase, whole numbers on the phrase lines (auto-aligned to loudness changes, or set with "Phrase starts now"). |
 | `SYNC_BUILD` | 0..1 through a breakdown (much less bass than usual for 4+ beats), rising over 32 beats: the tension of a build-up. 0 otherwise (PLAN 5O.5). |
+| `PARAM` | Objects (solids, organics) only. 0..1: the Objects card's **Param** (its slider, or **⇄ Sweep** to the other end over 8 s; `objparam:0.5`, `objparam:sweep[:SECONDS]`). Not saved, 0 at launch. One knob for all objects, for each scene to use as it likes (so far the terrain's `Styl`). Set with or without a beat clock. |
 | `SYNC_DROP` | 1 at a drop (the bass coming back after a breakdown), falling to 1/e over a bar. |
 
 Unlike `LINK_*`, these work without Link (audio only). Without a lock, fall back on something smooth, e.g.
@@ -698,7 +699,7 @@ folder `reforce.Solid.Dir`). Solids are Objects, a spawn layer like Particles: `
 
 | Key | Tier | Meaning |
 |---|---|---|
-| `Mesh` | literal | `tetrahedron`, `cube`, `octahedron`, `dodecahedron`, `icosahedron` (default), `sphere`, `torus`, `prism`, `rubik` (a Rubik's cube: see below), `fifteen` (a 15 puzzle: see below), `labyrinth` (a tilt maze: see below), `knight` (a knight's tour: see below), `soma` (the Soma cube: see below), `jigsaw` (a jigsaw of the live frame: see below), `rain` (rain on glass: see below), `hanoi` (a glass Tower of Hanoi: see below), `bubbles` (soap bubbles: see below), `shatter` (a glass pane that cracks and shatters: see below), `kaleido` (the visuals through a kaleidoscope: see below), `model` (your own 3D model: see below), `fractal` (an endless zoom into a 3D fractal: see below). A name, not an expression; unknown names refuse to start. |
+| `Mesh` | literal | `tetrahedron`, `cube`, `octahedron`, `dodecahedron`, `icosahedron` (default), `sphere`, `torus`, `prism`, `rubik` (a Rubik's cube: see below), `fifteen` (a 15 puzzle: see below), `labyrinth` (a tilt maze: see below), `knight` (a knight's tour: see below), `soma` (the Soma cube: see below), `jigsaw` (a jigsaw of the live frame: see below), `rain` (rain on glass: see below), `hanoi` (a glass Tower of Hanoi: see below), `bubbles` (soap bubbles: see below), `shatter` (a glass pane that cracks and shatters: see below), `kaleido` (the visuals through a kaleidoscope: see below), `terrain` (a flight through an endless low-poly landscape: see below), `model` (your own 3D model: see below), `fractal` (an endless zoom into a 3D fractal: see below). A name, not an expression; unknown names refuse to start. |
 | `Text` | Pre | Face texture: `0` the current WaveShape (default), `1` the previous frame (Droste), `2` flat. |
 | `Pers` | Pre | `1` perspective (default; 40° vertical field of view, camera at z ≈ 2.75), `0` orthographic. |
 | `Flag` | Pre | Sprite blend flags (§5.6); absent = 0, a keyed copy. |
@@ -899,6 +900,33 @@ BPM from the start.
 ```
 Mesh="kaleido"  Kind="gem"  Gem="ruby"  PBar="32"
 Size=".46"  Zoom="1.6"  Spin=".1"  Tick=".05"  Pump=".05"  Bend="1.2"
+```
+
+**Terrain** (`Mesh="terrain"`, docs/terrain-design.md): a flight through an endless low-poly landscape (hills, snowy
+mountains, a river winding down its valley through lakes, side streams in carved valleys, conifers and leafy trees),
+drawn in color right after colorize (before a kaleidoscope, which folds it like the visuals). The world is a pure
+function of `Seed` (default: a new world each start); its chunks stream in on worker threads. `X Y Z Scal Rot* Text
+Fill Shad Edge Pen EPen Flag Over` don't apply; `PDur`, `PBar`, `ColorKey` (0: opaque in the Syphon alpha where it
+covers) do. The fade fades the whole landscape in and out. The beats are the clock's, else 120 BPM from the start; the
+speed swells with the music's energy, a new framing every phrase, a lean on every bar, light accents and the trees'
+bob on every beat, a build slows the flight and lifts it, a drop rushes it low and fast.
+
+| Key | Tier | Meaning |
+|---|---|---|
+| `Kind` | literal | `natural` (default: greens under a low sun, a haze), `neon` (synthwave: dark facets under glowing magenta and cyan edges, a striped sun, stars) or `palette` (every kind of ground in a color of the ColorMap). |
+| `Path` | literal | `flight` (default: high over the valleys and between the mountains), `river` (low along the river, through the bends) or `drift` (slowly from the one to the other and back: 16 bars high, 16 easing down, 16 on the river, 16 easing up, from the start; `Hite` and `Spd` would set both ends). |
+| `Seed` | Pre | The world (default: the environment's seed, new each start). |
+| `Mntn`, `Tree`, `Lake` | Pre | The mountains' height x this (1), the forests' density x this (1), each river knot's chance of a lake (.3); 0..2, 0..2, 0..1. |
+| `Sky` | Pre | 1 (default): its own sky; 0: none, the visuals are the sky: the land stays opaque, its haze fills in below the horizon and thins out over a few degrees above it, so only the sky shows the visuals. With `ColorKey 0` the land is opaque over the camera backdrop and in the Syphon alpha, and the sky is keyed like the visuals. |
+| `Res` | Pre | Render scale .5..1 (1). |
+| `Kin2`, `Styl` | literal, FrameOutput | A second look (as `Kind`; its sky its own, except `palette`: the visuals) and the sweep to it, 0..1 (0): a front from the horizon to the camera, the second look beyond it, a seam of light along it; the sky changes over the first 15%. Content: `Styl="PARAM"` (the Objects card). Without `Kin2`, `Styl` does nothing. |
+| `Spd`, `Hite` | FrameOutput | Cruise speed (m/s) and height above the river (m); default the path's (flight 46 / 85, river 30 / 15). The camera always rises over the ground in its way. |
+| `Fov`, `Bank`, `Swel` | FrameOutput | Vertical lens, degrees (0: the path's, 60 / 66); the roll into the turns x this, 0..3 (1); how much the energy swells the speed, 0..1 (.3). |
+| `Fog`, `Glow`, `Tint`, `Bob` | FrameOutput | The haze's reach x this, .1..1 (1); the beat's light accents x this, 0..4 (1); natural / neon colors pulled towards the ColorMap, 0..1 (0); the trees' bob on the beat (.05). |
+
+```
+Mesh="terrain"  Kind="neon"  Path="flight"  PBar="32"
+Hite="55"  Tint=".5"
 ```
 
 **Rubik** (`Mesh="rubik"`): 26 cubies, their state a pure function of `Seed`, `Moves` and `Turn`

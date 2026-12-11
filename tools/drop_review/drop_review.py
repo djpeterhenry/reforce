@@ -62,15 +62,27 @@ SEEN = HOME / "seen.json"  # per reviewed song, the drops shown when it was revi
 PHRASES = Path.home() / "reforce" / "phrases.json"
 # rekordbox's phrase starts (rekordbox_phrases.py writes them; reforce reads them too): a song there drops only on them.
 RB_PHRASES = Path.home() / "reforce" / "rekordbox-phrases.json"
-_rb: dict[str, list[float]] | None = None
+_rb: dict[str, dict] | None = None
+# The phrase names a Chorus start goes by (DropInput::chorus: a drop on a smaller rise there).
+CHORUS = set(os.environ.get("REFORCE_CHORUS_KINDS", "Chorus").split(","))
+
+
+def rb_song(key: str) -> dict:
+    global _rb
+    if _rb is None:
+        _rb = {x["song"]: x for x in load_json(RB_PHRASES, {}).get("songs", [])}
+    return _rb.get(key, {})
 
 
 def rb_starts(key: str) -> list[float]:
     """The song's rekordbox phrase starts (s), [] when it has none (then the 4-bar lines)."""
-    global _rb
-    if _rb is None:
-        _rb = {x["song"]: x["restarts"] for x in load_json(RB_PHRASES, {}).get("songs", [])}
-    return _rb.get(key, [])
+    return rb_song(key).get("restarts", [])
+
+
+def rb_chorus(key: str) -> list[float]:
+    """The song's rekordbox phrase starts called a Chorus (s)."""
+    x = rb_song(key)
+    return [t for t, k in zip(x.get("restarts", []), x.get("kinds", [])) if k in CHORUS]
 # Verdicts Peter gave live in reforce (the Rhythm card's recent drops): one JSON object a line, appended by reforce
 # (sync/LiveDrops): artist and title as rkbx_link reports them, t (seconds into the song), v (false | right | maybe |
 # "" = taken back), at. The last line for a drop wins. Merged into the feedback as if marked on the page.
@@ -155,7 +167,9 @@ def phrase_arg(s: dict, shift: float | None = None) -> str:
 def run_song(s: dict, configs: list[str], tag: str, warm: str | None, shift: float | None = None) -> dict:
     RUNS.mkdir(parents=True, exist_ok=True)
     out = RUNS / f"{hashlib.sha1(s['key'].encode()).hexdigest()[:12]}.{tag}.csv"
-    cmd = [str(EVAL), "--phrase", phrase_arg(s, shift)] + (["--starts"] if rb_starts(s["key"]) else []) + (["--warm", warm] if warm is not None else []) + [
+    chorus = ",".join("%g" % t for t in rb_chorus(s["key"]))
+    cmd = [str(EVAL), "--phrase", phrase_arg(s, shift)] + (["--starts"] if rb_starts(s["key"]) else []) + (
+        ["--chorus", chorus] if chorus else []) + (["--warm", warm] if warm is not None else []) + [
         s["path"], ",".join("%f:%f" % m for m in s["marks"]), str(out)] + configs
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode:

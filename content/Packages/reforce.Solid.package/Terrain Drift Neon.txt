@@ -1,0 +1,17 @@
+Vers=100
+Meta="reforce solid: a synthwave landscape at night, the camera drifting slowly between the high overview and the river (Terrain, Kind neon, Path drift): 16 bars over the valleys and between the mountains, 16 bars easing down to skim the water, 16 bars along the river's bends, 16 bars easing back up. Dark low-poly hills, mountains and forests, every facet edged in glowing neon (magenta for the land, cyan for the water and the trees, both tinted by the ColorMap), a striped sun sinking ahead under the stars, violet haze. The edges and the sun flash on every beat; every phrase a new framing, a lean on each bar; a build lifts it, a drop rushes it on with the neon flaring. Each start is a new world; it covers the visuals."
+Mesh="terrain"
+Kind="neon"
+Path="drift"
+// the second look, swept in by the Objects card's Param (Peter 2026-12-10: "the sweeping front transition"):
+// a front from the horizon to the camera, the palette look beyond it
+Kin2="palette"
+Styl="PARAM"
+// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, one and a half drift cycles
+PBar="96"
+Tint=".5"
+// more lakes and forest along the way (as the river runs)
+Lake=".45"
+Tree="1.3"
+// opaque over the camera backdrop and in the Syphon alpha: the land is never keyed out where it is dark
+ColorKey="0"

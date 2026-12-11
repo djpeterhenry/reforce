@@ -1032,7 +1032,16 @@
         view.sliders = [all.interval, all.life];
         if (key === 'sprite') view.sliders.push(mix);
         else $('.field.mixfield', root).remove();
+        if (key !== 'object') $('.field.paramfield', root).remove();
         if (key === 'object') {
+          // The objects' parameter (PARAM): a slider (at once) and a sweep to the other end.
+          const pin = $('.param', root), pval = $('.pval', root);
+          view.param = { input: pin, label: pval, editing: 0 };
+          const markP = () => { view.param.editing = Date.now() + 1500; };
+          pin.addEventListener('pointerdown', markP);
+          pin.addEventListener('input', () => { markP(); pval.textContent = Number(pin.value).toFixed(2); });
+          pin.addEventListener('change', () => { markP(); post({ command: `objparam:${Number(pin.value)}` }); });
+          $('.param-sweep', root).addEventListener('click', () => post({ command: 'objparam:sweep' }));
           $('.interval', root).closest('.field').title = 'Seconds from one slideshow start to the next (±10%); a start '
             + 'waits while an object, organic or solid, or a movie is showing (reforce.Slideshow.OneFeature). '
             + 'At 0 the slideshow starts none. A theme with Object.Slideshow.Interval.Duration (the Objects themes) '
@@ -1271,6 +1280,16 @@
     if (document.activeElement !== theme) theme.value = s.theme;
     const ov = views.get('object');
     if (ov) updateGroupTheme(ov);
+    if (ov && ov.param && typeof s.objectParam === 'number') {
+      if (Date.now() > ov.param.editing && document.activeElement !== ov.param.input) {
+        ov.param.input.value = String(s.objectParam);
+        ov.param.label.textContent = s.objectParam.toFixed(2);
+      }
+      const sweeping = Math.abs((s.objectParamTarget ?? s.objectParam) - s.objectParam) > 1e-3;
+      const sb = ov.param.input.closest('.paramfield').querySelector('.param-sweep');
+      sb.setAttribute('aria-pressed', sweeping ? 'true' : 'false');
+      sb.textContent = sweeping ? '⇄ Sweeping…' : '⇄ Sweep';
+    }
 
     const ss = s.slideshow || {};
     const sa = $('#slideshowAll');
@@ -2304,6 +2323,14 @@
         </div>
         <span class="dn-guest-status" id="dnGuestStatus"></span>
       </div>
+      <div class="dn-sec" title="A QR code to the guest page (djpeterhenry.com/dance) in the upper left corner, the address over it, so viewers can scan it from the stream and join the dance floor (below now playing when that is in the upper left too). Saved to settings.json (reforce.Guests.Qr; beatset guestqr)">
+        <span>Guest page</span>
+        <div class="dn-grid">
+          <button class="toggle" id="dnQr" aria-pressed="false" title="Show the QR code to djpeterhenry.com/dance in the upper left corner">QR code</button>
+        </div>
+      </div>
+      <details class="dn-more" id="dnHeartsFold">
+        <summary title="What a guest's heart looks like, and the heart meter that fills with them">Guests' hearts, heart meter</summary>
       <div class="dn-sec" id="dnHeartStyle" title="What a stream guest's “Send a heart” floats up from over their dancer (and the ♥ by a dancer below): three small gems, ruby hearts (a VIP's diamond hearts) that turn and sparkle, beat on the beat and fade out; or three soap-bubble hearts that pop; or Random: each send one or the other. Saved to settings.json (reforce.Guests.HeartStyle; beatset heartstyle)">
         <span>Guests' hearts</span>
         <div class="dn-grid">
@@ -2312,6 +2339,22 @@
           <button class="toggle" data-style="random" aria-pressed="false" title="Each heart sent is either three gems or three soap bubbles, at random">Random</button>
         </div>
       </div>
+      <div class="dn-sec" id="dnHeartMeter" title="The heart meter: a glowing ruby heart in the lower right corner (above the drone's picture while that shows) that fills with every heart the guests send while someone is dancing and drains a heart's worth every 20 s. One guest's hearts count at most 2 in 30 s (with 6 to fill), so it takes a few guests together; with only 1 or 2 dancers on stage, 1 or 2 guests can fill it. Full, it brings the mirror ball or the drone for a minute (whichever isn't out; both out: confetti and sparks), then cools down for 30 s. Saved to settings.json (reforce.Guests.HeartMeter, HeartMeterShow, HeartMeterNeed, HeartMeterReward; beatset heartmeter, heartmetershow, heartmeterneed, heartmeterreward)">
+        <span>Heart meter <b id="dnHeartMeterNow"></b></span>
+        <div class="dn-grid">
+          <button class="toggle" data-meter="off" aria-pressed="false" title="No heart meter: hearts only float up">Off</button>
+          <button class="toggle" data-meter="fade" aria-pressed="false" title="The meter shows from the first heart that starts it and fades out once it has drained empty">On a heart</button>
+          <button class="toggle" data-meter="always" aria-pressed="false" title="The meter shows all the time while someone is dancing (empty until hearts come in)">Always</button>
+        </div>
+        <div class="rh-grid">
+          <label class="field" title="How many hearts fill the meter (3-30). It takes 3 guests sharing them (6: 2 each in 30 s), or as many as are dancing when fewer (2 dancers: 3 each; 1: all of them). Saved (reforce.Guests.HeartMeterNeed; beatset heartmeterneed)">
+            <span>Hearts to fill <b id="dnHeartNeedVal">6</b></span><input type="range" id="dnHeartNeed" min="3" max="30" step="1"></label>
+        </div>
+        <label class="field compact dn-pick" title="What a full meter brings, for a minute: Ball or drone takes whichever isn't out (neither: they take turns, the ball first); or always the one picked. When that is already out: a confetti drop and cold sparks instead. Saved (reforce.Guests.HeartMeterReward; beatset heartmeterreward)">
+          <span>Brings</span><select id="dnHeartReward">
+            <option value="auto">Ball or drone</option><option value="ball">Mirror ball</option><option value="drone">Drone</option></select></label>
+      </div>
+      </details>
       <details class="dn-more" id="dnNewFold">
         <summary title="Bring on a new dancer of that style: someone new each time, dancing the style's moves and dressed to match (with Max dancers on stage, the oldest leaves). Start next picks the style itself.">New dancer</summary>
         <div class="dn-grid" id="dnNew"></div>
@@ -2468,12 +2511,25 @@
 `;
     $('#extras').before(stage);
     beatToggle($('#dnHide', box), 'dancehide');
+    beatToggle($('#dnQr', box), 'guestqr');
+    rememberOpen($('#dnHeartsFold', box), 'reforce.heartsOpen');  // collapsed unless opened
     for (const b of box.querySelectorAll('#dnHeartStyle [data-style]')) {
       b.addEventListener('click', () => {
         for (const o of box.querySelectorAll('#dnHeartStyle [data-style]')) o.setAttribute('aria-pressed', String(o === b));
         bset('heartstyle', b.dataset.style);
       });
     }
+    for (const b of box.querySelectorAll('#dnHeartMeter [data-meter]')) {
+      b.addEventListener('click', () => {
+        for (const o of box.querySelectorAll('#dnHeartMeter [data-meter]')) o.setAttribute('aria-pressed', String(o === b));
+        if (b.dataset.meter === 'off') bset('heartmeter', 'off');
+        else {
+          bset('heartmetershow', b.dataset.meter);
+          bset('heartmeter', 'on');
+        }
+      });
+    }
+    $('#dnHeartReward', box).addEventListener('change', (e) => bset('heartmeterreward', e.target.value));
     $('#dnConfetti', stage).addEventListener('click', () => bset('confetti', 'drop'));
     $('#dnBalloons', stage).addEventListener('click', () => bset('balloons', 'drop'));
     $('#dnParty', stage).addEventListener('click', () => bset('partyclear', 'on'));
@@ -2554,6 +2610,7 @@
       ['dnHair', 'dnHairVal', 'dancehair', (v) => v.toFixed(2)],
       ['dnMax', 'dnMaxVal', 'dancemax', (v) => String(Math.round(v))],
       ['dnGuestMin', 'dnGuestMinVal', 'guestminutes', (v) => Math.round(v) + ' min'],
+      ['dnHeartNeed', 'dnHeartNeedVal', 'heartmeterneed', (v) => String(Math.round(v))],
     ]) beatSlider($('#' + id, box), lbl, key, fmt);
   }
   // Mocap move browser: pick a style, then step through its moves; Try sends beatset dancetry (everyone loops it).
@@ -2708,7 +2765,17 @@
             const vip = Object.assign(document.createElement('button'), { className: 'mini dn-vip', textContent: 'VIP',
               title: 'Into the VIP section (front left, roped off, with a bouncer at the gate) or out of it again, over what a guest chose on the page; it comes up when someone wants in and goes when the last one leaves (beatset dancevip)' });
             vip.addEventListener('click', () => bset('dancevip', `${d.id}=${vip.getAttribute('aria-pressed') === 'true' ? 'off' : 'on'}`));
-            li.append(brk, heart, vip, off);
+            // Bottle service (Peter 2026-12-09): for a dancer in the VIP, as when a guest orders one on the page.
+            const bottle = Object.assign(document.createElement('select'), { className: 'mini dn-bottle',
+              title: 'Bottle service (in the VIP only): two servers bring a bottle out, one holding it high, one with a sparkler, and set it on a table in the VIP\'s corner, where it stays 5 minutes (beatset dancebottle)' });
+            bottle.append(new Option('Bottle\u2026', ''), new Option('Vodka', 'vodka'), new Option('Tequila', 'tequila'),
+              new Option('Scotch', 'scotch'));
+            bottle.disabled = d.vip !== 'in';
+            bottle.addEventListener('change', () => {
+              if (bottle.value) bset('dancebottle', `${d.id}=${bottle.value}`);
+              bottle.value = '';
+            });
+            li.append(brk, heart, vip, bottle, off);
             if (d.guest) {
               const block = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Block',
                 title: `Send ${d.name} off and never put this guest on stage again (Unblock below). Saved to settings.json (reforce.Guests.Blocked).` });
@@ -2739,6 +2806,8 @@
           vip.setAttribute('aria-pressed', String(v === 'in' || v === 'going in' || v === 'waiting'));
           vip.classList.toggle('dn-way', v === 'going in' || v === 'going out' || v === 'waiting');
         }
+        const bottle = $('.dn-bottle', li);
+        if (bottle) bottle.disabled = (run.vip || '') !== 'in';
       });
     }
     if (r.guestsBlocked) {
@@ -2760,8 +2829,18 @@
     }
     if (!full) return;
     $('#dnHide').setAttribute('aria-pressed', String(!!r.danceHidden));
+    $('#dnQr').setAttribute('aria-pressed', String(!!r.guestQr));
     for (const b of document.querySelectorAll('#dnHeartStyle [data-style]'))
       b.setAttribute('aria-pressed', String(b.dataset.style === (r.guestHeartStyle || 'gem')));
+    {
+      const mode = r.heartMeter === false ? 'off' : r.heartMeterShow || 'fade';
+      for (const b of document.querySelectorAll('#dnHeartMeter [data-meter]'))
+        b.setAttribute('aria-pressed', String(b.dataset.meter === mode));
+      if (r.heartMeterReward && document.activeElement !== $('#dnHeartReward')) $('#dnHeartReward').value = r.heartMeterReward;
+      setText($('#dnHeartMeterNow'), r.heartMeter === false ? ''
+        : r.heartMeterCooldown > 0 ? `· cooling ${Math.ceil(r.heartMeterCooldown)} s`
+        : r.heartMeterHearts > 0.05 ? `· ${r.heartMeterHearts.toFixed(1)} of ${r.heartMeterNeed}` : '');
+    }
     $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
     $('#dnDrone').setAttribute('aria-pressed', String(!!r.danceDrone));
@@ -2823,7 +2902,8 @@
       setText($('#dnVibeNow'), r.danceVibeForced || !now ? '' : `(now ${now.name})`);
     }
     for (const [id, v] of [['dnLight', r.danceLighting], ['dnReflect', r.danceReflection], ['dnFloorLights', r.danceFloorLights], ['dnHeight', r.danceHeight],
-                           ['dnOutline', r.danceOutline], ['dnHuman', r.danceHuman], ['dnHair', r.danceHair], ['dnMax', r.danceMax], ['dnGuestMin', r.guestMinutes]])
+                           ['dnOutline', r.danceOutline], ['dnHuman', r.danceHuman], ['dnHair', r.danceHair], ['dnMax', r.danceMax], ['dnGuestMin', r.guestMinutes],
+                           ['dnHeartNeed', r.heartMeterNeed]])
       beatSliderShow(id, v);
   }
   function updateRhythm(r, full) {

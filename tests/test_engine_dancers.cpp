@@ -1169,7 +1169,6 @@ TEST_CASE("dancers: random styles setting (reforce.Dancer.RandomStyles)") {
     CHECK(normalizeRandomStyles("Stomp, hip-hop,disco") == "disco,stomp,hiphop");  // style order, canonical names
     CHECK(normalizeRandomStyles("ballet,jazz,hiphop,stomp,disco,break,lock,pop,house") == "all");
     CHECK_FALSE(normalizeRandomStyles("disco,polka"));
-    CHECK(normalizeRandomStyles("latin,stomp") == "stomp");  // the removed latin style is ignored in saved settings
     CHECK(normalizeRandomStyles("rave,retro,chill") == "house,lock,jazz");  // the styles before 2026-11-21
     CHECK(randomStyleAllowed("all", Style::Jazz));
     CHECK_FALSE(randomStyleAllowed("none", Style::Jazz));

@@ -6,6 +6,8 @@
 #include "engine/Body.hpp"
 #include "engine/LightsSettings.hpp"
 #include "engine/Say.hpp"
+#include "engine/BottleService.hpp"
+#include "engine/HeartMeter.hpp"
 
 #include <cctype>
 #include <cmath>
@@ -173,6 +175,14 @@ Command Command::videoHold() {
     c.type = CommandType::VideoHold;
     return c;
 }
+Command Command::objectParam(double value, bool sweep, double seconds) {
+    Command c;
+    c.type = CommandType::ObjectParam;
+    c.value = value;
+    c.flag = sweep;
+    c.seconds = seconds;
+    return c;
+}
 Command Command::videoSet(std::string key, std::string value) {
     Command c;
     c.type = CommandType::VideoSet;
@@ -187,7 +197,7 @@ Command Command::beatSet(std::string key, std::string value) {
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
     if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
-        c.text == "danceheart" || c.text == "dancevip" || c.text == "say")
+        c.text == "danceheart" || c.text == "dancevip" || c.text == "dancebottle" || c.text == "say")
         c.arg = value;
     else
         for (char ch : value) c.arg.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
@@ -270,11 +280,10 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                                               : "droplooks: none | all | a comma list of " + stagefx::dropLookNames();
     if (key == "dropflames")
         return stagefx::parseDropFlames(value) ? std::string() : "dropflames: off | sometimes | every";
-    if (key == "mirrorball" || key == "fog" || key == "co2drops" || key == "drone" || key == "dronebust" ||
-        key == "droneheart" || key == "droneswap")
+    if (key == "mirrorball" || key == "fog" || key == "drone" || key == "dronebust" || key == "droneheart" ||
+        key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
-    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "sparkdrops" || key == "laserdrops" ||
-        key == "pyrodrops" || key == "prism")
+    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "laserdrops" || key == "prism")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "pyro")
         return value == "fire" || value == "chase" || value == "wave" || number(0.1, 4, v) ? std::string()
@@ -321,8 +330,28 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                    : std::string();
     if (key == "danceheart")
         return value.empty() ? "danceheart: a dancer's id, name or #N (on stage, 1 = first), or any" : std::string();
+    if (key == "dancebottle") {  // WHO[=SPIRIT]: bottle service for a dancer in the VIP (engine/BottleService)
+        const auto eq = value.rfind('=');
+        if (value.empty() || eq == 0)
+            return "dancebottle: a dancer's id, name or #N (in the VIP), then =vodka, =tequila or =scotch (none: vodka)";
+        if (eq != std::string::npos && !vip::parseSpirit(value.substr(eq + 1)))
+            return "dancebottle: vodka, tequila or scotch, not \"" + value.substr(eq + 1) + "\"";
+        return std::string();
+    }
     if (key == "heartstyle") return value == "gem" || value == "soap" || value == "random" ? std::string()
                                                                                : "heartstyle: gem | soap | random";
+    if (key == "guestqr")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "heartmeter")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    if (key == "heartmetershow") return heartmeter::parseDisplay(value) ? std::string() : "heartmetershow: fade | always";
+    if (key == "heartmeterneed")
+        return number(heartmeter::kNeedMin, heartmeter::kNeedMax, v) && v == std::floor(v)
+                   ? std::string()
+                   : "heartmeterneed: " + std::to_string(heartmeter::kNeedMin) + ".." +
+                         std::to_string(heartmeter::kNeedMax) + " hearts";
+    if (key == "heartmeterreward")
+        return heartmeter::parseRewardPick(value) ? std::string() : "heartmeterreward: auto | ball | drone";
     if (key == "dancemax") return number(0, 32, v) ? std::string() : "dancemax: 0..32 (0: stream guests only)";
     return "unknown rhythm setting \"" + key + "\"";
 }
@@ -403,6 +432,12 @@ std::string describe(const Command& c) {
         case CommandType::VideoStop: return std::string("video ") + videoTargetName(c.videoTarget) + " stop";
         case CommandType::VideoSet: return "video set " + c.text + " = " + c.arg;
         case CommandType::VideoHold: return "video sprites loop until stopped";
+        case CommandType::ObjectParam: {
+            char v[64];
+            if (c.flag) std::snprintf(v, sizeof v, "object parameter: sweep to the other end");
+            else std::snprintf(v, sizeof v, "object parameter = %g", c.value);
+            return v;
+        }
         case CommandType::SetSpriteHidden: return "hidden sprites \"" + c.text + "\"";
         case CommandType::BeatSet: return "rhythm " + c.text + (c.arg.empty() ? std::string() : " = " + c.arg);
         case CommandType::Look:
@@ -441,6 +476,26 @@ std::optional<Command> parseCommand(const std::string& text, std::string* error)
         return Command::videoStart(t, parts[2]);
     }
     if (action == "videohold") return Command::videoHold();
+    if (action == "objparam") {  // objparam:0.5 | objparam:sweep[:SECONDS]
+        const std::string a = parts.size() > 1 ? parts[1] : std::string();
+        std::string al;
+        for (char c : a) al.push_back(char(std::tolower(static_cast<unsigned char>(c))));
+        if (al == "sweep" || al == "flip") {
+            double secs = -1;
+            if (parts.size() > 2) {
+                char* end = nullptr;
+                secs = std::strtod(parts[2].c_str(), &end);
+                if (end == parts[2].c_str() || !std::isfinite(secs) || secs < 0 || secs > 600)
+                    return fail("objparam:sweep: seconds must be 0..600");
+            }
+            return Command::objectParam(0, true, secs);
+        }
+        char* end = nullptr;
+        const double v = std::strtod(a.c_str(), &end);
+        if (a.empty() || end == a.c_str() || *end != '\0' || !std::isfinite(v) || v < 0 || v > 1)
+            return fail("objparam needs 0..1 or sweep (objparam:0.5, objparam:sweep)");
+        return Command::objectParam(v, false);
+    }
     if (action == "videoset") {
         if (parts.size() < 3 || parts[1].empty()) return fail("videoset needs KEY:VALUE");
         return Command::videoSet(parts[1], parts[2]);
@@ -563,6 +618,11 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "guests") t.set("reforce.Guests.Enabled", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "guestminutes") t.set("reforce.Guests.Minutes", v, false);
         if (c.text == "heartstyle") t.set("reforce.Guests.HeartStyle", v, true);
+        if (c.text == "guestqr") t.set("reforce.Guests.Qr", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "heartmeter") t.set("reforce.Guests.HeartMeter", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "heartmetershow") t.set("reforce.Guests.HeartMeterShow", v, true);
+        if (c.text == "heartmeterneed") t.set("reforce.Guests.HeartMeterNeed", v, false);
+        if (c.text == "heartmeterreward") t.set("reforce.Guests.HeartMeterReward", v, true);
         if (c.text == "guestsblocked") t.set("reforce.Guests.Blocked", v == "none" ? std::string() : v, true);
         if (c.text == "dancerandom") t.set("reforce.Dancer.RandomStyles", normalizeRandomStyles(v).value_or("all"), true);
         if (c.text == "dancelight") t.set("reforce.Dancer.Lighting", v, false);

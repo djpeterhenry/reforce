@@ -13,6 +13,10 @@ TEST_CASE("now playing: titles and tags") {
     CHECK(cleanTitle("Tay Do 22") == "Tay Do 22");
     CHECK(cleanTitle("Warehouse Dub 2") == "Warehouse Dub");
     CHECK(cleanTitle("Stay") == "Stay");
+    CHECK(cleanTitle("Harbor Lights 128") == "Harbor Lights");             // a bitrate left in the name
+    CHECK(cleanTitle("Harbor Lights (Original Mix) 192") == "Harbor Lights");
+    CHECK(cleanTitle("Route 128 Remix") == "Route 128 Remix");             // only as the last thing
+    CHECK(cleanTitle("Lucky 1280") == "Lucky 1280");
     CHECK(cleanTitle("Night Drive (Dub Mix) (als)") == "Night Drive (Dub Mix)");
     CHECK(cleanTitle("Deep Blue (Acapella) (ALS) 2") == "Deep Blue (Acapella)");
     CHECK(cleanTitle("Falsetto (Also Mix)") == "Falsetto (Also Mix)");

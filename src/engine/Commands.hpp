@@ -38,6 +38,7 @@ enum class CommandType {
     VideoStop,              // color layer: fade out over its crossfade; sprites: fade every video sprite out
     VideoSet,               // text = key (engine::applyVideoSetting), arg = value
     VideoHold,              // movie sprites: loop until stopped (session only)
+    ObjectParam,            // value 0..1 (flag: sweep to the other end over `seconds`; < 0 the default)
     // Look (engine/Look.hpp): text = look key ("thinlines", ...) with arg = value, or an
     // operation: "ab" (A/B toggle), "preset" (arg gforce|right), "reset" (arg = key or "" for all),
     // "save" (arg = key or ""; handled by the web server, which writes settings.json),
@@ -97,6 +98,8 @@ struct Command {
     static Command videoSet(std::string key, std::string value);
     static Command beatSet(std::string key, std::string value);
     static Command videoHold();
+    // The objects' parameter (PARAM): value 0..1 at once, or flag: sweep to the other end over `seconds`.
+    static Command objectParam(double value, bool sweep, double seconds = -1);
     static Command look(std::string keyOrOp, std::string value = {});
     static Command spriteHidden(std::string idList);
 };
@@ -355,6 +358,15 @@ struct RhythmState {
     bool guests = false;              // reforce.Guests.Enabled (beatset guests)
     double guestMinutes = 30;         // reforce.Guests.Minutes (beatset guestminutes)
     std::string guestHeartStyle = "gem";  // reforce.Guests.HeartStyle (beatset heartstyle): gem | soap | random
+    bool guestQr = false;             // reforce.Guests.Qr (beatset guestqr): the QR code to the guest page, upper left
+    // The heart meter (engine/HeartMeter.hpp; beatset heartmeter, heartmetershow, heartmeterneed, heartmeterreward):
+    // its settings, and live: the hearts in it now, seconds of cooldown left (0: none).
+    bool heartMeter = true;
+    std::string heartMeterShow = "fade";
+    int heartMeterNeed = 6;
+    std::string heartMeterReward = "auto";
+    double heartMeterHearts = 0;
+    double heartMeterCooldown = 0;
     bool danceHidden = false;         // beatset dancehide (session only)
     bool danceBall = false;           // beatset mirrorball (session only)
     bool danceFog = false;            // beatset fog (session only)
@@ -420,6 +432,7 @@ struct EngineState {
     double simTime = 0;
     std::uint64_t simSteps = 0;
     double simRate = 60;
+    double objectParam = 0, objectParamTarget = 0;  // PARAM now and where it is heading (the Objects card)
     double displayFps = 0;   // measured presented frames/s (filled by the app for the web UI; 0 = unknown)
     std::string theme = "(Standard)";
     std::vector<std::string> themes;

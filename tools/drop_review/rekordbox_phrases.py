@@ -34,16 +34,21 @@ from pyrekordbox.anlz import AnlzFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import drop_review as dr  # noqa: E402
+import rekordbox_phrase_shift as shift  # noqa: E402
 
 USBANLZ = Path.home() / "Library/Pioneer/rekordbox/share/PIONEER/USBANLZ"
 OUT = Path.home() / "reforce" / "rekordbox-phrases.json"
 CACHE = Path.home() / "reforce" / "drops" / "rekordbox-phrases-cache.json"  # per analysis folder: stamps and result
-CACHE_VERSION = 1  # bump when song_phrases changes
+CACHE_VERSION = 3  # bump when song_phrases changes
 TOL = 0.020  # s
 NAMES = {1: {1: "Intro", 2: "Up", 3: "Down", 5: "Chorus", 6: "Outro"},
          2: {1: "Intro", 2: "Verse1", 3: "Verse2", 4: "Verse3", 5: "Verse4", 6: "Verse5", 7: "Verse6", 8: "Bridge",
              9: "Chorus", 10: "Outro"}}
-NAMES[3] = NAMES[2]
+NAMES[3] = {1: "Intro", 2: "Verse1", 3: "Verse1b", 4: "Verse1c", 5: "Verse2", 6: "Verse2b", 7: "Verse2c", 8: "Bridge",
+            9: "Chorus", 10: "Outro"}  # low mood
+
+
+_shifts: dict | None = None  # rekordbox_phrase_shift.py's record (read once per process)
 
 
 def song_phrases(d: str) -> dict | None:
@@ -73,9 +78,14 @@ def song_phrases(d: str) -> dict | None:
     if not inside.any() or np.abs(t[nearest(a)] - a)[inside].max() > TOL:
         return dict(stem=stem, why="rekordbox's grid differs")
     s = ext.get_tag("PSSI").content
+    # Phrases rekordbox_phrase_shift.py moved onto the grid now count from its first beat, not the analysis grid's.
+    global _shifts
+    if _shifts is None:
+        _shifts = shift.load_record()
+    off = shift.shifted(d, _shifts)
     starts, kinds = [], []
     for e in s.entries[1:]:
-        at = float(a[min(e.beat - 1, n - 1)])
+        at = float(a[min(max(0, e.beat + off - 1), n - 1)])
         i = int(nearest(np.array([at]))[0])
         if abs(t[i] - at) > TOL or num[i] != 1:
             return dict(stem=stem, why="a phrase off the downbeats")

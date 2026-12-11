@@ -111,7 +111,7 @@ private:
     // An entry's scene type: the layer's, or Solid / Organic for an Object.
     scene::SceneType entryType(const LayerData& d, const engine::SceneEntry& e) const;
     // An object's `SBar` key: from the slideshow it starts only on a line every SBar bars of the phrase clock
-    // (Lightning: 8); a manual start ignores it. 0 when unset.
+    // (Jigsaw: 8); a manual start ignores it. 0 when unset.
     double startBars(const LayerData& d, const engine::SceneEntry& e);
     void applyTheme(const std::string& name);
     void handle(const engine::Command& c, double t);
