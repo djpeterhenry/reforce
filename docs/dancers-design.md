@@ -85,7 +85,7 @@ all get it. Nothing is encoded while no dancer is live (goldens unchanged).
   it): white bold text wrapped to at most 5 lines, emoji in color, on a dark rounded box with a light outline and a
   tail (render/TextOverlay `bubble`: drawn by Core Text into a color image). It pops in and fades over the last
   second. `beatset dancesay NAME=TEXT` gives any dancer a bubble (tests, or by hand).
-- **Hide dancers** (2026-11-20): the panel's Hide dancers (`beatset dancehide on|off`, session only) fades the whole
+- **Hide dancers** (2026-11-20): `beatset dancehide on|off` (session only; the panel's button removed 2026-12-10, Peter: "I never use anymore") fades the whole
   stage and the name tags out over half a second (the guests' hearts and the bubble machine's bubbles with it, Peter
   2026-12-01); everything keeps running behind it (hold times count down, guests
   still arrive), so showing it again brings back whoever is still due.

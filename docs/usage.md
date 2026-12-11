@@ -364,7 +364,7 @@ library browsed by group (Trees, Pendulums, Curves, Cells, Overlay, Fractals, Ar
 is still a solid (`reforce.Solid.package`, drawn by the 3D solid pipeline, can sit on top with `Over` / `Glas` /
 EPen) or an organic (`reforce.Organic.package`, drawn into the feedback); the two sections below describe them.
 
-- **Control panel:** the **Objects** card: `Interval`, `Duration`, Start next / Clear, the alive list, the library
+- **Control panel:** the **Objects** card: `Interval`, `Duration` and `Param` on one row, Start next / Clear, the alive list, the library
   with group headings, ★ favorites, and **▶ Play <group>** (switches to that group's theme, e.g. `Objects: Arcade`;
   press again to go back to `Objects`). Not in the default slideshow (Interval 0) unless a theme or the card sets it.
 - **♩ (beat-synced):** the Object moves, grows or plays on the beat clock: by its kind (arcade games, the
@@ -600,8 +600,8 @@ Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, 
 (Mirror ball, Fog, the spots' color), **Lasers** (Lasers, Sheets, On drops, Prism on drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
 on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
 dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
-dancers themselves: Hide dancers, Max dancers, the guests' status, Guests' hearts, the folded New dancer (a button per style), Start
-next and Clear right under it, the folded Look
+dancers themselves: the QR code, Max dancers, the guests' status, the folded New dancer (a button per style), Start
+next and Clear right under it, the folded Guests' hearts, heart meter, the folded Look
 (the disco floor's lights and vibe too), Mocap moves and Past guests, and who is on stage. Each is described below.
 
 **Card settings** (saved to settings.json): Disco floor (`reforce.Dancer.Floor`), New dancer: one button per style brings on someone new in that style (there is no library list: Past guests brings back guests). `reforce.Dancer.RandomStyles` (settings.json only: `all`, `none` or e.g. `disco,stomp`) still limits which styles Start next and the slideshow pick; the old names robot / rave / retro / chill read as pop / house / lock / jazz, Floor = reflects the visuals (an
@@ -698,7 +698,7 @@ flame look, else off)),
 hearts** (what a heart is, Peter 2026-12-05: **Gems**, small faceted ruby hearts that turn and sparkle, swell on every
 beat and fade out after 24 beats, a VIP's diamond hearts; or **Soap bubbles**, the soap-bubble hearts that pop as
 before; `reforce.Guests.HeartStyle` gem | soap | random (each send all gems or all soap hearts, at random), gem to start; `beatset heartstyle gem|soap|random`; hearts already in the air
-finish as they are; [guests.md](guests.md)), **Guest page: QR code** (Peter 2026-12-09: a white card in the upper
+finish as they are; [guests.md](guests.md)), **QR code** (Stage, above Max dancers; Peter 2026-12-09: a white card in the upper
 left corner, the address djpeterhenry.com/dance in bold over a QR code to https://djpeterhenry.com/dance, so viewers can
 scan it off the stream; the code about 17 % of the frame's height, whole px a module (6 at 1080p: decodes from a 1080p
 or 720p frame), below now playing when that is in the upper left too; fades in and out over .5 s;
@@ -715,9 +715,10 @@ dancer's guest; `reforce.Guests.HeartMeter` (on to start), `.HeartMeterShow` fad
 [dancers-design.md](dancers-design.md) "The heart meter"), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);
-Hide dancers (beatset `dancehide`, not saved) fades the stage out while it keeps going;
+Hide dancers (beatset `dancehide`, not saved; no button since 2026-12-10) fades the stage out while it keeps going;
 docs/dancers-design.md). Also `Dancer.Slideshow.Interval.Duration` (0 = none),
-`Dancer.Duration` (90 s), `reforce.Dancer.MaxLive`, `reforce.Dancer.Msaa`.
+`Dancer.Duration` (90 s; 0 = until Clear), `reforce.Dancer.MaxLive`, `reforce.Dancer.Msaa`; the Dancers card has no Interval or
+Duration slider (Peter 2026-12-10): set them in settings.json or a theme (Dance Party: an interval of 15 s).
 
 **Characters** are scene files in `content/Packages/reforce.Dancer.package/` (a `Random <Style>` file per style, no named characters; keys in
 docs/scene-format.md §5.9): colors, `HairStyle`, `Outfit`, `Hat`, `Build`, `Tall`, `Style`, `Moves` (favorite
@@ -819,7 +820,9 @@ starts that sprite (quick fade-in), the others switch their layer to it. Click �
 scene is gone (removed or renamed) shows grayed out and dashed in the bar, with a ✕ that removes it. Each button
 shows its type as a small emoji (🌀 FlowField, 〰️ WaveShape, 🎨 ColorMap, 🔀 Union, ✨ Particles, 🖼️ image sprite, 🎬
 movie sprite, 🧊 Object, 💃 Dancer; the full name is in its tooltip), and the bar stays at the top under the top bar
-while you scroll (on a phone it is one line that scrolls sideways). Saved in
+while you scroll (on a phone it is one line that scrolls sideways). **Search favorites…** after the ★ (Peter
+2026-12-10: "I have trouble scanning all the favorites") shows only the favorites whose name has every word typed (any
+order, any case); Enter starts the one left if only one is, Esc clears it (not saved). Saved in
 settings.json as `reforce.Favorites` (`layer:id; layer:id`, e.g. `sprite:External/images/  dj peter henry`).
 The bar starts with buttons that are always there: **Drop!** (Peter 2026-12-03) makes a drop on the next beat, as if
 the beat tracker heard one: the Drop switch's visual change, CO2, sparks and lasers on drops, the dancers' drop moves

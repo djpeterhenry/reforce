@@ -17,7 +17,7 @@ from a photo; it is a separate project.)
 | `reforce.Guests.Key` | (none) | a read key, sent as `Authorization: Bearer KEY` (keep it private) |
 | `reforce.Guests.Minutes` | 30 | how long a guest stays on stage |
 | `reforce.Guests.Blocked` | (none) | guest ids never put on stage |
-| `reforce.Guests.Qr` | 0 | the QR code to the guest page (djpeterhenry.com/dance) in the upper left corner (Dancers card **Guest page: QR code**, `beatset guestqr on|off`) |
+| `reforce.Guests.Qr` | 0 | the QR code to the guest page (djpeterhenry.com/dance) in the upper left corner (Dancers card, Stage: **QR code**, `beatset guestqr on|off`) |
 
 ```sh
 reforce --write-setting "reforce.Guests.Url=https://guests.example.com" \

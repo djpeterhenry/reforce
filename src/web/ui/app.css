@@ -172,6 +172,7 @@ main { padding: 14px 16px 24px; max-width: 1500px; margin: 0 auto; }
 .fader.held .xfade { accent-color: var(--warn); }
 .settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; }
 .settings .field.wide { grid-column: 1 / -1; }  /* e.g. Blend mode under Interval | Transition */
+.settings.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }  /* Interval | Duration | Mix or Parameter */
 
 /* ---------- library list ---------- */
 .library { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -245,6 +246,10 @@ main { padding: 14px 16px 24px; max-width: 1500px; margin: 0 auto; }
 .hearts-list .hl-n { flex: none; width: 3em; }
 .hearts-list .hl-song { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .favs .hint-empty { color: var(--muted); font-size: 12px; }
+/* Search favorites: after the star, before the buttons it filters; in the beat color while it filters. */
+.fav-search { width: 11em; min-height: 32px; }
+.fav-search.active { border-color: var(--beat); }
+.favs.editing .fav-search { display: none; }
 /* Stuck at the top on a phone, wrapped favorites would fill the screen: one line that scrolls sideways. */
 @media (max-width: 760px) {
   .favs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
@@ -564,4 +569,5 @@ select.mini.dn-bottle { font-size: 11px; padding: 1px 4px; line-height: 1.5; bor
 /* The Objects card's parameter (PARAM): its slider beside the sweep button. */
 .paramfield .row { display: flex; gap: 8px; align-items: center; margin: 0; }
 .paramfield .row input[type="range"] { flex: 1; min-width: 0; }
-.paramfield .param-sweep { white-space: nowrap; }
+.paramfield .row { gap: 4px; }
+.paramfield .param-sweep { white-space: nowrap; padding: 0 6px; line-height: 1.3; }

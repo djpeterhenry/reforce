@@ -163,11 +163,21 @@
       edit.setAttribute('aria-pressed', String(favEditing));
       $('#favs').classList.toggle('editing', favEditing);
     }
+    // The search field (Peter 2026-12-10: "I have trouble scanning all the favorites"): only the favorites whose
+    // name (or id) has every word; not while removing them.
+    const sf = $('#favSearch');
+    const words = sf && !favEditing ? sf.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+    let shown = 0;
     for (const f of sortedFavorites()) {
       if (f.layer === 'sprite' && isHidden(f.id)) continue;  // hidden: reforce would refuse it
       const lib = libLayer(f.layer);
       const cfg = lib.configs.find((c) => c.id === f.id);
       const name = (cfg ? cfg.name : f.id.slice(f.id.lastIndexOf('/') + 1)).trim();
+      if (words.length) {
+        const hay = `${name}\n${f.id}`.toLowerCase();
+        if (!words.every((w) => hay.includes(w))) continue;
+      }
+      ++shown;
       const kind = document.createElement('span');
       kind.className = 'kind';
       const movie = f.layer === 'sprite' && cfg && cfg.movie;
@@ -225,7 +235,27 @@
       h.className = 'hint-empty';
       h.textContent = 'Star (☆) a scene in a list to add a button here';
       box.append(h);
+    } else if (words.length && !shown) {
+      const h = document.createElement('span');
+      h.className = 'hint-empty';
+      h.textContent = 'No favorite matches';
+      box.append(h);
     }
+    if (sf) sf.classList.toggle('active', words.length > 0);
+  }
+  function setupFavSearch() {
+    const sf = $('#favSearch');
+    if (!sf) return;
+    sf.addEventListener('input', renderFavorites);
+    sf.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        sf.value = '';
+        renderFavorites();
+      } else if (e.key === 'Enter') {
+        const live = [...$('#favButtons').querySelectorAll(':scope > button:not(.fav-done):not(.fav-remove-all)')];
+        if (live.length === 1) live[0].click();
+      }
+    });
   }
 
   // `joined`: the sprite cards, whose current is every one on screen joined with ", " (each is marked; a movie's
@@ -1011,6 +1041,8 @@
       const mix = { input: $('.mix', root), label: $('.xval', root), action: 'spritemix', fmt: fmtMix,
                     field: key === 'movie' ? 'movieSpriteMix' : 'spriteMix',
                     body: (v) => ({ action: 'spritemix', target: key === 'movie' ? 'movie' : 'sprite', value: v }) };
+      // Param (PARAM) only feeds object scenes: no control on the other cards until it does something there.
+      if (key !== 'object') $('.field.paramfield', root).remove();
       if (key === 'union') {
         $('.field.movie', root).remove();
         $('.life', root).closest('.field').remove();
@@ -1032,7 +1064,8 @@
         view.sliders = [all.interval, all.life];
         if (key === 'sprite') view.sliders.push(mix);
         else $('.field.mixfield', root).remove();
-        if (key !== 'object') $('.field.paramfield', root).remove();
+        // Interval, Duration and Mix (sprites) or Parameter (objects) side by side, one row (Peter 2026-12-10).
+        if (key === 'sprite' || key === 'object') $('.settings.spawn', root).classList.add('three');
         if (key === 'object') {
           // The objects' parameter (PARAM): a slider (at once) and a sweep to the other end.
           const pin = $('.param', root), pval = $('.pval', root);
@@ -1050,18 +1083,13 @@
             + 'An object\'s own PBar (bars) or PDur wins. Saved to settings.json.';
         }
         if (key === 'dancer') {
-          $('.interval', root).closest('.field').title = 'Seconds from one dancer arriving to the next (±10%). '
-            + 'At 0 the slideshow brings none. The Dance Party theme sets its own (15 s); saved to settings.json, '
-            + 'this one applies to every other theme.';
-          $('.life', root).closest('.field').title = 'Seconds each dancer stays on stage (±20%) before waving goodbye. '
-            + 'A character\'s own PDur wins. All the way right: ∞, they stay until Clear (or until Max dancers makes '
-            + 'way for a new one). Saved to settings.json.';
-          // ∞: one step past the slider's top; sent and saved as 0 (Dancer.Duration 0 = forever).
-          const life = all.life, top = Number(life.input.max) + 1;
-          life.input.max = String(top);
-          life.inf = top;
-          life.fmt = (x) => (x >= life.inf || x === 0 ? '∞' : fmtSec(x));
-          life.body = (x) => ({ layer, action: 'life', seconds: x >= life.inf ? 0 : x });
+          // No current-name line either (several dancers at once: it was always empty; Peter 2026-12-10).
+          view.current.hidden = true;
+          // No Interval or Duration here (Peter 2026-12-10: "could probably be removed entirely"): the Dance Party
+          // theme sets its own interval; Dancer.Duration and the interval stay in settings.json as they are.
+          $('.interval', root).closest('.field').remove();
+          $('.life', root).closest('.field').remove();
+          view.sliders = [];
           setupDancerControls(spawn);
           // No library list: the style buttons make new dancers and Past guests brings back guests.
           $('.library', root).hidden = true;
@@ -1288,7 +1316,6 @@
       const sweeping = Math.abs((s.objectParamTarget ?? s.objectParam) - s.objectParam) > 1e-3;
       const sb = ov.param.input.closest('.paramfield').querySelector('.param-sweep');
       sb.setAttribute('aria-pressed', sweeping ? 'true' : 'false');
-      sb.textContent = sweeping ? '⇄ Sweeping…' : '⇄ Sweep';
     }
 
     const ss = s.slideshow || {};
@@ -2314,8 +2341,8 @@
     box.innerHTML = `
       <div class="dn-sec">
         <span>Stage</span>
-        <div class="dn-grid one">
-          <button class="toggle" id="dnHide" aria-pressed="false" title="Hide the dancers for now (fades them out). They keep dancing behind the scenes: guests keep their time and new ones still arrive, so showing them again brings back everyone still due. Not saved: a restart shows them.">Hide dancers</button>
+        <div class="dn-grid">
+          <button class="toggle" id="dnQr" aria-pressed="false" title="A QR code to the guest page (djpeterhenry.com/dance) in the upper left corner, the address over it, so viewers can scan it from the stream and join the dance floor (below now playing when that is in the upper left too). Saved to settings.json (reforce.Guests.Qr; beatset guestqr)">QR code</button>
         </div>
         <div class="rh-grid">
           <label class="field" title="How many generated dancers may be on stage at once (0-32; 0: none, the floor is the stream guests' alone). Stream guests don't count: they come and go regardless. A new one sends the oldest generated dancer off; lowering it sends the oldest off waving. With a crowd the camera pulls back to fit everyone. Saved to settings.json (reforce.Dancer.MaxLive).">
@@ -2323,11 +2350,6 @@
         </div>
         <span class="dn-guest-status" id="dnGuestStatus"></span>
       </div>
-      <div class="dn-sec" title="A QR code to the guest page (djpeterhenry.com/dance) in the upper left corner, the address over it, so viewers can scan it from the stream and join the dance floor (below now playing when that is in the upper left too). Saved to settings.json (reforce.Guests.Qr; beatset guestqr)">
-        <span>Guest page</span>
-        <div class="dn-grid">
-          <button class="toggle" id="dnQr" aria-pressed="false" title="Show the QR code to djpeterhenry.com/dance in the upper left corner">QR code</button>
-        </div>
       </div>
       <details class="dn-more" id="dnHeartsFold">
         <summary title="What a guest's heart looks like, and the heart meter that fills with them">Guests' hearts, heart meter</summary>
@@ -2408,6 +2430,8 @@
     const startRow = card && $('.next', card) && $('.next', card).closest('.row');
     after.after(box);
     if (startRow) $('#dnNewFold', box).after(startRow);
+    // The guests' hearts fold under Start next / Clear (Peter 2026-12-10), above Look.
+    if (startRow) startRow.after($('#dnHeartsFold', box));
     // Who is dancing what goes in the card's collapsed "On stage" section (below the buttons, see buildExtra), so
     // a new dancer never pushes "Start next" down.
     const alive = after.closest('article') && $('.alive', after.closest('article'));
@@ -2510,7 +2534,6 @@
     </div>
 `;
     $('#extras').before(stage);
-    beatToggle($('#dnHide', box), 'dancehide');
     beatToggle($('#dnQr', box), 'guestqr');
     rememberOpen($('#dnHeartsFold', box), 'reforce.heartsOpen');  // collapsed unless opened
     for (const b of box.querySelectorAll('#dnHeartStyle [data-style]')) {
@@ -2828,7 +2851,6 @@
       }
     }
     if (!full) return;
-    $('#dnHide').setAttribute('aria-pressed', String(!!r.danceHidden));
     $('#dnQr').setAttribute('aria-pressed', String(!!r.guestQr));
     for (const b of document.querySelectorAll('#dnHeartStyle [data-style]'))
       b.setAttribute('aria-pressed', String(b.dataset.style === (r.guestHeartStyle || 'gem')));
@@ -3150,6 +3172,7 @@
     $('#extras').hidden = !extraGrid.children.length;
     setupTabs();
     setupScrollIntent();
+    setupFavSearch();
     $('#favEdit').addEventListener('click', () => {
       favEditing = !favEditing && favorites.length > 0;
       renderFavorites();
