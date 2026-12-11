@@ -567,6 +567,7 @@ private:
     double heartMeterT_ = -1;            // the last stepHeartMeter's time
     double heartMeterAlpha_ = 0;         // shown 0..1 (fades in and out)
     double heartMeterPopAt_ = -1e9;      // when the last heart came in (the swell)
+    bool heartMeterWasCooling_ = false;  // cooling down at the last step (it pops when ready again)
     float heartMeterY_ = -1;             // its middle's y, px (eases up over the drone's picture and back)
     static constexpr float kHeartMeterSize = 0.085f;  // the heart's height over the frame's (92 px at 1080p)
     std::unique_ptr<render::HeartMeterPipeline> heartMeterPipe_;

@@ -17,7 +17,7 @@ struct HeartMeterLook {
     float beat = 0;         // 0..1: the heartbeat's swell now
     float flash = 0;        // 1 when it fills, down to 0 (the burst)
     float pop = 0;          // 1 when a heart comes in, down to 0
-    float cooling = 0;      // 0..1: the cooldown left (silver)
+    float cooling = 0;      // 0..1: the cooldown left after the burst (silver; a silver line rises as it recharges)
 };
 
 class HeartMeterPipeline {

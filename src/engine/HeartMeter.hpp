@@ -29,7 +29,11 @@ constexpr double kHoldSeconds = 1.5;      // no draining this long after a heart
 // hearts would otherwise keep it from ever filling; up to 10 s of draining at 20 s a heart).
 constexpr double kFillSlack = 0.5;
 constexpr double kBurstSeconds = 2.0;     // filled: it flashes and runs empty over this long
-constexpr double kCooldownSeconds = 30.0; // after filling, hearts don't count this long (from the fill; Peter 2026-12-09)
+// After filling, hearts don't count this long (from the fill; Peter 2026-12-11: 5, "as long as it's still clear during
+// those 5 seconds that hearts go to the heart meter and that it's cooling down and will be back soon"; at first 90, then
+// 30). Never shorter than the burst: hearts counted during it would be lost (step runs it empty).
+constexpr double kCooldownSeconds = 5.0;
+static_assert(kCooldownSeconds >= kBurstSeconds, "hearts counted during the burst would be lost");
 constexpr double kRewardSeconds = 60.0;   // a reward the meter brought stays this long (the app's)
 
 // Shown: from the first heart until it has drained empty (then fading out), or always (while it is on).

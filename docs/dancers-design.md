@@ -1637,8 +1637,14 @@ render/HeartMeterPipeline.
   counts as that dancer's guest (a generated dancer as itself), ♥ "any" as one sender, "panel" (so Peter can fill it by
   hand from three dancers' ♥s).
 - **Full.** The heart that fills it is the trigger: the meter flashes, swells, sends a ring out and runs empty over
-  kBurstSeconds (2), then cools down kCooldownSeconds (30 s from the fill; at first 90), while hearts don't count (the glow goes
-  silver). What it brings (heartmeter::rewardFor, `reforce.Guests.HeartMeterReward`): **auto** takes whichever of the
+  kBurstSeconds (2); hearts don't count for kCooldownSeconds from the fill (5 s; Peter 2026-12-11: "as long as it's
+  still clear during those 5 seconds that hearts go to the heart meter and that it's cooling down and will be back
+  soon"; at first 90, then 30; a static_assert keeps it at least the burst, or hearts sent during it would be lost).
+  Cooling after the burst: it stays shown (On a heart too), the rim silver, a silver line rising from the point to the
+  top as it recharges (HeartMeterLook::cooling, 1 to 0 over the cooldown after the burst), the rim back to pink in its
+  last fifth; a heart sent meanwhile still makes it swell (it got there, it just doesn't count), and it pops when ready.
+  With so short a cooldown, quick fills bring the other reward, then bursts, each restarting the 60 s of what the
+  meter brought. What it brings (heartmeter::rewardFor, `reforce.Guests.HeartMeterReward`): **auto** takes whichever of the
   mirror ball and the drone isn't out (wanted) yet; neither out, they take turns, the ball first; both out, a burst (a
   confetti drop and cold sparks for 2 bars). **ball** / **drone** always that one, a burst when it is already out. The
   ball or drone it brought goes again after kRewardSeconds (60; a burst while it is out restarts that); turning it on

@@ -77,11 +77,17 @@ fragment float4 meter_fs(MOut in [[stage_in]], constant MeterU& U [[buffer(0)]])
     // The glass above the liquid: dark, a little red, see-through.
     const float3 glass = float3(0.16f, 0.03f, 0.06f);
     const float glassA = 0.42f;
-    // The rim: bright, warm pink; silver while it cools down.
-    const float3 rimCol = mix(float3(1.0f, 0.45f, 0.6f), float3(0.85f, 0.88f, 0.95f), cool);
+    // The rim: bright, warm pink; silver while it cools down (all silver until the last fifth, then back to pink).
+    const float silver = saturate(cool * 5.0f);
+    const float3 rimCol = mix(float3(1.0f, 0.45f, 0.6f), float3(0.85f, 0.88f, 0.95f), silver);
+    // Recharging: a silver line rising from the point to the top as the cooldown runs out, faint silver below it.
+    const float chargeTop = mix(-0.04f, 1.14f, 1.0f - cool);
+    const float chargeOn = step(0.001f, cool);
+    const float chargeLine = chargeOn * inside * exp(-abs(p.y - chargeTop) / (0.02f + aa));
+    const float chargeBelow = chargeOn * inside * (1.0f - smoothstep(-aa, aa, p.y - chargeTop)) * 0.18f;
     const float rim = exp(-abs(d) / (0.018f + aa)) * (0.65f + 0.35f * beat);
     // Its glow round it, stronger the fuller it is (and on the beat), and the flash when it fills.
-    const float glowAmt = (0.25f + 0.75f * level) * (0.7f + 0.3f * beat) * (1.0f - 0.6f * cool) + 2.5f * flash;
+    const float glowAmt = (0.25f + 0.75f * level) * (0.7f + 0.3f * beat) * (1.0f - 0.6f * silver) + 2.5f * flash;
     const float glow = exp(-max(d, 0.0f) / 0.12f) * (1.0f - inside) * glowAmt * 0.55f;
     // A ring going out when it fills.
     const float ringR = (1.0f - flash) * 0.9f;
@@ -96,9 +102,10 @@ fragment float4 meter_fs(MOut in [[stage_in]], constant MeterU& U [[buffer(0)]])
     col += rimCol * rim * 0.9f;
     col += float3(1.0f, 0.95f, 0.97f) * gloss;
     col += float3(1.0f, 0.95f, 0.98f) * flash * 0.6f * inside;  // the whole heart lights up as it fills
+    col += float3(0.85f, 0.88f, 0.95f) * (chargeLine * 0.8f + chargeBelow);
     col += float3(1.0f, 0.2f, 0.4f) * glow;
     col += float3(1.0f, 0.75f, 0.85f) * ring;
-    a = saturate(a + rim * 0.6f + glow * 0.25f + ring * 0.4f);
+    a = saturate(a + rim * 0.6f + glow * 0.25f + ring * 0.4f + chargeLine * 0.5f + chargeBelow);
     return float4(col, a) * op;
 }
 )MSL";

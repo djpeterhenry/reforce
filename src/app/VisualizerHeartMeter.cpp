@@ -25,6 +25,8 @@ void Visualizer::heartMeterAdd(const std::string& sender, double t) {
                                            [](const auto& d) { return d && !d->leaving(); })));
     const hm::Meter::Add a = heartMeter_.add(sender, t);
     if (a == hm::Meter::Add::Cooling || a == hm::Meter::Add::Capped) {
+        // Cooling down, it still swells with the heart (silver): the heart got there, it just doesn't fill it yet.
+        if (a == hm::Meter::Add::Cooling) heartMeterPopAt_ = t;
         rlog("[reforce] heart meter: not counted (%s)\n",
              a == hm::Meter::Add::Capped ? "that guest's hearts already count" : "cooling down");
         return;
@@ -63,6 +65,10 @@ void Visualizer::stepHeartMeter(double t) {
     const double dt = heartMeterT_ < 0 ? 0.0 : std::clamp(t - heartMeterT_, 0.0, 0.25);
     heartMeterT_ = t;
     heartMeter_.step(t);
+    // Ready again after the cooldown: a pop (with the rim back to pink).
+    const bool cooling = heartMeter_.cooling(t);
+    if (heartMeterWasCooling_ && !cooling) heartMeterPopAt_ = t;
+    heartMeterWasCooling_ = cooling;
     // What it brought goes again after kRewardSeconds (unless gone already: with the floor, or turned off by hand).
     if (heartBallUntil_ >= 0 && !ball_.wanted()) heartBallUntil_ = -1;
     if (heartDroneUntil_ >= 0 && !drone_.wanted()) heartDroneUntil_ = -1;
@@ -76,11 +82,11 @@ void Visualizer::stepHeartMeter(double t) {
         heartDroneUntil_ = -1;
         rlog("[reforce] heart meter: the drone flies off\n");
     }
-    // Shown: from the first heart until it has drained (Fade), or while someone dances (Always); in over .25 s, out
-    // over 1.2 s. It goes with Hide dancers (encodeHeartMeter).
+    // Shown: from the first heart until it has drained and cooled down (Fade), or while someone dances (Always); in
+    // over .25 s, out over 1.2 s. It goes with Hide dancers (encodeHeartMeter).
     const bool want = heartMeterOn_ && (heartMeterShow_ == hm::Display::Always
                                             ? stageUp()
-                                            : heartMeter_.level() > 0.001 || heartMeter_.burst(t) > 0.0);
+                                            : heartMeter_.level() > 0.001 || cooling);
     heartMeterAlpha_ = want ? std::min(1.0, heartMeterAlpha_ + dt / 0.25) : std::max(0.0, heartMeterAlpha_ - dt / 1.2);
     // Its place: lower right, or just above the drone's picture while that shows (eased up and back down).
     const float H = float(std::max(1u, opts_.height));
@@ -109,7 +115,11 @@ void Visualizer::encodeHeartMeter(MTL::CommandBuffer* cmd, MTL::Texture* output,
     l.beat = float(std::exp(-ph * 9.0) + (ph > 0.2 ? 0.6 * std::exp(-(ph - 0.2) * 9.0) : 0.0));
     l.flash = float(heartMeter_.burst(t));
     l.pop = float(std::exp(-std::max(0.0, t - heartMeterPopAt_) * 5.0));
-    l.cooling = l.flash > 0 ? 0.0f : float(heartMeter_.cooldownLeft(t) / hm::kCooldownSeconds);
+    // Cooling down after the burst: 1 when the burst ends, down to 0 when it counts again (silver, recharging).
+    l.cooling = l.flash > 0 ? 0.0f
+                            : float(std::clamp(heartMeter_.cooldownLeft(t) /
+                                                   std::max(0.5, hm::kCooldownSeconds - hm::kBurstSeconds),
+                                               0.0, 1.0));
     heartMeterPipe_->encode(cmd, output, l, trackAlpha);
 }
 

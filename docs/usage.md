@@ -706,7 +706,7 @@ or 720p frame), below now playing when that is in the upper left too; fades in a
 third_party/qrcodegen), **Heart meter** (Peter 2026-12-09: a glowing ruby heart in the lower right
 corner, above the drone's picture while that shows, that fills with the guests' hearts while someone is dancing and drains
 a heart's worth every 20 s; one guest's hearts count at most 2 in 30 s (with 6 to fill; 3 with only 2 dancers on stage, all 6 with 1); full, it brings the mirror ball or the drone for a minute,
-whichever isn't out, both out a confetti drop and cold sparks, then cools down 30 s, silver meanwhile; **Off**, **On a
+whichever isn't out, both out a confetti drop and cold sparks, then cools down 5 s from the fill (Peter 2026-12-11; was 30 s): silver, a silver line rising through it as it recharges, a heart sent meanwhile still makes it swell, and it pops back pink when ready; **Off**, **On a
 heart** (it shows from the first heart and fades out once empty) or **Always** (all the time while someone dances);
 **Hearts to fill** 3-30, 6 to start; **Brings** Ball or drone (they take turns, the ball first) | Mirror ball | Drone;
 turning the ball or the drone on or off by hand makes it yours again (it stays); the panel's ♥ by a dancer counts as that

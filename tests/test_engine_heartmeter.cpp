@@ -65,13 +65,12 @@ TEST_CASE("heart meter: filling triggers once, bursts empty, then cools down") {
     m.step(1.5 + kBurstSeconds / 2);
     CHECK(m.level() == doctest::Approx(0.5));
     CHECK(m.burst(1.5 + kBurstSeconds / 2) == doctest::Approx(0.5));
-    m.step(1.5 + kBurstSeconds);
-    CHECK(m.level() == 0.0);
     // Cooling down: hearts don't count (nobody's cap used up meanwhile).
-    CHECK(m.add("c", 10.0) == Meter::Add::Cooling);
+    CHECK(m.add("c", 1.5 + kBurstSeconds / 2) == Meter::Add::Cooling);
+    CHECK(m.cooldownLeft(1.5 + kBurstSeconds / 2) == doctest::Approx(kCooldownSeconds - kBurstSeconds / 2));
     CHECK(m.add("d", 1.5 + kCooldownSeconds - 0.01) == Meter::Add::Cooling);
+    m.step(1.5 + kCooldownSeconds);
     CHECK(m.level() == 0.0);
-    CHECK(m.cooldownLeft(1.5 + kCooldownSeconds - 10.0) == doctest::Approx(10.0));
     // After it, a new round (the senders' counts start over).
     const double t = 1.5 + kCooldownSeconds;
     CHECK_FALSE(m.cooling(t));
