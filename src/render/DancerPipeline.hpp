@@ -25,6 +25,7 @@
 #include "engine/DancerRig.hpp"
 #include "engine/Dancers.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/StageRig.hpp"
 
 namespace MTL {
 class Device; class Texture; class CommandBuffer; class RenderPipelineState; class DepthStencilState; class Buffer;
@@ -62,12 +63,20 @@ struct StageFxView {
     // Laser sheets (at most engine::stagefx::kMaxSheets): in the haze, cutting the dancers and the floor, lighting
     // slices of the CO2 smoke.
     std::vector<engine::stagefx::Sheet> sheets;
+    // The lighting rig (engine/StageRig; Peter 2026-12-11, a prototype): its truss, LED strips, hoists and fixtures
+    // (drawn as stage parts after the props; they cast no shadows of their own), and its beams (at most 12): in the
+    // haze, the low fog and the CO2 smoke, lighting the dancers, the props and the floor, the dancers' and balloons'
+    // shadows in them. rigHaze: how much the beams show in clear air (1 as designed).
+    std::vector<engine::dance::BodyPart> rigParts;
+    std::vector<engine::stagefx::RigBeam> rigBeams;
+    float rigHaze = 1.0f;
     bool ball() const { return ballRadius > 0; }
     // The low fog's pass; and that or the CO2 smoke puffs.
     bool fogMarch() const { return fogDensity > 0.001f; }
     bool fog() const { return fogMarch() || !puffs.empty(); }
     bool any() const {
-        return ball() || fog() || !streaks.empty() || !lights.empty() || !sheets.empty() || !flames.empty();
+        return ball() || fog() || !streaks.empty() || !lights.empty() || !sheets.empty() || !flames.empty() ||
+               !rigParts.empty() || !rigBeams.empty();
     }
 };
 
@@ -228,6 +237,10 @@ private:
     // The laser sheets' shadows (engine::stagefx::sheetShadow: per sheet kSheetShadowBins distances), per frame.
     std::vector<MTL::Buffer*> sheetShadowRing_;
     MTL::RenderPipelineState* beamSmokePso_ = nullptr;  // the ball's beams again after the smoke, lit by it
+    // The lighting rig's beams: their shadow maps (engine::stagefx::rigShadow, per beam kRigShadowRes^2 distances),
+    // per frame; drawn per pixel after the fog and smoke.
+    std::vector<MTL::Buffer*> rigShadowRing_;
+    MTL::RenderPipelineState* rigPso_ = nullptr;
     // Flame pyro: marched at half size into pyro_ (premultiplied fire, HDR) and pyroDepth_ (its distance from the eye
     // times its brightness, and its brightness, summed), then laid over the stage after the fog and smoke.
     MTL::Texture* pyro_ = nullptr;

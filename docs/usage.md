@@ -597,7 +597,7 @@ time, and they glance at each other.
 
 **Where the controls are** (Peter 2026-12-01): the stage's effects have their own **Stage** row of cards above
 Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up), **Lights & fog**
-(Mirror ball, Fog, the spots' color), **Lasers** (Lasers, Sheets, On drops, Prism on drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
+(Mirror ball, Fog, Lighting rig, the spots' color, the rig's truss and beams), **Lasers** (Lasers, Sheets, On drops, Prism on drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
 on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
 dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
 dancers themselves: the QR code, Max dancers, the guests' status, the folded New dancer (a button per style), Start
@@ -665,7 +665,26 @@ through a prism"),
 the floor, the dancers and the visuals, its beams showing in the haze; off: the spots go out on the next beat and it goes
 back up; `beatset mirrorball on|off`, not saved) with **Spots**, the pin spots' color (white, the visuals' colors, red,
 blue, red + blue: one spot each, green, purple, pink, amber; changes at once; `reforce.Dancer.BallColor`, `beatset
-ballcolor NAME`), **Fog** (low fog rolls in from the sides and lies round the dancers'
+ballcolor NAME`), **Lighting rig** (a big moment, a prototype, Peter 2026-12-11: a truss with ten moving heads and
+four blinders comes down on its chains over the dancers in about 8 bars, its LED strips chasing and its heads searching;
+the next drop, or the next bar line once it hangs, is the hit: the blinders flash, the beams snap open in a fan, a
+strobe through its first two beats, then a new move every 2 bars (fan, pillars, crossing, converging on a dancer,
+swirl, wave, out over the crowd, crown) until you press the button again (**Rig show** Until off, the default) or for
+16 bars (**Rig show** 16 bars, at least 8 more from any drop in it); either way a drop in the show is a new hit; then
+the beams close on the next bar line and it goes back up over 4 bars. Started just after a drop, it comes down in 2 bars and that drop is the hit. The beams show faintly in
+the haze, blaze in the low fog, cut bright swirling slices through CO₂ smoke, light the dancers, balloons and confetti,
+and the dancers and balloons shadow them. It is solid: balloons bounce off it, roll off or come to rest on it and
+ride it up, confetti passes through it, bubbles and the guests' hearts pop on it,
+the guests' gems slide along under it; the drone never touches it (it gets out of the way as it comes down and goes
+up, flies its overhead pass over the truss and its fly-through down through the opening); the prism and the flames
+still fire while it is out (Peter 2026-12-11), passing through it. Shown as "Rig · coming down / show / closing / going up". Never on its own:
+not on drops; the heart meter can bring it (its Brings chips), and guests' hearts during the show turn beams onto their
+dancers. Needs someone dancing and goes with the last dancer; off: the beams close on the
+next bar line and it goes up; `beatset rig on|off`, not saved; docs/dancers-design.md "Lighting rig") with **Truss**
+(Halo, a ring, or Rectangle; `beatset rigshape halo|rect`, saved as `reforce.Dancer.RigShape`) and **Rig beams**
+(Looks: white or one of a few colors, a new pick each move; White; Lasers' color; `beatset rigcolor
+mixed|white|lasers`, saved as `reforce.Dancer.RigColor`; Mixed: white or one of a few colors, a new pick each move) and **Rig show** (Until off or 16 bars; `beatset righold
+on|off`, saved as `reforce.Dancer.RigHold`, until off to start), **Fog** (low fog rolls in from the sides and lies round the dancers'
 shins, lit by the tiles under it; their feet stir it; off: it thins away; saved, on to start (Peter 2026-12-07): on with nobody dancing, it rolls in with the next dancer and leaves with the last; `reforce.Dancer.Fog`, `beatset fog on|off`), **Drone** (a
 little cartoon camera drone flies in over the dancers and what its camera sees shows as a picture in picture in the
 bottom right corner, a new shot every 4 bars: overhead, fly-through, orbit, reveal, follow, shown on the button while it
@@ -705,13 +724,17 @@ or 720p frame), below now playing when that is in the upper left too; fades in a
 `reforce.Guests.Qr`, off to start; `beatset guestqr on|off`; Nayuki's QR Code generator, MIT, in
 third_party/qrcodegen), **Heart meter** (Peter 2026-12-09: a glowing ruby heart in the lower right
 corner, above the drone's picture while that shows, that fills with the guests' hearts while someone is dancing and drains
-a heart's worth every 20 s; one guest's hearts count at most 2 in 30 s (with 6 to fill; 3 with only 2 dancers on stage, all 6 with 1); full, it brings the mirror ball or the drone for a minute,
-whichever isn't out, both out a confetti drop and cold sparks, then cools down 5 s from the fill (Peter 2026-12-11; was 30 s): silver, a silver line rising through it as it recharges, a heart sent meanwhile still makes it swell, and it pops back pink when ready; **Off**, **On a
+a heart's worth every 20 s; one guest's hearts count at most 2 in 30 s (with 6 to fill; 3 with only 2 dancers on stage, all 6 with 1); full, it brings what is lit under **Brings** (Mirror ball, Drone, Lighting rig, any of them: they take turns, skipping any
+already out; every lit one out, a confetti drop and cold sparks): the ball or the drone for a minute, the lighting rig
+down at once with its hit on the next drop (or the next bar line once it hangs) and up after 16 bars whatever Rig show
+says (the rig's turn while that rig is still out: 8 bars more and a new hit; press Lighting rig to make it yours, shown
+as "Rig · show (hearts)" until then); then it cools down 5 s from the fill (Peter 2026-12-11; was 30 s): silver, a silver line rising through it as it recharges, a heart sent meanwhile still makes it swell, and it pops back pink when ready; **Off**, **On a
 heart** (it shows from the first heart and fades out once empty) or **Always** (all the time while someone dances);
-**Hearts to fill** 3-30, 6 to start; **Brings** Ball or drone (they take turns, the ball first) | Mirror ball | Drone;
+**Hearts to fill** 3-30, 6 to start; **Brings** chips, Mirror ball and Drone lit to start;
 turning the ball or the drone on or off by hand makes it yours again (it stays); the panel's ♥ by a dancer counts as that
-dancer's guest; `reforce.Guests.HeartMeter` (on to start), `.HeartMeterShow` fade|always, `.HeartMeterNeed`,
-`.HeartMeterReward` auto|ball|drone; `beatset heartmeter on|off`, `heartmetershow`, `heartmeterneed`, `heartmeterreward`;
+dancer's guest; while the lighting rig is down (however it started) a heart from someone dancing turns 2-3 of its beams onto
+their dancer for a beat, then they glide back into the move (at most 6 at once); `reforce.Guests.HeartMeter` (on to start), `.HeartMeterShow` fade|always, `.HeartMeterNeed`,
+`.HeartMeterReward` a list of ball,drone,rig (ball,drone to start; the old auto|ball|drone load as before); `beatset heartmeter on|off`, `heartmetershow`, `heartmeterneed`, `heartmeterreward`;
 [dancers-design.md](dancers-design.md) "The heart meter"), name tags: always over stream guests, never over generated dancers (no control; `reforce.Dancer.NameTags` is no
 longer read), Stream guests (off by default; set up a guest service, [guests.md](guests.md):
 viewers who signed up on your guest page and tap "I'm here" join the floor for `reforce.Guests.Minutes`, 30; every guest's latest dancer is kept in `Guests/` next to settings.json, and the card's **Past guests** list brings one back by hand to dance until sent off or Clear (`beatset guestcall ID|NAME`; `reforce --import-guests FILE.json` adds guests from the service's database);

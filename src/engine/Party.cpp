@@ -179,6 +179,28 @@ void Party::spawnBalloon(const Stage& st) {
     }
 }
 
+void Party::placeBalloon(V3 p, V3 v, float r) {
+    Balloon b;
+    b.p = p;
+    b.v = v;
+    b.r = r;
+    b.color = kLatex[0];
+    balloons_.push_back(b);
+}
+
+void Party::placeConfetto(V3 p, bool metal) {
+    Confetto c;
+    c.p = p;
+    c.v = {0.0f, -0.25f, 0.0f};
+    c.f = turned(Frame{}, dance::normalize({rand01() - 0.5f, 0.2f, rand01() - 0.5f}), kPi * rand01());
+    c.axis = dance::normalize({rand01() - 0.5f, rand01() - 0.5f, rand01() - 0.5f}, {1, 0, 0});
+    c.spin = 6.0f;
+    c.flutter = 2 * kPi * rand01();
+    c.metal = metal;
+    c.color = metal ? kMetal[0] : kPaper[0];
+    confetti_.push_back(c);
+}
+
 void Party::release(const Stage& st, double dt) {
     if (confettiQueue_ > 0 || balloonQueue_ > 0) {
         confettiHere_ = balloonsHere_ = 0;
@@ -467,6 +489,50 @@ void Party::touchDancers(const Stage& st, const BodyOut* bodies, int bodyCount, 
     for (int k = bodyCount; k < int(prevParts_.size()); ++k) prevParts_[std::size_t(k)].clear();
 }
 
+void Party::touchRig(double hd) {
+    if (!rig_ || rig_->empty()) return;
+    const stagefx::RigCollider& R = *rig_;
+    const float h = float(hd);
+    // Balloons: pushed out of the rig, bouncing off it (restitution .5) at its own speed there (the moving truss pushes
+    // a balloon it meets: down, aside, or up as it rises); touching it they roll with it (friction), so one on top comes
+    // to rest and rides along until it tips off an edge.
+    for (Balloon& b : balloons_) {
+        if (b.pop >= 0) continue;
+        const float r = b.r * 1.05f;  // (as drawn: a little long along its axis)
+        if (!R.near(b.p, r)) continue;
+        V3 n;
+        float d = R.distance(b.p, n, r + 0.02f);
+        if (d >= r) continue;
+        for (int it = 0; it < 4 && d < r; ++it) {  // (out of one shape and maybe into the next: again)
+            b.p = b.p + n * (r - d);
+            V3 m;
+            d = R.distance(b.p, m, r + 0.02f);
+            if (d < r) n = m;
+        }
+        const V3 vq = R.velocityAt(b.p - n * r);
+        const V3 rel = b.v - vq;
+        const float vn = dot(rel, n);
+        if (vn < 0.0f) {
+            b.v = b.v - n * (1.5f * vn);
+            if (-vn > 0.25f) ++rigHits_;
+        }
+        if (h > 0.0f) {
+            const V3 rel2 = b.v - vq;
+            const V3 tang = rel2 - n * dot(rel2, n);
+            if (n.y > 0.95f && dance::length(tang) < 0.06f) {
+                // Resting on a top (rubber on aluminum: it grips on the rig's slight rake, about 7 degrees, and rides
+                // along; past the edge the surface turns away under it and it rolls off).
+                b.v = b.v - tang;
+            } else {
+                b.v = b.v - tang * (1.0f - std::exp(-5.0f * h));
+                b.w = b.w + dance::cross(n, tang) * (-1.5f * h / b.r);
+            }
+        }
+    }
+    // (Confetti passes through it: Peter 2026-12-11, "confetti getting stuck on the truss isn't realistic because it
+    // hangs off the side unnaturally. I think just go back to letting confetti pass through the truss".)
+}
+
 void Party::step(double dt, const Stage& stage, const BodyOut* bodies, int bodyCount) {
     if (!std::isfinite(dt) || dt <= 0) return;
     dt = std::min(dt, 0.25);
@@ -476,12 +542,15 @@ void Party::step(double dt, const Stage& stage, const BodyOut* bodies, int bodyC
     while (carry_ >= kSubstep && n < 30) {
         flyConfetti(stage, kSubstep);
         flyBalloons(stage, kSubstep);
+        touchRig(kSubstep);
         carry_ -= kSubstep;
         ++n;
     }
     if (n == 30) carry_ = 0;
     if (bodies && bodyCount > 0) touchDancers(stage, bodies, bodyCount, dt);
     else prevParts_.clear();
+    // (A dancer's push may have put a balloon into the rig: out again.)
+    if (bodies && bodyCount > 0) touchRig(0.0);
 }
 
 void Party::blow(V3 from, float strength, double dt) {

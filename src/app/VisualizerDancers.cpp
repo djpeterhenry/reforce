@@ -408,6 +408,7 @@ void Visualizer::startGuests(double t) {
             rlog("[reforce] guest heart (%s%s%s)\n", run ? run->name().c_str() : "from the corner",
                  !run && !name.empty() ? (": " + name).c_str() : "", vip ? ", VIP" : "");
             heartMeterAdd(q.id, t);
+            rigHeart(run);
             continue;
         }
         // Bottle service (Peter 2026-12-09): "bottle:SPIRIT" from a guest in the VIP (engine/BottleService).
@@ -1134,12 +1135,63 @@ void Visualizer::stepGuestHearts(double t) {
     auto onStage = [&](engine::bubbles::Sim& sim, bool gems) {
         const double dt = sim.lastDt();
         std::vector<std::array<double, 5>> moves;  // id, x, y, r, z
+        std::vector<std::uint32_t> rigPops;
+        std::vector<std::array<double, 3>> rigSteers;  // id, dvx, dvy
         const std::size_t first = heartWorld_.size();
         for (const engine::bubbles::Bubble& b : sim.bubbles()) {
             const float z0 = float(std::clamp(b.tag, -5.0, double(kHeartFront)));
             float xw = 0.0f, yw = 1.0f;
             if (!stageAt(stage_.cam, b.x / A, b.y, z0, xw, yw)) continue;
-            const float z1 = std::min(kHeartFront, z0 + float(kHeartToward * dt));
+            // The lighting rig (Peter 2026-12-11): a heart (soap bubbles) touching it pops, both halves. A gem (a stone,
+            // it never pops) glides round it (Peter: "The bouncing of the ruby hearts off the truss is unnatural...maybe
+            // they can more gently maintain their same speed but just in a way that doesn't intersect?"; it was pushed
+            // out and its rise stopped each frame): from kGemSteer before the surface its velocity (the sim's, in
+            // stage units, and its drift towards the camera) turns along the surface, its speed kept, more the nearer
+            // it is; heading straight in, it turns towards the camera (the way round a chord that a heart already
+            // drifts). Pushed out only as a last resort.
+            const double rw0 = engine::bubbles::Sim::drawnRadius(b) /
+                               (std::max(1e-6, double(engine::projectStage(stage_.cam, {xw + 0.1f, yw, z0}).x -
+                                                      engine::projectStage(stage_.cam, {xw, yw, z0}).x)) * A * 10.0);
+            float vz = float(kHeartToward);
+            constexpr float kGemSteer = 0.18f;  // stage units past its radius
+            if (b.pop < 0 && rigCollider_.near({xw, yw, z0}, float(rw0) + kGemSteer)) {
+                engine::dance::V3 n;
+                const float d = rigCollider_.distance({xw, yw, z0}, n, float(rw0) + kGemSteer + 0.02f);
+                if (d < float(rw0) + kGemSteer) {
+                    if (!gems) {
+                        if (d < float(rw0)) {
+                            rigPops.push_back(b.id);
+                            if (b.mate) rigPops.push_back(b.mate);
+                            continue;
+                        }
+                    } else {
+                        // Sim units (frame heights, y down) per stage unit here.
+                        const double su = std::max(1e-6, double(engine::projectStage(stage_.cam, {xw + 0.1f, yw, z0}).x -
+                                                               engine::projectStage(stage_.cam, {xw, yw, z0}).x)) *
+                                          A * 10.0;
+                        const engine::dance::V3 v{float(b.vx / su), float(-b.vy / su), vz};
+                        const float speed = engine::dance::length(v);
+                        const float into = engine::dance::dot(v, n);
+                        if (into < 0.0f && speed > 1e-5f) {
+                            engine::dance::V3 tng = v - n * into;
+                            // Heading straight in: round it towards the camera.
+                            const engine::dance::V3 front = engine::dance::V3{0, 0, 1} - n * n.z;
+                            if (engine::dance::length(tng) < 0.3f * speed) tng = tng + front * (0.3f * speed);
+                            const engine::dance::V3 along = engine::dance::normalize(tng, front) * speed;
+                            const float k = std::clamp(1.0f - (d - float(rw0)) / kGemSteer, 0.0f, 1.0f);
+                            const float w = k * k * (3.0f - 2.0f * k);  // (eased in from kGemSteer away)
+                            const engine::dance::V3 out = engine::dance::normalize(v + (along - v) * w, along) * speed;
+                            rigSteers.push_back({double(b.id), double(out.x) * su - b.vx, double(-out.y) * su - b.vy});
+                            vz = out.z;
+                        }
+                        if (d < float(rw0)) {  // (the last resort)
+                            xw += n.x * (float(rw0) - d);
+                            yw += n.y * (float(rw0) - d);
+                        }
+                    }
+                }
+            }
+            const float z1 = std::min(kHeartFront, z0 + vz * float(dt));
             auto widthAt = [&](float z) {
                 return engine::projectStage(stage_.cam, {xw + 0.1f, yw, z}).x - engine::projectStage(stage_.cam, {xw, yw, z}).x;
             };
@@ -1168,6 +1220,8 @@ void Visualizer::stepGuestHearts(double t) {
             }
         }
         for (const auto& m : moves) sim.reposition(std::uint32_t(m[0]), m[1], m[2], m[3], m[4]);
+        for (std::uint32_t id : rigPops) sim.popNow(id);
+        for (const auto& st : rigSteers) sim.nudge(std::uint32_t(st[0]), st[1], st[2]);
     };
     if (guestHearts_) onStage(*guestHearts_, false);
     if (guestGems_) onStage(*guestGems_, true);
@@ -1229,6 +1283,7 @@ void Visualizer::stepParty(double t) {
     }
     st.floorHalfWidth = float(stage_.cam.halfWidth) * 1.3f;  // (floor_fs: opaque to 1.3, gone by 1.55)
     (void)A;
+    party_->setRig(rigCollider_.empty() ? nullptr : &rigCollider_);
     party_->step(dt, st, stage_.bodies.data(), std::min<int>(stage_.bodyCount, int(stage_.bodies.size())));
     party_->parts(stage_.props);
     party_->shadows(stage_.extraShadows);
@@ -1252,7 +1307,8 @@ void Visualizer::stepStageFx(double t) {
             stageGoneDone_ = true;
             const bool any = ball_.wanted() || fog_.wanted() || (party_ && !party_->empty()) || lasers_.wanted() ||
                              sheets_.wanted() ||
-                             bubbleMachine_ || sparks_.active() || pyro_.active() || drone_.wanted() || prism_.active();
+                             bubbleMachine_ || sparks_.active() || pyro_.active() || drone_.wanted() || prism_.active() ||
+                             rig_.running();
             ball_.set(false);
             drone_.clearAway();
             fog_.clearAway();
@@ -1264,6 +1320,7 @@ void Visualizer::stepStageFx(double t) {
             sparks_.clear();
             pyro_.clear();
             prism_.clear();
+            rig_.clear();
             bubbleMachine_ = false;
             popMachineBubbles();
             if (any) rlog("[reforce] the dancers are gone: the floor's effects and party cleared away\n");
@@ -1277,9 +1334,13 @@ void Visualizer::stepStageFx(double t) {
     fx.lights.clear();
     fx.sheets.clear();
     fx.flames.clear();
+    fx.rigParts.clear();
+    fx.rigBeams.clear();
+    if (!rig_.active()) rigCollider_.clear();
     prismGem_ = {};
     if (!ball_.active() && !ball_.wanted() && !fog_.active() && !fog_.wanted() && !lasers_.active() && !sheets_.active() &&
-        !sparks_.active() && !pyro_.active() && !prism_.active() && !dropLooks_ && !laserDrops_ && !prismPref_) {
+        !sparks_.active() && !pyro_.active() && !prism_.active() && !rig_.active() && !dropLooks_ && !laserDrops_ &&
+        !prismPref_) {
         fxDrop_ = 0;
         return;
     }
@@ -1292,6 +1353,7 @@ void Visualizer::stepStageFx(double t) {
     st.eyeZ = stage_.cam.eye.z;
     st.wallZ = -2.0f;  // DancerPipeline's wall of visuals
     st.zFront = 2.0f;
+    st.eyeY = stage_.cam.eye.y;
     // The frame's top edge over the ball's spot; the ball hangs a little under a fifth of the way down.
     float cx = 0.0f, cy = 3.0f;
     if (stageAt(stage_.cam, 0.5, 0.0, engine::stagefx::kBallZ, cx, cy)) st.ceiling = std::clamp(cy, 1.6f, 12.0f);
@@ -1312,6 +1374,8 @@ void Visualizer::stepStageFx(double t) {
             sparks_.fire(8.0);  // the chase too (2026-12-06)
             dropLookNow_ = sf::dropLookName(DropLook(co2));
         }
+        // (Flames with the lighting rig down too: Peter 2026-12-11, "Flames and prism both allowed while the rig is
+        // down", though the columns go up through its truss.)
         const std::uint32_t flameLooks = dropLooks_ & sf::kFlameDropLooks;
         dropFlamesLast_ = flameLooks && sf::dropFlamesFire(dropFlames_, dropFlamesLast_, dropLookPicks_);
         if (dropFlamesLast_) {
@@ -1326,6 +1390,7 @@ void Visualizer::stepStageFx(double t) {
         }
         if (!dropLookNow_.empty()) rlog("[reforce] on the drop: %s\n", dropLookNow_.c_str());
         // The Lasers card's Prism (Peter 2026-12-06): every drop the diamond drops in, fires and goes back up.
+        // (With the lighting rig down too: Peter 2026-12-11, "Flames and prism both allowed while the rig is down".)
         if (prismPref_ && !prism_.firing()) {
             prism_.fire();
             dronePrismGlance();
@@ -1411,6 +1476,19 @@ void Visualizer::stepStageFx(double t) {
     }
     const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
     fog_.step(dt, beat, bps, st, stage_.bodies.data(), nb);
+    // The lighting rig: its beams may converge on a dancer's chest (the dancers alone, not the bouncer or servers).
+    if (rig_.active()) {
+        rigTargets_.clear();
+        for (int b = 0; b < std::min(nb, int(liveDancers_.size())); ++b)
+            rigTargets_.push_back(stage_.bodies[std::size_t(b)].headCenter - engine::dance::V3{0.0f, 0.3f, 0.0f});
+        rig_.setColor(rigColor_, laserColor_);
+        rig_.step(dt, beat, bps, s.drop, st, rigTargets_);
+        rig_.parts(fx.rigParts);
+        rig_.beams(fx.rigBeams);
+        rig_.streaks(st, fx.streaks);
+        rig_.lights(fx.lights);
+        rig_.collider(rigCollider_);
+    }
 
     if (ball_.active()) {
         ball_.parts(stage_.props);
@@ -1431,6 +1509,9 @@ void Visualizer::stepStageFx(double t) {
         // The floor's tiles step back while the spots are on (spots on a lit floor hardly show).
         stage_.floorLights = float(danceFloorLights_) * (1.0f - 0.55f * std::min(1.0f, fx.ballLight[0]));
     }
+    // ... and while the rig hangs (its pools on the floor are the show).
+    if (rig_.active())
+        stage_.floorLights = std::min(stage_.floorLights, float(danceFloorLights_) * (1.0f - 0.45f * rig_.down()));
     if (fog_.active()) {
         fx.fogCover = fog_.cover();
         fx.fogDensity = fog_.density();
@@ -1475,6 +1556,15 @@ void Visualizer::stepDrone(double t) {
     if (ball_.active()) {
         st.ball = ball_.center();
         st.ballRadius = ball_.radius();
+    }
+    // The lighting rig (stepped before the drone: its collider is this frame's): never touched.
+    if (!rigCollider_.empty()) st.rig = &rigCollider_;
+    // The VIP sign's cables: kept clear of.
+    {
+        std::array<std::pair<float, float>, 2> xz;
+        float bottom = 0;
+        if (vipRopes_.active() && vipRopes_.signCables(xz, bottom))
+            for (const auto& c : xz) st.cables.push_back({c.first, c.second, bottom});
     }
     // Its crowd is the dancers alone: the VIP bouncer is the body after them, and it never films the bouncer (Peter
     // 2026-12-09: "The drone should only focus specifically on dancers, not on the bouncer"). After him come the bottle
@@ -1537,6 +1627,13 @@ void Visualizer::stepDrone(double t) {
     }
     drone_.parts(stage_.drone);
     const engine::dance::V3 p = drone_.position();
+    // In the lighting rig's beams it lights up like the dancers (the renderer) and glints as a beam crosses it (Peter
+    // 2026-12-11: the 3D space physically plausible). (Its own view leaves the dot out: too near its lens.)
+    if (!stage_.fx.rigBeams.empty()) {
+        engine::stagefx::Streak g;
+        if (engine::stagefx::rigGlint(stage_.fx.rigBeams, p, 0.12f * engine::drone::kSize, cam.eye, g))
+            stage_.fx.streaks.push_back(g);
+    }
     // Its shadow, soft and faint from up there.
     stage_.extraShadows.push_back({p.x, p.z, 0.16f + 0.06f * p.y, 0.45f * std::clamp(1.0f - (p.y - 1.2f) / 2.6f, 0.0f, 1.0f)});
     // The downwash: the fog pushed away under it, the balloons and confetti blown about.
@@ -1708,6 +1805,56 @@ void Visualizer::soapOnStage(engine::bubbles::Sim& sim, bool stageUp, bool objec
         if (!stageAt(cam, b.x / A, b.y, z, xw, yw)) continue;
         const double rw = engine::bubbles::Sim::drawnRadius(b) * 2.0 * halfTan * (D - z);
         if (world) world->push_back({b.id, {xw, yw, z}, float(rw)});
+        // The lighting rig (Peter 2026-12-11): a soap bubble touching it pops; the ruby heart (which never pops) glides
+        // round it, its speed kept, from kRubySteer before the surface (as the guests' gems; at its own depth, so
+        // round it in the picture's plane: heading straight in, the way it already drifts sideways). Pushed out only
+        // as a last resort.
+        constexpr float kRubySteer = 0.18f;
+        const float reach = ruby ? float(rw) + kRubySteer : float(rw);
+        if (b.pop < 0 && rigCollider_.near({xw, yw, z}, reach)) {
+            engine::dance::V3 n;
+            const float d = rigCollider_.distance({xw, yw, z}, n, reach + 0.02f);
+            if (!ruby && d < float(rw)) {
+                pops.push_back(b.id);
+                continue;
+            }
+            if (ruby && d < reach) {
+                const double su = std::max(1e-6, double(engine::projectStage(cam, {xw + 0.1f, yw, z}).x -
+                                                       engine::projectStage(cam, {xw, yw, z}).x)) *
+                                  A * 10.0;
+                const float vx = float(b.vx / su), vy = float(-b.vy / su);
+                const float speed = std::hypot(vx, vy);
+                const float nl = std::hypot(n.x, n.y);
+                const float into = nl > 1e-4f ? (vx * n.x + vy * n.y) / nl : 0.0f;
+                if (into < 0.0f && speed > 1e-5f) {
+                    const float nx = n.x / nl, ny = n.y / nl;
+                    float tx = vx - nx * into, ty = vy - ny * into;
+                    if (std::hypot(tx, ty) < 0.3f * speed) {  // straight in: round it the way it drifts sideways
+                        const float side = (vx * -ny + vy * nx) >= 0.0f ? 1.0f : -1.0f;
+                        tx += -ny * side * 0.3f * speed;
+                        ty += nx * side * 0.3f * speed;
+                    }
+                    const float tl = std::max(1e-6f, std::hypot(tx, ty));
+                    const float ax = tx / tl * speed, ay = ty / tl * speed;
+                    const float k = std::clamp(1.0f - (d - float(rw)) / kRubySteer, 0.0f, 1.0f);
+                    const float w = k * k * (3.0f - 2.0f * k);
+                    float ox = vx + (ax - vx) * w, oy = vy + (ay - vy) * w;
+                    const float ol = std::max(1e-6f, std::hypot(ox, oy));
+                    ox *= speed / ol;
+                    oy *= speed / ol;
+                    nudges.push_back({double(b.id), double(ox) * su - b.vx, double(-oy) * su - b.vy});
+                }
+                if (d < float(rw)) {  // (the last resort)
+                    const engine::dance::V3 out = engine::dance::V3{xw, yw, z} + n * (float(rw) - d);
+                    const engine::dance::V3 q = engine::projectStage(cam, out);
+                    if (std::isfinite(q.x) && std::isfinite(q.y)) {
+                        moves.push_back({double(b.id), q.x * A, q.y, b.r, double(z)});
+                        xw = out.x;
+                        yw = out.y;
+                    }
+                }
+            }
+        }
         if (ruby && b.pop < 0) {
             // The ruby heart stays above the floor (its point about a radius below its middle; Peter 2026-12-01: "keep
             // the ruby heart above the floor"): lifted back to it, its fall stopped; and a soft shadow under it, wider

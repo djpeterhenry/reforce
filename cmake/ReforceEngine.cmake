@@ -64,6 +64,8 @@ add_library(reforce_engine STATIC
     src/engine/FloorVibes.cpp
     src/engine/Party.cpp
     src/engine/StageFx.cpp
+    src/engine/StageRig.cpp
+    src/engine/RigCollider.cpp
     src/engine/Drone.cpp
     src/engine/Vip.cpp
     src/engine/BottleService.cpp
@@ -176,6 +178,9 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_floorvibes.cpp
         tests/test_engine_party.cpp
         tests/test_engine_stagefx.cpp
+        tests/test_engine_rig.cpp
+        tests/test_engine_rigcontact.cpp
+        tests/test_engine_dronerig.cpp
         tests/test_engine_audioflash.cpp
         tests/test_engine_drone.cpp
         tests/test_engine_vip.cpp

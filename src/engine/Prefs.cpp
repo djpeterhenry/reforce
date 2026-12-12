@@ -2,6 +2,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/StageRig.hpp"
 #include "engine/Say.hpp"
 #include "engine/HeartMeter.hpp"
 
@@ -278,6 +279,11 @@ void Settings::apply(const PrefsTable& t) {
         const std::string l = t.string("reforce.Dancer.LaserColor", dancerLaserColor);
         if (engine::stagefx::laserColorKnown(l)) dancerLaserColor = l;
         dancerPrism = t.flag("reforce.Dancer.Prism", dancerPrism);
+        if (const auto r = engine::stagefx::parseRigShape(t.string("reforce.Dancer.RigShape", dancerRigShape)))
+            dancerRigShape = engine::stagefx::rigShapeName(*r);
+        dancerRigHold = t.flag("reforce.Dancer.RigHold", dancerRigHold);
+        const std::string rc = t.string("reforce.Dancer.RigColor", dancerRigColor);
+        if (engine::stagefx::rigColorKnown(rc)) dancerRigColor = engine::stagefx::canonicalRigColor(rc);
         dancerFog = t.flag("reforce.Dancer.Fog", dancerFog);
         if (const auto m = engine::stagefx::parseDropLooks(t.string("reforce.Dancer.DropLooks", dancerDropLooks)))
             dancerDropLooks = engine::stagefx::dropLooksText(*m);
@@ -314,7 +320,8 @@ void Settings::apply(const PrefsTable& t) {
     guestsHeartMeterNeed = int(std::lround(std::clamp(t.number("reforce.Guests.HeartMeterNeed", guestsHeartMeterNeed),
                                                       double(heartmeter::kNeedMin), double(heartmeter::kNeedMax))));
     guestsHeartMeterReward = t.string("reforce.Guests.HeartMeterReward", guestsHeartMeterReward);
-    if (!heartmeter::parseRewardPick(guestsHeartMeterReward)) guestsHeartMeterReward = "auto";
+    // (A list of what it brings; the old auto | ball | drone load as before: auto is the ball and the drone.)
+    guestsHeartMeterReward = heartmeter::bringsName(heartmeter::parseBrings(guestsHeartMeterReward).value_or(heartmeter::Brings{}));
     dancerMsaa = int(t.number("reforce.Dancer.Msaa", dancerMsaa));
     contentDir = t.string("reforce.ContentDir", contentDir);
     linkEnabled = t.flag("reforce.Link.Enabled", linkEnabled);

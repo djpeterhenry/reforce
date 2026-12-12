@@ -150,6 +150,10 @@ public:
     bool active() const { return shown_ > 0.0f || want_; }
     bool up() const { return shown_ >= 1.0f; }
     void parts(std::vector<dance::BodyPart>& out) const;
+    // The sign's two cables (each stage x, z; straight up from the sign's top, `bottom`, out of the frame), for the
+    // camera drone to keep clear of (Peter 2026-12-11: "Have the drone keep clear of the VIP cables"). False while
+    // the sign isn't there.
+    bool signCables(std::array<std::pair<float, float>, 2>& xz, float& bottom) const;
     // Floor shadows under the posts (x, z, radius, strength).
     void shadows(std::vector<std::array<float, 4>>& out) const;
     // For tests: the posts (stage x, z) and the gate's hook post index.
@@ -157,6 +161,7 @@ public:
 
 private:
     void layoutPosts(const Area& a);
+    void signPlace(float& x, float& y, float& z, float& scale) const;  // the sign's middle, and its pop-in
     float postScale(std::size_t i) const;
     float postGrow(std::size_t i) const;  // a back post the corner has just passed: coming up (0..1)
     float ropeExtent(std::size_t i) const;

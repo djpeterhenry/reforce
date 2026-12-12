@@ -415,6 +415,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             if (!who) return "danceheart: no dancer \"" + value + "\" on stage";
         }
         queueHearts(who, who && heartFromVip(who->spec().guestId, who));
+        rigHeart(who);
         // The meter: the panel's ♥ by a dancer counts as that dancer's guest (or the dancer); "any" as the panel's.
         heartMeterAdd(!who ? std::string("panel") : !who->spec().guestId.empty() ? who->spec().guestId
                                                                                  : "dancer:" + std::to_string(who->seed()),
@@ -434,8 +435,8 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         heartMeter_.setNeed(int(std::lround(num)));
         rlog("[reforce] heart meter: %d hearts fill it\n", heartMeter_.need());
     } else if (key == "heartmeterreward") {
-        heartMeterPick_ = engine::heartmeter::parseRewardPick(value).value_or(engine::heartmeter::RewardPick::Auto);
-        rlog("[reforce] heart meter brings: %s\n", engine::heartmeter::rewardPickName(heartMeterPick_));
+        heartMeterBrings_ = engine::heartmeter::parseBrings(value).value_or(engine::heartmeter::Brings{});
+        rlog("[reforce] heart meter brings: %s\n", engine::heartmeter::bringsName(heartMeterBrings_).c_str());
     } else if (key == "heartstyle") {  // gem | soap | random: what a guest's heart sends (saved; those in flight finish)
         heartStyle_ = value;
     } else if (key == "guestsblocked") {
@@ -456,7 +457,7 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
                               ((key == "mirrorball" || key == "lasers" || key == "sheets" || key == "bubbles" ||
-                                key == "drone") &&
+                                key == "drone" || key == "rig") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
         return key + ": nobody is dancing (bring on a dancer first)";
@@ -518,6 +519,40 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         prismPref_ = value == "on" || value == "1";
         prism_.set(false);
         rlog("[reforce] prism %s\n", prismPref_ ? "on (every drop fires it)" : "off");
+    } else if (key == "rig") {
+        // The lighting rig (engine/StageRig; Peter 2026-12-11, a prototype): it comes down on its chains, a show of
+        // moving heads, back up. Started just after a drop (the first beat or so of it), it comes down fast and the
+        // hit is that drop; started before one, a drop while it is coming down is the hit (it lands within a bar).
+        // Off: the beams close on the next bar line and it goes up.
+        // Pressed while the heart meter's rig is out: it is the DJ's now (as the hold setting says), on or off.
+        if (heartRig_ && rig_.active()) {
+            heartRig_ = false;
+            rig_.setTimed(false);
+            if (value == "on" || value == "1") {
+                rlog("[reforce] lighting rig: yours now (the heart meter's show, %s)\n",
+                     rig_.hold() ? "until you turn it off" : "16 bars");
+                return std::string();
+            }
+        }
+        heartRig_ = false;
+        if (value == "on" || value == "1") {
+            const bool onDrop = fxDrop_ > 0.6;
+            rig_.start(onDrop);
+            rlog("[reforce] lighting rig coming down%s\n", onDrop ? " (on the drop)" : "");
+        } else {
+            rig_.stop();
+            rlog("[reforce] lighting rig going up\n");
+        }
+    } else if (key == "righold") {
+        // Until off (Peter 2026-12-11: "stay down until I ask them to go back up"), or 16 bars.
+        rig_.setHold(value == "on" || value == "1");
+        rlog("[reforce] lighting rig show: %s\n", rig_.hold() ? "until turned off" : "16 bars");
+    } else if (key == "rigshape") {
+        if (const auto sh = engine::stagefx::parseRigShape(value)) rig_.setShape(*sh);
+        rlog("[reforce] lighting rig: %s truss\n", engine::stagefx::rigShapeName(rig_.shape()));
+    } else if (key == "rigcolor") {
+        if (engine::stagefx::rigColorKnown(value)) rigColor_ = engine::stagefx::canonicalRigColor(value);
+        rlog("[reforce] lighting rig colors: %s\n", rigColor_.c_str());
     } else if (key == "lasercolor") {
         if (engine::stagefx::laserColorKnown(value)) laserColor_ = value;
         rlog("[reforce] lasers: %s\n", laserColor_.c_str());
@@ -708,6 +743,12 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceLaserDrops = laserDrops_;
     r.dancePrism = prismPref_;
     r.dancePrismFiring = prism_.firing();
+    r.danceRig = rig_.running();
+    r.danceRigPhase = engine::stagefx::Rig::phaseName(rig_.phase());
+    r.danceRigShape = engine::stagefx::rigShapeName(rig_.shape());
+    r.danceRigColor = rigColor_;
+    r.danceRigHold = rig_.hold();
+    r.danceRigHeart = heartRig_ && rig_.active();
     r.danceLaserDropBars = laserByDrop_ || sheetByDrop_ ? std::max(1, int(std::ceil((laserDropUntil_ - laserDropBeat_) / 4.0 - 1e-6))) : 0;
     r.recentDrops.clear();
     for (const sync::LiveDrop& d : liveDrops_.list())
@@ -728,7 +769,7 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.heartMeter = heartMeterOn_;
     r.heartMeterShow = engine::heartmeter::displayName(heartMeterShow_);
     r.heartMeterNeed = heartMeter_.need();
-    r.heartMeterReward = engine::heartmeter::rewardPickName(heartMeterPick_);
+    r.heartMeterReward = engine::heartmeter::bringsName(heartMeterBrings_);
     r.heartMeterHearts = heartMeter_.hearts();
     r.heartMeterCooldown = heartMeter_.cooldownLeft(std::max(0.0, heartMeterT_));
     r.guestStatus = !guestsOn_            ? std::string()

@@ -1,7 +1,8 @@
 // Visualizer: the heart meter (engine/HeartMeter.hpp; docs/dancers-design.md "The heart meter"). Peter 2026-12-09:
 // "the idea of a 'heart meter'. When enough guests do 'heart' in a short period of time, it can trigger the disco
 // ball or the drone. Maybe start showing the meter in the lower right either always or every time there's a heart
-// that starts it, I'm not sure."
+// that starts it, I'm not sure." 2026-12-11: the lighting rig mixed in with what it brings ("the crowd starts it and the
+// music lands it"), and hearts during the rig's show aim beams at the sender's dancer.
 #include "app/Visualizer.hpp"
 
 #include <Foundation/Foundation.hpp>
@@ -36,8 +37,11 @@ void Visualizer::heartMeterAdd(const std::string& sender, double t) {
         rlog("[reforce] heart meter: %.1f of %d\n", heartMeter_.hearts(), heartMeter_.need());
         return;
     }
-    // Full: the ball comes down or the drone flies in (whichever isn't out; both out, a burst).
-    const hm::Reward r = hm::rewardFor(heartMeterPick_, ball_.wanted(), drone_.wanted(), heartMeterLast_);
+    // Full: the ball comes down, the drone flies in or the lighting rig comes down (the lit ones take turns, skipping
+    // any out; all out, a burst).
+    const bool rigMine = heartRig_ && rig_.active();
+    const hm::Reward r = hm::rewardFor(heartMeterBrings_, ball_.wanted(), drone_.wanted(), rig_.active(), rigMine,
+                                       heartMeterLast_);
     switch (r) {
         case hm::Reward::Ball:
             ball_.set(true);
@@ -46,6 +50,17 @@ void Visualizer::heartMeterAdd(const std::string& sender, double t) {
         case hm::Reward::Drone:
             drone_.set(true);
             heartDroneUntil_ = t + hm::kRewardSeconds;
+            break;
+        case hm::Reward::Rig:
+            // Peter 2026-12-11: "the crowd starts it and the music lands it": down at once, the hit on the next drop
+            // (or the next bar line once it hangs); 16 bars, then up, whatever the hold setting.
+            rig_.start(false);
+            rig_.setTimed(true);
+            heartRig_ = true;
+            break;
+        case hm::Reward::RigMore:
+            // The rig's turn while the hearts' rig is out: 8 bars more from now and a fresh hit.
+            rig_.more(engine::stagefx::kRigHeartMoreBeats);
             break;
         case hm::Reward::Burst:
             if (!party_) party_ = std::make_unique<engine::party::Party>(0x70617274ull);
@@ -57,8 +72,24 @@ void Visualizer::heartMeterAdd(const std::string& sender, double t) {
             break;
     }
     if (r != hm::Reward::Burst) heartMeterLast_ = r;
-    rlog("[reforce] heart meter full (%d hearts): %s for %.0f s; cooling down %.0f s\n", heartMeter_.need(),
-         hm::rewardName(r), hm::kRewardSeconds, hm::kCooldownSeconds);
+    if (r == hm::Reward::Rig || r == hm::Reward::RigMore)
+        rlog("[reforce] heart meter full (%d hearts): %s (%s, then up); cooling down %.0f s\n", heartMeter_.need(),
+             hm::rewardName(r), r == hm::Reward::Rig ? "16 bars from its hit" : "8 bars more and a new hit",
+             hm::kCooldownSeconds);
+    else
+        rlog("[reforce] heart meter full (%d hearts): %s for %.0f s; cooling down %.0f s\n", heartMeter_.need(),
+             hm::rewardName(r), hm::kRewardSeconds, hm::kCooldownSeconds);
+}
+
+void Visualizer::rigHeart(const engine::DancerRun* run) {
+    // Their dancer is rigTargets_[k] (the dancers in liveDancers_ order: stepStageFx).
+    if (!run || !rig_.running()) return;
+    for (std::size_t k = 0; k < liveDancers_.size() && k < rigTargets_.size(); ++k)
+        if (liveDancers_[k].get() == run) {
+            if (const int n = rig_.heart(int(k)))
+                rlog("[reforce] lighting rig: %d beams on %s (a heart)\n", n, run->name().c_str());
+            return;
+        }
 }
 
 void Visualizer::stepHeartMeter(double t) {
@@ -71,6 +102,7 @@ void Visualizer::stepHeartMeter(double t) {
     heartMeterWasCooling_ = cooling;
     // What it brought goes again after kRewardSeconds (unless gone already: with the floor, or turned off by hand).
     if (heartBallUntil_ >= 0 && !ball_.wanted()) heartBallUntil_ = -1;
+    if (heartRig_ && !rig_.active()) heartRig_ = false;  // (its 16 bars over and gone up, or gone with the floor)
     if (heartDroneUntil_ >= 0 && !drone_.wanted()) heartDroneUntil_ = -1;
     if (heartBallUntil_ >= 0 && t >= heartBallUntil_) {
         ball_.set(false);

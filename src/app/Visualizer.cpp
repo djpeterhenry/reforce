@@ -228,7 +228,7 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         guestQr_ = opts.prefs.guestsQr;
         heartMeterShow_ = engine::heartmeter::parseDisplay(opts.prefs.guestsHeartMeterShow).value_or(heartMeterShow_);
         heartMeter_.setNeed(opts.prefs.guestsHeartMeterNeed);
-        heartMeterPick_ = engine::heartmeter::parseRewardPick(opts.prefs.guestsHeartMeterReward).value_or(heartMeterPick_);
+        heartMeterBrings_ = engine::heartmeter::parseBrings(opts.prefs.guestsHeartMeterReward).value_or(heartMeterBrings_);
         setGuestsBlocked(opts.prefs.guestsBlocked);
         {
             // Every guest's latest dancer, to bring back by hand later (Dancers card: Past guests). Read even without
@@ -279,6 +279,9 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         dropFlames_ = engine::stagefx::parseDropFlames(opts.prefs.dancerDropFlames).value_or(engine::stagefx::DropFlames::Off);
         laserColor_ = opts.prefs.dancerLaserColor;
         prismPref_ = opts.prefs.dancerPrism;
+        rig_.setShape(engine::stagefx::parseRigShape(opts.prefs.dancerRigShape).value_or(engine::stagefx::RigShape::Halo));
+        rigColor_ = opts.prefs.dancerRigColor;
+        rig_.setHold(opts.prefs.dancerRigHold);
         fogPref_ = opts.prefs.dancerFog;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
@@ -632,13 +635,13 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
     stage_.props.clear();         // the party's balloons and confetti, the mirror ball
     stage_.droneOverlay = nullptr;  // (set by stepDroneSoap, while the drone's picture has soap in it)
     stepGuestHearts(t);
-    stepParty(t);
     if (dancers_) {  // the VIP's ropes, posts and sign (stepVipBouncer)
         vipRopes_.parts(stage_.props);
         vipRopes_.shadows(stage_.extraShadows);
         bottleProps();  // bottle service: the table, the bottles, the sparkler
     }
     stepStageFx(t);
+    stepParty(t);  // (after the stage's effects: the lighting rig where it is this step, for the balloons and confetti)
     if (dancers_) bottleSparks();  // (after the stage's effects: they start the streaks and lights afresh)
     stepHeartMeter(t);  // (before the drone: what it brings flies in this step)
     {  // The guest page's QR code fading in or out (the simulation clock: offline renders too).

@@ -740,6 +740,17 @@ TEST_CASE("dancers: commands and the Dancers card's settings") {
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"on"})").ok());
     CHECK(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"off"})").ok());
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"prism","value":"fire"})").ok());
+    // The lighting rig (Peter 2026-12-11, a prototype): on / off, its truss and its colors.
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"rig","value":"on"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"rig","value":"off"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"rig","value":"down"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"rigshape","value":"halo"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"rigshape","value":"rect"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"rigshape","value":"star"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"rigcolor","value":"white"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"rigcolor","value":"plaid"})").ok());
+    CHECK(web::parseCommandJson(R"({"action":"beatset","key":"righold","value":"off"})").ok());
+    CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"righold","value":"forever"})").ok());
     // The single drop toggles before the drop looks (co2drops, sparkdrops, pyrodrops) are gone.
     CHECK_FALSE(web::parseCommandJson(R"({"action":"beatset","key":"pyrodrops","value":"on"})").ok());
 }

@@ -835,6 +835,29 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
     // The Lasers card's Prism, every drop: saved (Peter 2026-12-06); on to start.
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "on")), "reforce.Dancer.Prism") == "1");
     CHECK(one(slideshowSaveEntries(Command::beatSet("prism", "off")), "reforce.Dancer.Prism") == "0");
+    // The lighting rig: its truss and colors saved (in its own words); on / off never (a moment, by hand).
+    CHECK(one(slideshowSaveEntries(Command::beatSet("rigshape", "box")), "reforce.Dancer.RigShape") == "rect");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("rigcolor", "white")), "reforce.Dancer.RigColor") == "white");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("rigcolor", "looks")), "reforce.Dancer.RigColor") == "mixed");
+    CHECK(slideshowSaveEntries(Command::beatSet("rig", "on")).entries().empty());
+    CHECK(one(slideshowSaveEntries(Command::beatSet("righold", "off")), "reforce.Dancer.RigHold") == "0");
+    {
+        Settings d;
+        CHECK(d.dancerRigShape == "halo");
+        CHECK(d.dancerRigColor == "mixed");
+        CHECK(d.dancerRigHold);
+        PrefsTable t;
+        t.set("reforce.Dancer.RigHold", "0", false);
+        t.set("reforce.Dancer.RigShape", "rectangle", false);
+        t.set("reforce.Dancer.RigColor", "plaid", false);
+        d.apply(t);
+        CHECK(d.dancerRigShape == "rect");
+        CHECK(d.dancerRigColor == "mixed");
+        CHECK_FALSE(d.dancerRigHold);
+        t.set("reforce.Dancer.RigColor", "looks", false);  // (its old name, before Peter 2026-12-11)
+        d.apply(t);
+        CHECK(d.dancerRigColor == "mixed");
+    }
     {
         Settings d;
         CHECK(d.dancerPrism);

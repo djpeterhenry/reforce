@@ -531,6 +531,102 @@ static float3 sparkLight(float3 P, float3 n, constant StageU& U) {
     return s;
 }
 
+// ---- the lighting rig's beams (engine/StageRig; Peter 2026-12-11, a prototype): at most kRigBeams moving heads'
+// cones. Per beam four float4s: its lens (xyz) and the cosine of its half-angle; its way (xyz, unit) and the tangent of
+// its half-angle; its color times its level, and its reach; the first axis of its shadow map across the cone (xyz).
+// n: how many, shadows present, how much it shows in the haze, -.
+constant int kRigBeams = 12;
+constant int kRigShadowRes = 24;  // (engine side: DancerPipeline kRigShadowRes) bins across each cone, both ways
+struct RigU { float4 n; float4 b[kRigBeams * 4]; };
+
+// How much of beam k reaches P (0 outside its cone; soft at the edge with a hotter core; fading out by its reach; dark
+// past a dancer or balloon its light met first: the shadow map), how far along the beam P is (s) and the way from P to
+// the lens (toL).
+static float rigBeamAt(constant RigU& R, const device float* sh, int k, float3 P, thread float& s, thread float3& toL) {
+    const float3 o = R.b[4 * k].xyz, d = R.b[4 * k + 1].xyz;
+    const float3 v = P - o;
+    s = dot(v, d);
+    if (s <= 0.02f) return 0.0f;
+    const float3 lat = v - d * s;
+    const float rad = s * R.b[4 * k + 1].w;
+    const float q2 = dot(lat, lat) / (rad * rad);
+    if (q2 >= 1.0f) return 0.0f;
+    float w = (1.0f - smoothstep(0.5f, 1.0f, q2)) * (0.6f + 0.4f * exp(-q2 * 5.0f));
+    const float reach = R.b[4 * k + 2].w;
+    w *= 1.0f - smoothstep(0.55f * reach, reach, s);
+    if (R.n.y > 0.5f && w > 0.0f) {
+        // The shadow map: across the cone (-1..1 each way), the nearest blocker's distance along the beam in each bin;
+        // four bins blended (soft edges), each dark from 6 cm past its blocker.
+        const float3 e1 = R.b[4 * k + 3].xyz, e2 = cross(d, e1);
+        const float2 uv = float2(dot(lat, e1), dot(lat, e2)) / rad;
+        const float2 q = clamp((uv * 0.5f + 0.5f) * float(kRigShadowRes) - 0.5f, float2(0.0f), float2(kRigShadowRes - 1));
+        const int2 i0 = int2(q), i1 = min(i0 + 1, int2(kRigShadowRes - 1));
+        const float2 f = q - float2(i0);
+        const device float* m = sh + k * kRigShadowRes * kRigShadowRes;
+        const float m00 = m[i0.y * kRigShadowRes + i0.x], m10 = m[i0.y * kRigShadowRes + i1.x];
+        const float m01 = m[i1.y * kRigShadowRes + i0.x], m11 = m[i1.y * kRigShadowRes + i1.x];
+        const float4 lit = 1.0f - smoothstep(float4(m00, m10, m01, m11), float4(m00, m10, m01, m11) + 0.06f, float4(s));
+        w *= mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
+    }
+    toL = normalize(o - P);
+    return w;
+}
+// Where the ray E + t dir is inside beam k's cone (its forward half): [t0, t1] (false: nowhere in front of the eye).
+static bool rigConeSpan(constant RigU& R, int k, float3 E, float3 dir, thread float& t0, thread float& t1) {
+    const float3 o = R.b[4 * k].xyz, d = R.b[4 * k + 1].xyz;
+    const float c2 = R.b[4 * k].w * R.b[4 * k].w;
+    const float3 co = E - o;
+    const float dv = dot(dir, d), cd = dot(co, d);
+    const float a = dv * dv - c2, b = 2.0f * (dv * cd - c2 * dot(dir, co)), c = cd * cd - c2 * dot(co, co);
+    const float disc = b * b - 4.0f * a * c;
+    if (abs(a) < 1e-7f) return false;
+    if (disc < 0.0f) {
+        if (a < 0.0f || c < 0.0f) return false;
+        t0 = -1e4f;  // (inside the double cone all along: only its forward half below)
+        t1 = 1e4f;
+    } else {
+        const float sq = sqrt(disc);
+        const float r0 = (-b - sq) / (2.0f * a), r1 = (-b + sq) / (2.0f * a);
+        const float lo = min(r0, r1), hi = max(r0, r1);
+        if (a < 0.0f) {
+            t0 = lo;
+            t1 = hi;
+        } else {
+            // Inside beyond the roots on both sides: the forward half is the side the ray goes along the beam.
+            if (dv > 0.0f) { t0 = hi; t1 = 1e4f; }
+            else { t0 = -1e4f; t1 = lo; }
+        }
+    }
+    // Only the forward half (along the beam from the lens) and short of its reach.
+    if (abs(dv) > 1e-6f) {
+        const float tf = -cd / dv, tr = (R.b[4 * k + 2].w - cd) / dv;
+        if (dv > 0.0f) { t0 = max(t0, tf); t1 = min(t1, tr); }
+        else { t0 = max(t0, tr); t1 = min(t1, tf); }
+    } else if (cd < 0.0f) {
+        return false;
+    }
+    return t1 > t0;
+}
+
+// The rig's light on a surface at P: what reaches it (its color, brighter nearer the lens: the cone spreads), and the
+// way it comes (summed over the beams: diffuse with normal n; and a sharp highlight towards V, `spec` the power).
+static float3 rigLight(constant RigU& R, const device float* sh, float3 P, float3 n, float3 V, float power,
+                       thread float3& spec) {
+    spec = float3(0.0f);
+    float3 diff = float3(0.0f);
+    const int count = min(int(R.n.x + 0.5f), kRigBeams);
+    for (int k = 0; k < count; ++k) {
+        float s;
+        float3 toL;
+        const float w = rigBeamAt(R, sh, k, P, s, toL);
+        if (w <= 0.0f) continue;
+        const float3 c = R.b[4 * k + 2].rgb * (w * 1.4f / (0.5f + s));
+        diff += c * (dot(n, n) > 0.5f ? saturate(dot(n, toL) * 0.85f + 0.15f) : 1.0f);
+        if (power > 0.0f) spec += c * pow(saturate(dot(reflect(-toL, n), V)), power);
+    }
+    return diff;
+}
+
 // ---- low fog and CO2 (engine/StageFx)
 // How much fog the dancers pushed away at a floor point (the grid, bilinear).
 static float fogGrid(float2 xz, constant StageU& U, const device float* g) {
@@ -592,7 +688,7 @@ static float3 bodyShoulder(float3 c) {
 }
 
 static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, constant StageU& U,
-                          texture2d<float> light, bool spots) {
+                          texture2d<float> light, bool spots, constant RigU& R, const device float* rsh) {
     const Inst I = inst[in.iid];
     const float camDist = length(in.world - U.eye.xyz);
     if (dot(in.local, I.clip.xyz) > I.clip.w) discard_fragment();
@@ -646,6 +742,12 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
     const float2 uv = frameUV(in.world, U);
     const float2 ns = float2(n.x, -n.y);
     const float lighting = U.viewport.w;
+    if (fabric == 7) {
+        // The lighting rig's LED strips (engine/StageRig): their own light, as bright as the rig says (it chases and
+        // pulses them), a little whiter in the middle.
+        const float core = pow(saturate(dot(n, V)), 3.0f);
+        return StageOut{float4(albedo * (0.75f + 0.45f * core) + core * 0.25f * saturate(dot(albedo, float3(0.6f))), 1.0f), 1.0f, camDist};
+    }
     if (fabric == 4) {
         // Neon: glows by itself (bright on a black frame), a brighter core, pulsing on the beat.
         const float core = pow(saturate(dot(n, V)), 2.0f);
@@ -760,6 +862,22 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         const float facing = saturate(dot(n, tb) * 1.5f);
         col += sp * facing * (albedo * 0.85f + 0.12f + (fabric == 1 || fabric == 2 ? 0.6f : 0.0f));
     }
+    // The lighting rig's beams (Peter 2026-12-11): a dancer or a prop in a beam lights up; metallic confetti and foil
+    // flash as they tumble through one (a sharp highlight turned to the camera), a latex balloon glows all through.
+    if (spots && R.n.x > 0.5f) {
+        const bool metal = fabric == 1 || fabric == 2;
+        float3 spec;
+        const float3 rl = rigLight(R, rsh, in.world, n, V, metal ? 18.0f : fabric == 5 ? 90.0f : 24.0f, spec);
+        col += rl * (albedo * 0.9f + (metal ? 0.25f : 0.04f)) + spec * (metal ? 7.0f : fabric == 5 ? 1.4f : 0.3f);
+        if (fabric == 5 || (metal && I.geo.y > 0.05f)) {
+            // A balloon: lit from inside where the beam passes through it (its middle's light, all over the rubber,
+            // stronger at the edges where the light shows through).
+            float3 sp;
+            const float3 mid = I.m3.xyz + I.m1.xyz * (0.5f * I.geo.x);
+            const float3 glow = rigLight(R, rsh, mid, float3(0.0f), V, 0.0f, sp);
+            col += albedo * glow * (0.45f + 0.9f * pow(1.0f - saturate(dot(n, V)), 2.0f));
+        }
+    }
     // Rim: the frame around the silhouette (plus a little studio rim).
     const float3 rimC = light.sample(smp, clamp(uv + ns * 0.08f, 0.0f, 1.0f), level(2.0f)).rgb * 1.8f * lighting +
                         float3(0.3f) * (1.0f - lighting);
@@ -775,9 +893,10 @@ static bool hairUnderFloor(const device Inst* inst, BodyOut in) {
 }
 
 fragment StageOut body_fs(BodyOut in [[stage_in]], bool front [[front_facing]], const device Inst* inst [[buffer(0)]],
-                        constant StageU& U [[buffer(1)]], texture2d<float> light [[texture(0)]]) {
+                        constant StageU& U [[buffer(1)]], constant RigU& R [[buffer(3)]],
+                        const device float* rsh [[buffer(4)]], texture2d<float> light [[texture(0)]]) {
     if (hairUnderFloor(inst, in)) discard_fragment();
-    return shadeBody(in, front, inst, U, light, true);
+    return shadeBody(in, front, inst, U, light, true, R, rsh);
 }
 
 // Reflections in the floor (reforce.Dancer.Reflection): the bodies mirrored under the floor plane, drawn opaque with
@@ -794,9 +913,10 @@ vertex BodyOut body_reflect_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
 
 fragment float4 body_reflect_fs(BodyOut in [[stage_in]], bool front [[front_facing]],
                                 const device Inst* inst [[buffer(0)]], constant StageU& U [[buffer(1)]],
+                                constant RigU& R [[buffer(3)]], const device float* rsh [[buffer(4)]],
                                 texture2d<float> light [[texture(0)]]) {
     if (in.world.y > 0.0f) discard_fragment();  // a foot dipping under the floor would mirror above it
-    const StageOut o = shadeBody(in, !front, inst, U, light, false);  // mirrored: the winding flips
+    const StageOut o = shadeBody(in, !front, inst, U, light, false, R, rsh);  // mirrored: the winding flips
     const float k = U.floor2.z * exp(-2.4f * -in.world.y);
     return float4(o.color.rgb * 0.85f * k, k);  // premultiplied
 }
@@ -933,6 +1053,7 @@ static float4 floorTile(float2 xz, constant StageU& U, texture2d<float> light) {
 }
 
 fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                         constant RigU& R [[buffer(3)]], const device float* rsh [[buffer(4)]],
                          texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
                          texture2d<float> dancers [[texture(2)]]) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
@@ -1036,6 +1157,12 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         float3 tb;
         col += ballSpots(P, U, ballColor(0, light, U), ballColor(1, light, U), tb) * 0.6f * saturate(tb.y * 2.0f);
     }
+    // The lighting rig's beams: bright pools, the dancers' shadows in them.
+    if (R.n.x > 0.5f) {
+        float3 sp;
+        const float3 V = normalize(E - P);
+        col += rigLight(R, rsh, P, float3(0.0f, 1.0f, 0.0f), V, 30.0f, sp) * 0.55f + sp * 0.35f * (1.0f - vip);
+    }
     col *= mix(0.45f, 1.0f, mix(g, 1.0f, vip));  // (the carpet covers the grout)
     // The floor runs into the wall of visuals and stops there, on a tile line (Peter 2026-11-28: as though the visuals
     // were a wall standing on it; it used to fade out over the last tile): a hard edge, antialiased, and a little
@@ -1109,10 +1236,16 @@ vertex WallOut wall_vs(uint vid [[vertex_id]], constant StageU& U [[buffer(2)]])
     return o;
 }
 
-fragment StageOut wall_fs(WallOut in [[stage_in]], constant StageU& U [[buffer(1)]], texture2d<float> light [[texture(0)]]) {
+fragment StageOut wall_fs(WallOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant RigU& R [[buffer(3)]],
+                         const device float* rsh [[buffer(4)]], texture2d<float> light [[texture(0)]]) {
     float3 tb;
-    const float3 sp = ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb);
-    return StageOut{float4(sp * saturate(tb.z * 1.5f) * U.ballW.x, 0.0f), 0.0f, 0.0f};
+    float3 sp = ballSpots(in.world, U, ballColor(0, light, U), ballColor(1, light, U), tb) * saturate(tb.z * 1.5f) * U.ballW.x;
+    // The lighting rig's beams landing on the wall of visuals.
+    if (R.n.x > 0.5f) {
+        float3 spec;
+        sp += rigLight(R, rsh, in.world, float3(0.0f, 0.0f, 1.0f), float3(0.0f, 0.0f, 1.0f), 0.0f, spec) * 0.4f;
+    }
+    return StageOut{float4(sp, 0.0f), 0.0f, 0.0f};
 }
 
 // Its beams in the haze: one thin quad per mirror and pin spot (instance: pin spot k's mirrors k * facets ..,
@@ -1471,8 +1604,42 @@ static float3 sheetSlices(constant SheetsU& S, const device float* shadow, uint 
     return glow;
 }
 
+// The lighting rig's beams in a puff (Peter 2026-12-11): along the view ray's chord t0 .. t1 through it, where the
+// chord is inside a beam's cone (before the stage has something nearer), the light the puff's smoke scatters there: as
+// much as it holds smoke at each point (a soft ball round its center C, radius r), in swirls (the slices' texture),
+// brighter nearer the lens, dark in the dancers' shadows.
+constant float kRigPuff = 9.0f;
+static float3 rigPuffGlow(constant RigU& R, const device float* rsh, uint bits, float3 E, float3 dir, float t0, float t1,
+                          float3 C, float r, float3 tex, float clock, float scene, texture3d<float> noise) {
+    float3 glow = float3(0.0f);
+    while (bits != 0u) {
+        const int k = ctz(bits);
+        bits &= bits - 1u;
+        float a, b;
+        if (!rigConeSpan(R, k, E, dir, a, b)) continue;
+        a = max(a, t0);
+        b = min(min(b, t1), scene);
+        if (b <= a) continue;
+        float acc = 0.0f;
+        const float dt = (b - a) / 4.0f;
+        for (int i = 0; i < 4; ++i) {
+            const float3 P = E + dir * (a + (float(i) + 0.5f) * dt);
+            float s;
+            float3 toL;
+            const float w = rigBeamAt(R, rsh, k, P, s, toL);
+            if (w <= 0.0f) continue;
+            const float q = length(P - C) / r;
+            const float ball = saturate(1.0f - q * q);
+            acc += w * ball * sheetSwirl(P - tex * kSheetFollow, clock, noise) * dt / (0.12f + 0.35f * s * s);
+        }
+        glow += R.b[4 * k + 2].rgb * acc;
+    }
+    return glow;
+}
+
 struct PuffOut {
     float4 position [[position]];
+    uint rigs [[flat]];     // the rig's beams passing through it (bits)
     uint2 lasers [[flat]];  // the beams passing near this puff (bits)
     uint sheets [[flat]];   // the laser sheets cutting it (bits)
     float3 center [[flat]]; // its center (the sheets' slices through it)
@@ -1489,7 +1656,8 @@ struct PuffOut {
 
 vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
                        const device PuffIn* puffs [[buffer(3)]], constant SmokeLasers& L [[buffer(4)]],
-                       constant SheetsU& S [[buffer(5)]], texture2d<float> light [[texture(0)]], texture2d<float> floorLight [[texture(1)]]) {
+                       constant SheetsU& S [[buffer(5)]], constant RigU& G [[buffer(6)]],
+                       texture2d<float> light [[texture(0)]], texture2d<float> floorLight [[texture(1)]]) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     const PuffIn P = puffs[iid];
     PuffOut o;
@@ -1498,6 +1666,7 @@ vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constan
     o.world = o.lit = o.under = o.back = o.tex = float3(0.0f);
     o.lasers = uint2(0u);
     o.sheets = 0u;
+    o.rigs = 0u;
     o.center = float3(0.0f);
     o.p0 = o.p1 = float4(0.0f);
     const float3 C = P.a.xyz;
@@ -1549,6 +1718,15 @@ vertex PuffOut puff_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constan
         const float3 a = L.seg[4 * k].xyz, ab = L.seg[4 * k + 1].xyz - a;
         const float s = saturate(dot(C - a, ab) / max(dot(ab, ab), 1e-6f));
         if (length(C - (a + ab * s)) < 0.9f * r + 4.0f * L.seg[4 * k].w) o.lasers[k >> 5] |= 1u << (k & 31);
+    }
+    // The rig's beams whose cones pass through it.
+    const int rn = min(int(G.n.x + 0.5f), kRigBeams);
+    for (int k = 0; k < rn; ++k) {
+        const float3 v = C - G.b[4 * k].xyz, d = G.b[4 * k + 1].xyz;
+        const float sAlong = dot(v, d);
+        if (sAlong < -r || sAlong > G.b[4 * k + 2].w + r) continue;
+        if (length(v - d * sAlong) - max(sAlong, 0.0f) * G.b[4 * k + 1].w > r) continue;
+        o.rigs |= 1u << k;
     }
     // The sheets whose plane passes through it, inside their fans (roughly: its center's way within the fan, with
     // room for its size).
@@ -1612,6 +1790,7 @@ static float laserPixels(constant SmokeLasers& L, int k, float2 q) {
 
 fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant SmokeLasers& L [[buffer(2)]],
                           constant SheetsU& S [[buffer(3)]], const device float* shadow [[buffer(4)]],
+                          constant RigU& R [[buffer(5)]], const device float* rsh [[buffer(6)]],
                           texture2d<float> dist [[texture(0)]], texture3d<float> noise [[texture(1)]],
                           texture2d<float> light [[texture(2)]], texture2d<float> stage [[texture(3)]]) {
     const float l = in.p0.x, opac = in.p0.y, clock = in.p0.z;
@@ -1628,7 +1807,7 @@ fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1
     const float billow = saturate((lumpsHere + smokeFine(P, in.tex, clock, noise) - 0.5f) * 4.2f + 0.5f);
     // Round lumps with eaten-away edges: the noise pushes the edge in and out.
     const float dens = saturate((0.3f + billow) * edge * 1.7f - 0.36f);
-    if (dens <= 0.0f && in.sheets == 0u) discard_fragment();
+    if (dens <= 0.0f && in.sheets == 0u && in.rigs == 0u) discard_fragment();
     // Soft where it meets the dancers and the floor (the stage's distance), and near the eye (the drone in it).
     const uint2 full = uint2(in.position.xy * U.smoke.xy);
     const float scene = dist.read(full).r;
@@ -1647,6 +1826,20 @@ fragment PuffOver puff_fs(PuffOut in [[stage_in]], constant StageU& U [[buffer(1
         slice = sheetSlices(S, shadow, in.sheets, U.eye.xyz, dir, tc - chord, tc + chord, in.center, r, in.tex, clock, scene,
                             noise);
         slice *= kSheetSmoke * (1.0f - exp(-opac * 2.2f)) * nearEye;
+        const float sm = max(slice.r, max(slice.g, slice.b));
+        if (sm > kLaserGlowKnee) {
+            const float over = sm - kLaserGlowKnee, room = kLaserGlowCeiling - kLaserGlowKnee;
+            slice *= (kLaserGlowKnee + over / (1.0f + over / room)) / sm;
+        }
+    }
+    // The lighting rig's beams through it: bright swirling slices of the smoke, as the sheets' (its own light).
+    if (in.rigs != 0u) {
+        const float3 dir = normalize(in.world - U.eye.xyz);
+        const float chord = r * sqrt(max(edge, 0.0f));
+        const float tc = dot(in.world - U.eye.xyz, dir);
+        float3 g = rigPuffGlow(R, rsh, in.rigs, U.eye.xyz, dir, tc - chord, tc + chord, in.center, r, in.tex, clock, scene,
+                               noise) * (kRigPuff * (1.0f - exp(-opac * 2.2f)) * nearEye);
+        slice += g;
         const float sm = max(slice.r, max(slice.g, slice.b));
         if (sm > kLaserGlowKnee) {
             const float over = sm - kLaserGlowKnee, room = kLaserGlowCeiling - kLaserGlowKnee;
@@ -1761,7 +1954,8 @@ vertex StreakOut streak_vs(uint vid [[vertex_id]], uint iid [[instance_id]], con
     if (s.misc.x > 1.5f) {
         // A dot: a glow facing the camera, at least a few pixels.
         const float4 c = U.viewProj * float4(s.a.xyz, 1.0f);
-        if (c.w < 0.05f) return o;
+        // (Not one right at the lens: the drone's view would be filled by the glint on the drone itself.)
+        if (c.w < 0.25f) return o;
         const float px = max(s.a.w * U.eye.w * hv.y / c.w, 3.0f);
         const float2 k = float2(corner.x, corner.y * 2.0f - 1.0f);
         o.position = c + float4(k * px / hv * c.w, 0.0f, 0.0f);
@@ -1974,6 +2168,70 @@ fragment StreakOver beam_smoke_fs(BeamOut in [[stage_in]], constant StageU& U [[
     float3 col = in.color * in.bright * exp(-in.u * in.u * 2.5f) * near * U.ballW.z * U.ballK.w * min(rho, 2.5f) *
                  (0.35f + 0.9f * lumps);
     col *= sheetHidden(sa, sa > 1e-3f ? smokeDepth.sample(sl, uv).r / sa : 0.0f, te);
+    return StreakOver{float4(col, 0.0f), 0.0f};
+}
+
+// ---- the lighting rig's beams in the air (engine/StageRig; Peter 2026-12-11: "the smoke with the lights"): per pixel
+// after the stage, the low fog and the CO2 smoke (added; hidden by smoke in front, as the sheets are). For each beam the
+// stretch of the pixel's ray inside its cone (before the ray meets a dancer, the floor or the wall) is marched: the
+// light it scatters there from the haze (patchy, drifting) and the low fog (blazing), dark past what its light met
+// first (the shadow map: the dancers' and the balloons' shadows stream through the haze). In the CO2 smoke each puff
+// lights its own part of the beam (puff_fs, rigPuffGlow), so the smoke in front hides it as it should.
+constant float kRigHaze = 1.0f;    // in clear air
+constant float kRigFog = 5.0f;     // ... per unit of the low fog's density
+constant float kRigVolKnee = 0.8f;      // a pixel's beam light (its strongest channel) passes unchanged to here ...
+constant float kRigVolCeiling = 1.6f;   // ... and levels off towards this (the beam's color kept)
+
+fragment StreakOver rig_fs(QuadOut in [[stage_in]], constant StageU& U [[buffer(0)]], constant RigU& R [[buffer(1)]],
+                           const device float* grid [[buffer(2)]], const device float* rsh [[buffer(3)]],
+                           texture2d<float> dist [[texture(0)]],
+                           texture3d<float> noise [[texture(1)]], texture2d<float> smoke [[texture(2)]],
+                           texture2d<float> smokeDepth [[texture(3)]]) {
+    constexpr sampler s3(filter::linear, address::repeat);
+    const int2 px = int2(in.position.xy);
+    const float3 E = U.eye.xyz;
+    float3 dir;
+    const float tEnd = sheetRayEnd(px, U, dist, dir);
+    float sa = 0.0f, sd = 0.0f;
+    const bool smoked = U.smoke.z > 0.0f;
+    if (smoked) {
+        constexpr sampler sl(filter::linear, address::clamp_to_edge);
+        const float2 uv = in.uv * U.smoke.zw;
+        sa = smoke.sample(sl, uv).a;
+        if (sa > 1e-3f) sd = smokeDepth.sample(sl, uv).r / sa;
+    }
+    const float time = U.fogA.w;
+    const float jitter = fract(52.9829189f * fract(dot(in.position.xy, float2(0.06711056f, 0.00583715f))));
+    float3 col = float3(0.0f);
+    const int count = min(int(R.n.x + 0.5f), kRigBeams);
+    for (int k = 0; k < count; ++k) {
+        float t0, t1;
+        if (!rigConeSpan(R, k, E, dir, t0, t1)) continue;
+        t0 = max(t0, 0.05f);
+        t1 = min(t1, tEnd);
+        if (t1 <= t0) continue;
+        const int N = clamp(int((t1 - t0) / 0.06f) + 2, 3, 10);  // (jittered: grain, not bands; 16 cost .4 ms more)
+        const float dt = (t1 - t0) / float(N);
+        float acc = 0.0f;
+        for (int i = 0; i < N; ++i) {
+            const float t = t0 + (float(i) + jitter) * dt;
+            const float3 P = E + dir * t;
+            float sAlong;
+            float3 toL;
+            const float w = rigBeamAt(R, rsh, k, P, sAlong, toL);
+            if (w <= 0.0f) continue;
+            float dens = kRigHaze * R.n.z * (0.35f + 1.3f * noise.sample(s3, P * 0.3f + float3(0.015f * time, 0.01f * time, 0.0f)).r);
+            if (U.fogA.y > 0.0f) dens += kRigFog * fogDensity(P, U, noise, grid);
+            // Brighter near the lens (the cone's light spread over less): the in-scattered light per unit of path.
+            acc += w * dens * dt * (1.0f / (0.12f + 0.35f * sAlong * sAlong)) * (smoked ? sheetHidden(sa, sd, t) : 1.0f);
+        }
+        col += R.b[4 * k + 2].rgb * acc;
+    }
+    const float m = max(col.r, max(col.g, col.b));
+    if (m > kRigVolKnee) {
+        const float over = m - kRigVolKnee, room = kRigVolCeiling - kRigVolKnee;
+        col *= (kRigVolKnee + over / (1.0f + over / room)) / m;
+    }
     return StreakOver{float4(col, 0.0f), 0.0f};
 }
 
@@ -2595,6 +2853,10 @@ constexpr float kVolCell = 0.2f;
 constexpr int kSheets = engine::stagefx::kMaxSheets;  // laser sheets (= kSheets in the MSL)
 constexpr int kMaxStreaks = engine::stagefx::kMaxSparks + engine::stagefx::kMaxEmbers + 256;  // sparks, embers, beams, dots
 constexpr int kMaxLights = 16;  // the spark fountains' and the flames' light (= StageU.lights in the MSL)
+constexpr int kRigBeams = 12;   // the lighting rig's beams (= kRigBeams in the MSL)
+static_assert(engine::stagefx::kRigHeads <= kRigBeams);
+static_assert(engine::stagefx::kRigShadowRes == 24, "= kRigShadowRes in the MSL");
+constexpr float kRigHazeLevel = 1.0f;  // (times StageFxView::rigHaze)
 constexpr int kFlames = 16;     // flame pyro shots drawn at once (= kFlames in the MSL)
 
 // A 4x4 inverse (column-major, as the MSL float4x4); false when singular.
@@ -2759,6 +3021,7 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                             "dancer ball beams in the CO2 smoke", 2);
     stageHalfPso_ = makePso(device_, lib, "quad_vs", "stagehalf_fs", 1, false, false, "dancer stage (half)");
     sheetPso_ = makePso(device_, lib, "quad_vs", "sheet_fs", 1, false, true, "dancer laser sheets", 2);
+    rigPso_ = makePso(device_, lib, "quad_vs", "rig_fs", 1, false, true, "dancer lighting rig beams", 2);
     pyroOverPso_ = makePso(device_, lib, "quad_vs", "pyro_over_fs", 1, false, true, "dancer flame pyro", 2);
     {
         // The fire at half size: premultiplied (its light added, what it hides) and its distance times its light,
@@ -2963,6 +3226,12 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         if (!hb) throw std::runtime_error("dancer sheet shadow allocation failed");
         hb->setLabel(NS::String::string("dancer laser sheet shadows", NS::UTF8StringEncoding));
         sheetShadowRing_.push_back(hb);
+        MTL::Buffer* rb = makeBuffer(device_, NS::UInteger(kRigBeams * engine::stagefx::kRigShadowRes *
+                                                           engine::stagefx::kRigShadowRes) * sizeof(float),
+                                     MTL::ResourceStorageModeShared);
+        if (!rb) throw std::runtime_error("dancer rig shadow allocation failed");
+        rb->setLabel(NS::String::string("dancer lighting rig shadows", NS::UTF8StringEncoding));
+        rigShadowRing_.push_back(rb);
         MTL::Buffer* sb = makeBuffer(device_, NS::UInteger(kMaxStreaks) * 16 * sizeof(float), MTL::ResourceStorageModeShared);
         if (!sb) throw std::runtime_error("dancer streak allocation failed");
         sb->setLabel(NS::String::string("dancer lasers and sparks", NS::UTF8StringEncoding));
@@ -2982,6 +3251,7 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : gridRing_) b->release();
     for (auto* b : smokeVolRing_) b->release();
     for (auto* b : sheetShadowRing_) b->release();
+    for (auto* b : rigShadowRing_) b->release();
     for (auto* b : streakRing_) b->release();
     for (auto* b : puffRing_) b->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
@@ -2992,7 +3262,7 @@ DancerPipeline::~DancerPipeline() {
         if (t) t->release();
     for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
                     beamPso_, glintPso_, floorLightPso_, fogPso_, smokePso_, puffPso_, streakPso_, streakPostPso_,
-                    sheetPso_, pyroPso_, pyroOverPso_, stageHalfPso_, beamSmokePso_, roomPso_, pipPso_,
+                    sheetPso_, pyroPso_, pyroOverPso_, stageHalfPso_, beamSmokePso_, rigPso_, roomPso_, pipPso_,
                     pipAlphaPso_})
         if (p) p->release();
     if (depthTest_) depthTest_->release();
@@ -3017,6 +3287,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     MTL::Buffer* gridBuf = gridRing_[ringNext_];
     MTL::Buffer* volBuf = smokeVolRing_[ringNext_];
     MTL::Buffer* shadowBuf = sheetShadowRing_[ringNext_];
+    MTL::Buffer* rigShadowBuf = rigShadowRing_[ringNext_];
     MTL::Buffer* streakBuf = streakRing_[ringNext_];
     MTL::Buffer* puffBuf = puffRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
@@ -3057,6 +3328,14 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     {
         static const engine::dance::BodyOut kNoBody{};
         for (const auto& p : st.props) {
+            if (n >= maxParts_) break;
+            engine::packDancerPart(p, kNoBody, reinterpret_cast<float*>(&inst[n++]));
+        }
+    }
+    // The lighting rig's truss and fixtures (engine/StageRig): drawn like props (no shadows of their own).
+    {
+        static const engine::dance::BodyOut kNoBody{};
+        for (const auto& p : st.fx.rigParts) {
             if (n >= maxParts_) break;
             engine::packDancerPart(p, kNoBody, reinterpret_cast<float*>(&inst[n++]));
         }
@@ -3176,8 +3455,47 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         }
         sheetsU.n[1] = 1.0f;  // (shadows present)
     }
+    // The lighting rig's beams (RigU in the MSL): their cones and their shadow maps (the dancers live this frame and
+    // the props: balloons, the mirror ball; confetti is too small).
+    struct {
+        float n[4];
+        float b[kRigBeams * 4][4];
+    } rigU{};
+    const bool rig = !fx.rigBeams.empty();
+    if (rig) {
+        int rn = 0;
+        float* bins = static_cast<float*>(rigShadowBuf->contents());
+        constexpr int nb = engine::stagefx::kRigShadowRes * engine::stagefx::kRigShadowRes;
+        std::fill(bins, bins + kRigBeams * nb, engine::stagefx::kSheetOpen);
+        for (const auto& b : fx.rigBeams) {
+            if (rn >= kRigBeams) break;
+            const engine::dance::V3 d = engine::dance::normalize(b.dir, {0, -1, 0});
+            const float half = std::clamp(b.half, 0.005f, 0.6f);
+            float(*q)[4] = rigU.b + 4 * rn;
+            put3(q[0], b.o, std::cos(half));
+            put3(q[1], d, std::tan(half));
+            put3(q[2], {b.color.r * b.level, b.color.g * b.level, b.color.b * b.level}, std::max(b.reach, 0.5f));
+            const engine::dance::V3 e1 = engine::stagefx::rigShadowAxis(d);
+            put3(q[3], e1, 0.0f);
+            engine::stagefx::RigBeam beam = b;
+            beam.dir = d;
+            beam.half = half;
+            for (int k = 0; k < st.bodyCount && k < int(st.bodies.size()); ++k) {
+                const auto& parts = st.bodies[std::size_t(k)].parts;
+                engine::stagefx::rigShadow(beam, e1, parts.data(), parts.size(), bins + rn * nb);
+            }
+            engine::stagefx::rigShadow(beam, e1, st.props.data(), st.props.size(), bins + rn * nb);
+            // (The camera drone too: it shadows the beams like the dancers and balloons.)
+            engine::stagefx::rigShadow(beam, e1, st.drone.data(), st.drone.size(), bins + rn * nb);
+            ++rn;
+        }
+        rigU.n[0] = float(rn);
+        rigU.n[1] = 1.0f;  // (shadows present)
+        rigU.n[2] = kRigHazeLevel * std::max(0.0f, fx.rigHaze);
+        rigU.n[3] = std::fmod(fx.puffTime, 1000.0f);  // (the smoke's clock: its swirls in the beams)
+    }
     const bool pyro = !fx.flames.empty();
-    const bool keepDist = fog || sheets || pyro || keepDistance_;
+    const bool keepDist = fog || sheets || pyro || rig || keepDistance_;
     if (ball) {
         put3(U.ballP, fx.ballCenter, fx.ballRadius);
         put3(U.ballX, fx.ballX, 0);
@@ -3299,6 +3617,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->setVertexBytes(&U, sizeof(U), 2);
         enc->setFragmentBuffer(buf, 0, 0);
         enc->setFragmentBytes(&U, sizeof(U), 1);
+        enc->setFragmentBytes(&rigU, sizeof(rigU), 3);
+        enc->setFragmentBuffer(rigShadowBuf, 0, 4);
         enc->setFragmentTexture(light_, 0);
         drawParts(enc, withDrone);
         enc->endEncoding();
@@ -3380,6 +3700,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setCullMode(MTL::CullModeNone);
             enc->setVertexBytes(&U, sizeof(U), 2);
             enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setFragmentBytes(&rigU, sizeof(rigU), 3);
+            enc->setFragmentBuffer(rigShadowBuf, 0, 4);
             enc->setFragmentTexture(light_, 0);
             enc->setFragmentTexture(output, 1);
             enc->setFragmentTexture(refl, 2);
@@ -3392,6 +3714,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setVertexBytes(&U, sizeof(U), 2);
             enc->setFragmentBuffer(buf, 0, 0);
             enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setFragmentBytes(&rigU, sizeof(rigU), 3);
+            enc->setFragmentBuffer(rigShadowBuf, 0, 4);
             enc->setFragmentTexture(light_, 0);
             // Bodies: hair shells and the skirt are two-sided (their cut-open insides show), the rest culled.
             enc->setRenderPipelineState(bodyPso_);
@@ -3404,7 +3728,20 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             }
         }
         // The mirror ball's light: its spots on the wall of visuals, its beams in the haze, stars on its mirrors.
-        if (ball && (U.ballL[0][3] > 0.0f || U.ballL[1][3] > 0.0f)) {
+        const bool ballLit = ball && (U.ballL[0][3] > 0.0f || U.ballL[1][3] > 0.0f);
+        if (ballLit || rig) {
+            // The spots on the wall of visuals: the ball's, the rig's beams landing there.
+            enc->setDepthStencilState(depthTest_);
+            enc->setCullMode(MTL::CullModeNone);
+            enc->setVertexBytes(&U, sizeof(U), 2);
+            enc->setFragmentBytes(&U, sizeof(U), 1);
+            enc->setFragmentBytes(&rigU, sizeof(rigU), 3);
+            enc->setFragmentBuffer(rigShadowBuf, 0, 4);
+            enc->setFragmentTexture(light_, 0);
+            enc->setRenderPipelineState(wallPso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
+        }
+        if (ballLit) {
             enc->setDepthStencilState(depthTest_);
             enc->setCullMode(MTL::CullModeNone);
             enc->setVertexBytes(&U, sizeof(U), 2);
@@ -3413,8 +3750,6 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setFragmentTexture(light_, 0);
             enc->setFragmentTexture(noise_, 1);
             enc->setFragmentBuffer(gridBuf, 0, 2);
-            enc->setRenderPipelineState(wallPso_);
-            enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
             const int facets = spotFacets_;
             enc->setVertexBytes(&facets, sizeof facets, 3);
             enc->setRenderPipelineState(beamPso_);
@@ -3621,6 +3956,9 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->setVertexBytes(&sheetsU, sizeof(sheetsU), 5);
         enc->setFragmentBytes(&sheetsU, sizeof(sheetsU), 3);
         enc->setFragmentBuffer(shadowBuf, 0, 4);
+        enc->setVertexBytes(&rigU, sizeof(rigU), 6);
+        enc->setFragmentBytes(&rigU, sizeof(rigU), 5);
+        enc->setFragmentBuffer(rigShadowBuf, 0, 6);
         enc->setVertexTexture(light_, 0);
         enc->setVertexTexture(floorLight_, 1);
         enc->setFragmentBytes(&H, sizeof(H), 1);
@@ -3783,10 +4121,23 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setFragmentTexture(smokeDepth_, 3);
                 enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
             }
+            if (rig) {
+                // The lighting rig's beams: in the haze, the low fog and the smoke, hidden by smoke in front.
+                enc->setRenderPipelineState(rigPso_);
+                enc->setFragmentBytes(&U, sizeof(U), 0);
+                enc->setFragmentBytes(&rigU, sizeof(rigU), 1);
+                enc->setFragmentBuffer(gridBuf, 0, 2);
+                enc->setFragmentBuffer(rigShadowBuf, 0, 3);
+                enc->setFragmentTexture(T.dist, 0);
+                enc->setFragmentTexture(noise_, 1);
+                enc->setFragmentTexture(smoke_, 2);  // (read only with the smoke: U.smoke)
+                enc->setFragmentTexture(smokeDepth_, 3);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+            }
             enc->endEncoding();
         }
     };
-    if (fog || sheets || pyro) {
+    if (fog || sheets || pyro || rig) {
         const ViewTargets T{target_, msaaColor_, opaque_, msaaOpaque_, depth_, dist_, msaaDist_};
         if (puffs) smokePass(T, U, width_, height_, 0);
         if (pyro) pyroPass(T, U, width_, height_);
@@ -3828,7 +4179,7 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             D.floor2[2] = 0;  // no reflections of the dancers
         }
         stagePass(T, D, true, drefl ? drefl : reflect_);
-        if (fog || sheets || pyro) {
+        if (fog || sheets || pyro || rig) {
             if (puffs) smokePass(T, D, vw, vh, engine::stagefx::kMaxPuffs);
             if (pyro) pyroPass(T, D, vw, vh);
             fogPass(T, D, puffs);

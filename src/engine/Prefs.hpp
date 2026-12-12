@@ -243,6 +243,9 @@ struct Settings {
     std::string dancerFloorVibes = "all";     // reforce.Dancer.FloorVibes: all | a comma list (checker,wash,...)
     std::string dancerLaserColor = "green";   // reforce.Dancer.LaserColor: the lasers (engine::stagefx::laserColorNames)
     std::string dancerBallColor = "white";    // reforce.Dancer.BallColor: the mirror ball's pin spots (engine::stagefx::spotColors)
+    std::string dancerRigShape = "halo";      // reforce.Dancer.RigShape: the lighting rig's truss (halo | rect)
+    bool dancerRigHold = true;                // reforce.Dancer.RigHold: its show until turned off (else 16 bars)
+    std::string dancerRigColor = "mixed";     // reforce.Dancer.RigColor: its beams (engine::stagefx::rigColorNames)
     bool dancerFog = true;  // reforce.Dancer.Fog: low fog whenever someone is dancing (Peter 2026-12-07: saved, on)
     bool dancerPrism = true;                  // reforce.Dancer.Prism: every drop fires the prism (Peter 2026-12-06: saved, on)
     std::string dancerDropLooks = "co2sparks";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
@@ -272,7 +275,7 @@ struct Settings {
     bool guestsHeartMeter = true;             // reforce.Guests.HeartMeter
     std::string guestsHeartMeterShow = "fade";  // reforce.Guests.HeartMeterShow
     int guestsHeartMeterNeed = 6;             // reforce.Guests.HeartMeterNeed (3..30)
-    std::string guestsHeartMeterReward = "auto";  // reforce.Guests.HeartMeterReward
+    std::string guestsHeartMeterReward = "ball,drone";  // reforce.Guests.HeartMeterReward
     std::string guestsBlocked;                // reforce.Guests.Blocked: guest ids never put on stage, comma separated: a guest dances this long per "I'm here"
     int dancerMsaa = 4;                       // reforce.Dancer.Msaa: 4 | 1
     std::string contentDir;                   // reforce.ContentDir: reforce's own content root (Packages/, Themes/,

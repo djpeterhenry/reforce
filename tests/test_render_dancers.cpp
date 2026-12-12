@@ -26,6 +26,7 @@
 #include "engine/Party.hpp"
 #include "engine/Perf.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/StageRig.hpp"
 #include "engine/Bubbles.hpp"
 #include "render/BubblePipeline.hpp"
 #include "render/DancerPipeline.hpp"
@@ -2493,6 +2494,410 @@ TEST_CASE("dancers: prism views" * doctest::skip()) {
             pr.streaks(fst, v.fx.streaks);
             pr.lights(v.fx.lights);
             encodePrism(p, gems, q, out, v, render::prismGemGpu(v.cam, pr.gem(), W, H));
+            const auto px = read(out);
+            char name[32];
+            std::snprintf(name, sizeof name, "/f%03d.png", i);
+            CHECK(render::writePngBgra8(std::string(movie) + name, px.data(), W, H, std::size_t(W) * 4));
+        }
+    }
+    out->release();
+    q->release();
+}
+
+// ---- the lighting rig (engine/StageRig; Peter 2026-12-11, a prototype: "more impressive lasers and effects ... lighting
+// and laser rigging structure that could maybe hang from the ceiling above the dance floor and descend")
+namespace {
+engine::stagefx::Stage rigStage(const render::DancerStage& st) {
+    engine::stagefx::Stage s = prismStage(st);
+    s.eyeY = st.cam.eye.y;
+    return s;
+}
+// The rig as the Visualizer runs it, at 120 BPM, its beams converging on the dancers' chests.
+struct RigRun {
+    engine::stagefx::Rig rig{1};
+    engine::stagefx::Stage fst;
+    double beat = 0.5, drop = 0;
+    std::vector<V3> targets;
+    explicit RigRun(const render::DancerStage& st, engine::stagefx::RigShape shape = engine::stagefx::RigShape::Halo)
+        : fst(rigStage(st)) {
+        rig.setShape(shape);
+        for (int b = 0; b < st.bodyCount; ++b) targets.push_back(st.bodies[std::size_t(b)].headCenter - V3{0, 0.3f, 0});
+    }
+    // `seconds` on (a drop on the first beat line at or after `dropAt` s; `move` >= 0: held on that move).
+    void go(double seconds, double dropAt = -1, int move = -1, double fps = 120.0) {
+        for (int i = 0; i < int(std::lround(seconds * fps)); ++i) {
+            const double b0 = beat;
+            beat += 2.0 / fps;
+            if (dropAt >= 0 && i / fps >= dropAt && std::floor(beat) > std::floor(b0)) {
+                drop = 1.0;
+                dropAt = -1;
+            } else {
+                drop = std::max(0.0, drop - 0.5 / fps);
+            }
+            if (move >= 0) rig.setMove(engine::stagefx::Rig::Move(move));
+            rig.step(1.0 / fps, beat, 2.0, drop, fst, targets);
+        }
+    }
+    // Started on a drop, down and lit: a bar of the hit's fan, then `move` for `beats` beats.
+    void show(int move, double beats) {
+        rig.start(true);
+        go(4.5);
+        go(beats / 2.0, -1, move);
+    }
+    void into(render::DancerStage& v) const {
+        rig.parts(v.fx.rigParts);
+        rig.beams(v.fx.rigBeams);
+        rig.streaks(fst, v.fx.streaks);
+        rig.lights(v.fx.lights);
+    }
+};
+// The party's props `seconds` after a drop of confetti and balloons (engine/Party), knocked about by the dancers.
+std::vector<engine::dance::BodyPart> partyProps(const render::DancerStage& st, double seconds, int confetti, int balloons) {
+    engine::party::Party party(11);
+    engine::party::Stage ps;
+    ps.halfWidth = float(st.cam.halfWidth);
+    ps.eyeZ = float(st.cam.eye.z);
+    const engine::stagefx::Stage fs = rigStage(st);
+    ps.ceiling = fs.ceiling;
+    ps.ceilingWall = fs.ceiling + 0.2f;
+    if (confetti > 0) party.dropConfetti(confetti);
+    if (balloons > 0) party.dropBalloons(balloons);
+    for (int i = 0; i < int(seconds * 60); ++i) party.step(1.0 / 60.0, ps, st.bodies.data(), st.bodyCount);
+    std::vector<engine::dance::BodyPart> out;
+    party.parts(out);
+    return out;
+}
+engine::stagefx::RigBeam beamAt(V3 o, V3 to, float half, float level = 1.0f) {
+    engine::stagefx::RigBeam b;
+    b.o = o;
+    b.dir = engine::dance::normalize(to - o);
+    b.half = half;
+    b.level = level;
+    b.color = {0.9f, 0.95f, 1.0f};
+    return b;
+}
+}  // namespace
+
+TEST_CASE("dancers: the lighting rig: none draws as before; a beam lights the floor and the haze; dancers shadow it") {
+    if (!device()) return;
+    const int W = 960, H = 540;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(1, W, H, 1.0f);
+    const render::DancerStage empty = stageWith(0, W, H, 1.0f);
+    auto render = [&](const render::DancerStage& st) {
+        fill(out, 22, 14, 10);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto lum = [&](const std::vector<std::uint8_t>& v, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        int sum = 0;
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const int x = std::clamp(int(s.x * W) + dx, 0, W - 1), y = std::clamp(int(s.y * H) + dy, 0, H - 1);
+                const std::size_t i = std::size_t((y * W + x) * 4);
+                sum += v[i] + v[i + 1] + v[i + 2];
+            }
+        return sum / 25;
+    };
+    const auto plain = render(base);
+    // No beams, no parts: exactly as before (the rig's light in every shader stays out).
+    {
+        render::DancerStage v = base;
+        v.fx.rigHaze = 1.0f;
+        CHECK(render(v) == plain);
+    }
+    // A beam from up left, down to the floor right of the dancer: its pool on the floor and its shaft in the haze;
+    // the dancer in its way leaves a shadow in the pool (the dancer stands at the slot's spot).
+    const V3 d0 = base.bodies[0].rootFloor;
+    const V3 o{d0.x - 1.4f, 1.9f, d0.z}, to{d0.x + 0.65f, 0.0f, d0.z};
+    render::DancerStage lit = base, litEmpty = empty;
+    lit.fx.rigBeams.push_back(beamAt(o, to, 0.16f));
+    litEmpty.fx.rigBeams = lit.fx.rigBeams;
+    const auto a = render(lit), e = render(litEmpty), e0 = render(empty);
+    // (Floor points well inside the pool: on its far side from the dancer, and where the dancer's shadow falls.)
+    const V3 poolFar{to.x + 0.12f, 0.0f, to.z + 0.12f}, shade{to.x - 0.05f, 0.0f, to.z};
+    INFO("pool (no dancer) " << lum(e, poolFar) << " vs no beam " << lum(e0, poolFar));
+    CHECK(lum(e, poolFar) > lum(e0, poolFar) + 40);
+    // The shaft in the haze, half way along.
+    const V3 mid = o + (to - o) * 0.45f;
+    INFO("haze half way: " << lum(e, mid) << " vs " << lum(e0, mid));
+    CHECK(lum(e, mid) > lum(e0, mid) + 8);
+    // The dancer's shadow: the pool behind them (from the lens) much darker than without them.
+    const int withD = lum(a, shade) - lum(plain, shade), without = lum(e, shade) - lum(e0, shade);
+    INFO("the pool where the dancer's shadow falls: +" << withD << " with the dancer, +" << without << " without");
+    CHECK(without > 40);
+    CHECK(withD < without / 2);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: the lighting rig: a balloon in a beam glows; metallic confetti flashes; beams blaze in CO2 smoke") {
+    if (!device()) return;
+    const int W = 960, H = 540;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto render = [&](const render::DancerStage& st) {
+        fill(out, 22, 14, 10);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto boxSum = [&](const std::vector<std::uint8_t>& v, V3 w, int r) {
+        const V3 s = engine::projectStage(base.cam, w);
+        long sum = 0;
+        for (int dy = -r; dy <= r; ++dy)
+            for (int dx = -r; dx <= r; ++dx) {
+                const int x = std::clamp(int(s.x * W) + dx, 0, W - 1), y = std::clamp(int(s.y * H) + dy, 0, H - 1);
+                const std::size_t i = std::size_t((y * W + x) * 4);
+                sum += v[i] + v[i + 1] + v[i + 2];
+            }
+        return sum;
+    };
+    // A red latex balloon hanging in the air.
+    engine::dance::BodyPart ball;
+    const V3 bc{0.3f, 0.9f, -0.3f};
+    ball.frame.o = bc - V3{0, 0.12f, 0};
+    ball.len = 0.24f;
+    ball.r0 = ball.r1 = 0.12f;
+    ball.color0 = ball.color1 = {0.8f, 0.08f, 0.1f};
+    ball.fabric[0] = ball.fabric[1] = 5;
+    render::DancerStage dark = base;
+    dark.props.push_back(ball);
+    render::DancerStage inBeam = dark;
+    inBeam.fx.rigBeams.push_back(beamAt({bc.x - 0.2f, 1.9f, bc.z}, bc, 0.06f));
+    const long b0 = boxSum(render(dark), bc, 18), b1 = boxSum(render(inBeam), bc, 18);
+    INFO("the balloon: " << b0 << " out of the beam, " << b1 << " in it");
+    CHECK(b1 > b0 * 3 / 2);
+    // Metallic confetti tumbling through a beam: some pieces flash bright (a highlight turned to the camera).
+    {
+        render::DancerStage c = base;
+        std::uint32_t h = 99u;
+        auto rnd = [&h] {
+            h = h * 1664525u + 1013904223u;
+            return float(h >> 8) / float(1u << 24);
+        };
+        for (int i = 0; i < 200; ++i) {
+            engine::dance::BodyPart cf;
+            const V3 pos{-0.25f + 0.5f * rnd(), 0.5f + 0.7f * rnd(), -0.55f + 0.5f * rnd()};
+            const V3 axis = engine::dance::normalize({rnd() - 0.5f, rnd() - 0.5f, rnd() - 0.5f});
+            cf.frame = engine::dance::frameAlong(pos, axis, engine::dance::normalize({rnd() - 0.5f, rnd() - 0.5f, rnd() - 0.5f}));
+            cf.len = 0.03f;
+            cf.r0 = cf.r1 = 0.009f;
+            cf.scaleZ = 0.12f;
+            cf.color0 = cf.color1 = {0.85f, 0.75f, 0.35f};
+            cf.fabric[0] = cf.fabric[1] = 1;
+            c.props.push_back(cf);
+        }
+        render::DancerStage cl = c;
+        cl.fx.rigBeams.push_back(beamAt({0.0f, 2.0f, -0.3f}, {0.0f, 0.0f, -0.3f}, 0.2f));
+        render::DancerStage beamOnly = base;
+        beamOnly.fx.rigBeams = cl.fx.rigBeams;
+        const auto v0 = render(c), v1 = render(cl), vb = render(beamOnly);
+        int flashes = 0;
+        for (std::size_t i = 0; i < v0.size(); i += 4) {
+            // (brighter than the beam's own shaft behind it, and than the piece out of the beam)
+            const int l1 = v1[i] + v1[i + 1] + v1[i + 2], l0 = v0[i] + v0[i + 1] + v0[i + 2], lb = vb[i] + vb[i + 1] + vb[i + 2];
+            flashes += l1 > 600 && l1 > lb + 120 && l1 > l0 + 300;
+        }
+        INFO("confetti pixels flashing in the beam: " << flashes);
+        CHECK(flashes > 20);
+    }
+    // Through a CO2 blast's cloud: much brighter along the beam in the cloud than in the haze of clear air.
+    {
+        render::DancerStage clear = base;
+        const V3 o{0.0f, 1.9f, -0.9f}, to{0.0f, 0.0f, -0.9f};
+        clear.fx.rigBeams.push_back(beamAt(o, to, 0.06f));
+        render::DancerStage cloud = clear, cloudOnly = base;
+        addPuffs(cloud, 60, 0.3f, 0.6f, -0.5f, 0.5f, 0.3f, 1.2f, -1.3f, -0.5f);
+        cloudOnly.fx.puffs = cloud.fx.puffs;
+        addPuffs(cloudOnly, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+        const V3 at = o + (to - o) * 0.6f;
+        const long c0 = boxSum(render(clear), at, 4) - boxSum(render(base), at, 4);
+        const long c1 = boxSum(render(cloud), at, 4) - boxSum(render(cloudOnly), at, 4);
+        INFO("the beam's light along it: +" << c0 << " in clear air, +" << c1 << " in the cloud");
+        CHECK(c1 > 2 * std::max(c0, 1L));
+    }
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: the lighting rig costs at 1920x1080 (five dancers)") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    fill(out, 40, 80, 120);
+    const render::DancerStage st = stageWith(5, W, H, 1);
+    auto measure = [&](const render::DancerStage& s) {
+        double sum = 0;
+        int n = 0;
+        for (int f = 0; f < 40; ++f) {
+            NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+            const double ms = encodeOnce(p, q, out, s);
+            if (f >= 8) {
+                sum += ms;
+                ++n;
+            }
+            pool->release();
+        }
+        return sum / n;
+    };
+    using Move = engine::stagefx::Rig::Move;
+    render::DancerStage fan = st, swirl = st, fog = st, smoke = st, smokeOnly = st, fogOnly = st;
+    {
+        RigRun r(st);
+        r.show(int(Move::Fan), 0.2);
+        r.into(fan);
+    }
+    {
+        RigRun r(st);
+        r.show(int(Move::Swirl), 3.0);
+        r.into(swirl);
+        r.into(fog);
+        r.into(smoke);
+    }
+    for (auto* v : {&fog, &fogOnly}) {
+        v->fx.fogCover = v->fx.fogDensity = 1.0f;
+        v->fx.fogTime = 3.0f;
+        addPuffs(*v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+    }
+    smoke.fx.puffs = blastPuffs(st, 6.0);
+    smoke.fx.puffTime = 6.0f;
+    addPuffs(smoke, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+    smokeOnly.fx.puffs = smoke.fx.puffs;
+    smokeOnly.fx.puffTime = 6.0f;
+    addPuffs(smokeOnly, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+    measure(smoke);  // (warm up: the GPU's clock ramps up)
+    const double without = 0.5 * (measure(st) + measure(st));
+    const double msFan = measure(fan) - without, msSwirl = measure(swirl) - without;
+    const double msFog = measure(fog) - measure(fogOnly), msSmoke = measure(smoke) - measure(smokeOnly);
+    MESSAGE("1920x1080, 5 dancers: " << without << " ms GPU; the rig on the hit (fan, blinders) " << msFan
+                                     << " ms more, swirling " << msSwirl << ", in the low fog " << msFog
+                                     << " more than the fog alone, through a CO2 blast's clouds " << msSmoke
+                                     << " more than the smoke alone; " << fan.fx.rigParts.size() << " parts");
+    // Where it goes: the truss's parts (drawn as the dancers' are) and the beams (their light on everything, their
+    // shafts), about half each.
+    render::DancerStage partsOnly = swirl, beamsOnly = swirl;
+    partsOnly.fx.rigBeams.clear();
+    beamsOnly.fx.rigParts.clear();
+    MESSAGE("the swirl's parts alone " << measure(partsOnly) - without << " ms, its beams alone "
+                                       << measure(beamsOnly) - without);
+    PERF_BUDGET(msSwirl < 3.0);  // loose (shared GPU; about 2.1 on an M-series Mac, 2026-12-11)
+    PERF_BUDGET(msSmoke < 3.5);
+    out->release();
+    q->release();
+}
+
+// Snapshot sheets of the rig (Peter looks at them): REFORCE_RIG_VIEWS=dir, five dancers, 3 x 3 for each shape
+// (rig_halo.png, rig_rect.png): coming down (LEDs chasing), landed (the beams searching), the hit (the fan snapping
+// open, blinders), pillars, crossing beams, converging on a dancer, a swirl through a CO2 blast's clouds, out over the
+// crowd in the low fog, the crown through confetti and balloons. With REFORCE_RIG_MOVIE=dir too: 30 frames a second
+// of the halo coming down, the hit on a drop and three moves (20 s; a blast of CO2, confetti and balloons on the way).
+// REFORCE_RIG_SIZE=W (default 640).
+// Run: REFORCE_RIG_VIEWS=/tmp/x reforce_render_tests -tc="*lighting rig views*" --no-skip
+TEST_CASE("dancers: lighting rig views" * doctest::skip()) {
+    const char* dir = std::getenv("REFORCE_RIG_VIEWS");
+    if (!device() || !dir) return;
+    const int W = std::getenv("REFORCE_RIG_SIZE") ? std::atoi(std::getenv("REFORCE_RIG_SIZE")) : 640, H = W * 9 / 16;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(5, W, H, 1.0f);
+    using engine::stagefx::Rig;
+    using Move = Rig::Move;
+    const auto blast = blastPuffs(base, 7.0);
+    const auto props = partyProps(base, 6.0, 2400, 30);
+    for (auto shape : {engine::stagefx::RigShape::Halo, engine::stagefx::RigShape::Rect}) {
+        std::vector<std::uint8_t> sheet(std::size_t(W) * 3 * H * 3 * 4, 0);
+        for (int m = 0; m < 9; ++m) {
+            render::DancerStage v = base;
+            RigRun r(base, shape);
+            bool fog = false, smoke = false, party = false;
+            switch (m) {
+            case 0: r.rig.start(); r.go(9.0); break;                    // coming down
+            case 1: r.rig.start(); r.go(16.5); break;                   // landed, searching
+            case 2: r.rig.start(); r.go(17.0); r.go(0.33, 0.0); break;  // the hit (a drop once it is down)
+            case 3: r.show(int(Move::Pillars), 2.05); break;
+            case 4: r.show(int(Move::Cross), 1.5); break;
+            case 5: r.show(int(Move::Converge), 4.2); break;
+            case 6: r.show(int(Move::Swirl), 3.0); smoke = true; break;
+            case 7: r.show(int(Move::Flyout), 2.1); fog = true; break;
+            default: r.show(int(Move::Crown), 2.6); party = true; break;
+            }
+            r.into(v);
+            if (fog) {
+                v.fx.fogCover = v.fx.fogDensity = 1.0f;
+                v.fx.fogTime = 3.0f;
+                addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+            }
+            if (smoke) {
+                v.fx.puffs = blast;
+                v.fx.puffTime = 7.0f;
+                addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+            }
+            if (party) v.props.insert(v.props.end(), props.begin(), props.end());
+            if (m == 7) fillVisuals(out);
+            else fill(out, 18, 10, 12);
+            encodeOnce(p, q, out, v);
+            const auto px = read(out);
+            const int ox = (m % 3) * W, oy = (m / 3) * H;
+            for (int y = 0; y < H; ++y)
+                std::copy_n(px.begin() + std::ptrdiff_t(y) * W * 4, W * 4,
+                            sheet.begin() + (std::ptrdiff_t(oy + y) * W * 3 + ox) * 4);
+        }
+        const std::string path = std::string(dir) + "/rig_" + engine::stagefx::rigShapeName(shape) + ".png";
+        CHECK(render::writePngBgra8(path, sheet.data(), W * 3, H * 3, std::size_t(W) * 3 * 4));
+    }
+    if (const char* movie = std::getenv("REFORCE_RIG_MOVIE")) {
+        // 120 BPM: started, a CO2 blast at 9 s, the drop at 12 s (the rig still coming down: the hit on the drop,
+        // down within a bar), confetti and balloons from 12 s, 8 s of the show after it.
+        RigRun r(base);
+        engine::stagefx::Fog fogSim;
+        engine::stagefx::Stage fs = r.fst;
+        engine::party::Party party(11);
+        engine::party::Stage ps;
+        ps.halfWidth = float(base.cam.halfWidth);
+        ps.eyeZ = float(base.cam.eye.z);
+        ps.ceiling = fs.ceiling;
+        ps.ceilingWall = fs.ceiling + 0.2f;
+        r.rig.start();
+        const int fps = 30;
+        bool co2 = false, dropped = false;
+        for (int i = 0; i < 20 * fps; ++i) {
+            const double t = double(i) / fps;
+            if (!co2 && t >= 9.0) {
+                fogSim.fireCo2();
+                co2 = true;
+            }
+            const bool dropNow = !dropped && t >= 12.0;
+            if (dropNow) {
+                party.dropConfetti(2400);
+                party.dropBalloons(30);
+                dropped = true;
+            }
+            for (int k = 0; k < 4; ++k) {
+                const double b0 = r.beat;
+                r.beat += 2.0 / (fps * 4);
+                if (dropNow && k == 0) r.drop = 1.0;
+                else r.drop = std::max(0.0, r.drop - 0.5 / (fps * 4));
+                (void)b0;
+                r.rig.step(1.0 / (fps * 4), r.beat, 2.0, r.drop, fs, r.targets);
+                fogSim.step(1.0 / (fps * 4), r.beat, 2.0, fs, base.bodies.data(), base.bodyCount);
+                party.step(1.0 / (fps * 4), ps, base.bodies.data(), base.bodyCount);
+            }
+            render::DancerStage v = base;
+            r.into(v);
+            v.fx.puffs = fogSim.puffs();
+            v.fx.puffTime = float(fogSim.puffTime());
+            if (!v.fx.puffs.empty()) addPuffs(v, 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0);
+            party.parts(v.props);
+            fill(out, 18, 10, 12);
+            encodeOnce(p, q, out, v);
             const auto px = read(out);
             char name[32];
             std::snprintf(name, sizeof name, "/f%03d.png", i);

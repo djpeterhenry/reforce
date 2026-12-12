@@ -2361,7 +2361,7 @@
           <button class="toggle" data-style="random" aria-pressed="false" title="Each heart sent is either three gems or three soap bubbles, at random">Random</button>
         </div>
       </div>
-      <div class="dn-sec" id="dnHeartMeter" title="The heart meter: a glowing ruby heart in the lower right corner (above the drone's picture while that shows) that fills with every heart the guests send while someone is dancing and drains a heart's worth every 20 s. One guest's hearts count at most 2 in 30 s (with 6 to fill), so it takes a few guests together; with only 1 or 2 dancers on stage, 1 or 2 guests can fill it. Full, it brings the mirror ball or the drone for a minute (whichever isn't out; both out: confetti and sparks), then cools down for 30 s. Saved to settings.json (reforce.Guests.HeartMeter, HeartMeterShow, HeartMeterNeed, HeartMeterReward; beatset heartmeter, heartmetershow, heartmeterneed, heartmeterreward)">
+      <div class="dn-sec" id="dnHeartMeter" title="The heart meter: a glowing ruby heart in the lower right corner (above the drone's picture while that shows) that fills with every heart the guests send while someone is dancing and drains a heart's worth every 20 s. One guest's hearts count at most 2 in 30 s (with 6 to fill), so it takes a few guests together; with only 1 or 2 dancers on stage, 1 or 2 guests can fill it. Full, it brings what is lit under Brings: the mirror ball or the drone for a minute, the lighting rig for its 16 bars (they take turns, skipping any already out; all out: confetti and sparks), then cools down for 5 s. Saved to settings.json (reforce.Guests.HeartMeter, HeartMeterShow, HeartMeterNeed, HeartMeterReward; beatset heartmeter, heartmetershow, heartmeterneed, heartmeterreward)">
         <span>Heart meter <b id="dnHeartMeterNow"></b></span>
         <div class="dn-grid">
           <button class="toggle" data-meter="off" aria-pressed="false" title="No heart meter: hearts only float up">Off</button>
@@ -2372,9 +2372,11 @@
           <label class="field" title="How many hearts fill the meter (3-30). It takes 3 guests sharing them (6: 2 each in 30 s), or as many as are dancing when fewer (2 dancers: 3 each; 1: all of them). Saved (reforce.Guests.HeartMeterNeed; beatset heartmeterneed)">
             <span>Hearts to fill <b id="dnHeartNeedVal">6</b></span><input type="range" id="dnHeartNeed" min="3" max="30" step="1"></label>
         </div>
-        <label class="field compact dn-pick" title="What a full meter brings, for a minute: Ball or drone takes whichever isn't out (neither: they take turns, the ball first); or always the one picked. When that is already out: a confetti drop and cold sparks instead. Saved (reforce.Guests.HeartMeterReward; beatset heartmeterreward)">
-          <span>Brings</span><select id="dnHeartReward">
-            <option value="auto">Ball or drone</option><option value="ball">Mirror ball</option><option value="drone">Drone</option></select></label>
+        <div class="field compact" title="What a full meter brings, any of them (at least one): the lit ones take turns (mirror ball, drone, lighting rig, round), skipping any already out; when every lit one is out, a confetti drop and cold sparks instead. The mirror ball and the drone stay a minute. The lighting rig comes down at once, its hit on the next drop (or the next bar line once it hangs), and goes up after 16 bars whatever Rig show says; the rig's turn while the hearts' rig is still out gives it 8 bars more and a new hit; press Lighting rig to make it yours. Saved (reforce.Guests.HeartMeterReward; beatset heartmeterreward ball,drone,rig)">
+          <span>Brings</span><div class="dn-grid" id="dnHeartBrings">
+            <button class="toggle" data-bring="ball" aria-pressed="false" title="The mirror ball comes down for a minute">Mirror ball</button>
+            <button class="toggle" data-bring="drone" aria-pressed="false" title="The camera drone flies in for a minute">Drone</button>
+            <button class="toggle" data-bring="rig" aria-pressed="false" title="The lighting rig comes down: the crowd starts it, the next drop lands its hit; 16 bars, then up">Lighting rig</button></div></div>
       </div>
       </details>
       <details class="dn-more" id="dnNewFold">
@@ -2462,6 +2464,7 @@
         <div class="dn-grid two">
           <button class="toggle" id="dnBall" aria-pressed="false" title="A mirror ball comes down over the floor; on the next bar line two pin spots hit it and its spots sweep the floor, the dancers and the visuals, beams showing in the haze. Off: the spots go out on the next beat and it goes back up (beatset mirrorball; not saved)">Mirror ball</button>
           <button class="toggle" id="dnFog" aria-pressed="false" title="Low fog rolls in from the sides and lies round the dancers' shins; their feet stir it. Off: it thins away. On with nobody dancing: it rolls in with the next dancer (beatset fog; saved, on to start)">Fog</button>
+          <button class="toggle" id="dnRig" aria-pressed="false" title="A big moment (a prototype, Peter 2026-12-11): a lighting rig comes down on its chains over the dancers, its LED strips chasing, moving heads searching. The next drop (or the next bar line once it hangs) is the hit: blinders, the beams snap open in a fan, a strobe through its first two beats, then a new move every 2 bars (pillars, crossing, converging on a dancer, swirls, out over the crowd...) until you press it again (or for 16 bars: Rig show), a drop in the show a new hit. Brought by the heart meter (Rig · ... (hearts)): 16 bars, then up; pressing it makes it yours. Then the beams close and it goes back up. Started just after a drop, it comes down fast and that drop is the hit. Off: the beams close on the next bar line and it goes up (beatset rig; not saved)">Lighting rig</button>
         </div>
         <label class="field compact dn-pick" title="The color of the pin spots lighting the mirror ball, so of its spots and beams: white (a touch of the visuals' colors), the visuals' colors, a color, or red + blue (one spot each). Changes at once, also while it's lit. Saved to settings.json (reforce.Dancer.BallColor; beatset ballcolor).">
           <span>Spots</span><select id="dnBallColor">
@@ -2469,6 +2472,13 @@
             <option value="red">Red</option><option value="blue">Blue</option><option value="redblue">Red + blue</option>
             <option value="green">Green</option><option value="purple">Purple</option><option value="pink">Pink</option>
             <option value="amber">Amber</option></select></label>
+        <label class="field compact dn-pick" title="The lighting rig's truss: a halo (a ring) or a rectangle. Changes at once. Saved to settings.json (reforce.Dancer.RigShape; beatset rigshape).">
+          <span>Truss</span><select id="dnRigShape"><option value="halo">Halo</option><option value="rect">Rectangle</option></select></label>
+        <label class="field compact dn-pick" title="How long the lighting rig's show lasts: until you turn it off (press Lighting rig again: the beams close on the next bar line and it goes up over 4 bars), or 16 bars from its hit. Either way a drop during the show is a new hit. Saved to settings.json (reforce.Dancer.RigHold; beatset righold on|off).">
+          <span>Rig show</span><select id="dnRigHold"><option value="on">Until off</option><option value="off">16 bars</option></select></label>
+        <label class="field compact dn-pick" title="The lighting rig's beams: Mixed (white or one of a few colors, a new pick with each move), all white, or the lasers' color. Saved to settings.json (reforce.Dancer.RigColor; beatset rigcolor).">
+          <span>Rig beams</span><select id="dnRigColor">
+            <option value="mixed">Mixed</option><option value="white">White</option><option value="lasers">Lasers' color</option></select></label>
       </article>
       <article class="card extra stagecard">
         <header class="card-head"><h3 class="lname">Lasers</h3></header>
@@ -2552,7 +2562,15 @@
         }
       });
     }
-    $('#dnHeartReward', box).addEventListener('change', (e) => bset('heartmeterreward', e.target.value));
+    for (const b of box.querySelectorAll('#dnHeartBrings [data-bring]')) {
+      b.addEventListener('click', () => {
+        const lit = [...box.querySelectorAll('#dnHeartBrings [data-bring]')].filter((o) =>
+          o === b ? o.getAttribute('aria-pressed') !== 'true' : o.getAttribute('aria-pressed') === 'true');
+        if (!lit.length) return;  // (at least one)
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        bset('heartmeterreward', lit.map((o) => o.dataset.bring).join(','));
+      });
+    }
     $('#dnConfetti', stage).addEventListener('click', () => bset('confetti', 'drop'));
     $('#dnBalloons', stage).addEventListener('click', () => bset('balloons', 'drop'));
     $('#dnParty', stage).addEventListener('click', () => bset('partyclear', 'on'));
@@ -2596,6 +2614,21 @@
     $('#dnCo2', stage).addEventListener('click', () => bset('co2', 'fire'));
     $('#dnCo2Chase', stage).addEventListener('click', () => bset('co2', 'chase'));
     $('#dnBallColor', stage).addEventListener('change', (e) => bset('ballcolor', e.target.value));
+    // (The heart meter's rig out: pressing it makes it yours, as Rig show says; press again to send it up.)
+    $('#dnRig', stage).addEventListener('click', (e) => {
+      const el = e.currentTarget;
+      if (el.dataset.heart === '1') {
+        el.dataset.heart = '0';
+        bset('rig', 'on');
+        return;
+      }
+      const on = el.getAttribute('aria-pressed') !== 'true';
+      el.setAttribute('aria-pressed', String(on));
+      bset('rig', on ? 'on' : 'off');
+    });
+    $('#dnRigShape', stage).addEventListener('change', (e) => bset('rigshape', e.target.value));
+    $('#dnRigHold', stage).addEventListener('change', (e) => bset('righold', e.target.value));
+    $('#dnRigColor', stage).addEventListener('change', (e) => bset('rigcolor', e.target.value));
     $('#dnLaserColor', stage).addEventListener('change', (e) => bset('lasercolor', e.target.value));
     beatToggle($('#dnLasers', stage), 'lasers');
     beatToggle($('#dnSheets', stage), 'sheets');
@@ -2858,13 +2891,26 @@
       const mode = r.heartMeter === false ? 'off' : r.heartMeterShow || 'fade';
       for (const b of document.querySelectorAll('#dnHeartMeter [data-meter]'))
         b.setAttribute('aria-pressed', String(b.dataset.meter === mode));
-      if (r.heartMeterReward && document.activeElement !== $('#dnHeartReward')) $('#dnHeartReward').value = r.heartMeterReward;
+      if (r.heartMeterReward) {
+        const lit = (r.heartMeterReward === 'auto' ? 'ball,drone' : r.heartMeterReward).split(',');
+        for (const b of document.querySelectorAll('#dnHeartBrings [data-bring]'))
+          b.setAttribute('aria-pressed', String(lit.includes(b.dataset.bring)));
+      }
       setText($('#dnHeartMeterNow'), r.heartMeter === false ? ''
         : r.heartMeterCooldown > 0 ? `· cooling ${Math.ceil(r.heartMeterCooldown)} s`
         : r.heartMeterHearts > 0.05 ? `· ${r.heartMeterHearts.toFixed(1)} of ${r.heartMeterNeed}` : '');
     }
     $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
+    $('#dnRig').setAttribute('aria-pressed', String(!!r.danceRig));
+    {
+      const ph = { lowering: 'coming down', show: 'show', closing: 'closing', raising: 'going up' }[r.danceRigPhase];
+      setText($('#dnRig'), ph ? `Rig · ${ph}${r.danceRigHeart ? ' (hearts)' : ''}` : 'Lighting rig');
+      $('#dnRig').dataset.heart = r.danceRigHeart ? '1' : '0';
+    }
+    if (r.danceRigShape && document.activeElement !== $('#dnRigShape')) $('#dnRigShape').value = r.danceRigShape;
+    if (typeof r.danceRigHold === 'boolean' && document.activeElement !== $('#dnRigHold')) $('#dnRigHold').value = r.danceRigHold ? 'on' : 'off';
+    if (r.danceRigColor && document.activeElement !== $('#dnRigColor')) $('#dnRigColor').value = r.danceRigColor;
     $('#dnDrone').setAttribute('aria-pressed', String(!!r.danceDrone));
     setText($('#dnDrone'), r.danceDrone && r.danceDroneShot ? `Drone · ${r.danceDroneShot}` : 'Drone');
     $('#dnDroneBust').setAttribute('aria-pressed', String(!!r.danceDroneBust));
@@ -2891,7 +2937,7 @@
       stageRow.classList.toggle('empty', r.danceStage === false);
       stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnLasers', 'dnSheets', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnRig', 'dnLasers', 'dnSheets', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }

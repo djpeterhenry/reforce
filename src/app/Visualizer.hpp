@@ -48,6 +48,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/Party.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/StageRig.hpp"
 #include "engine/Drone.hpp"
 #include "engine/HeartMeter.hpp"
 #include "engine/Vip.hpp"
@@ -551,19 +552,25 @@ private:
     void stepGuestHearts(double t);
     // The heart meter (engine/HeartMeter.hpp; Peter 2026-12-09: "When enough guests do 'heart' in a short period of
     // time, it can trigger the disco ball or the drone"): every heart sent while someone dances fills it a step (one
-    // sender at most kPerSender a window), it drains, and filled it brings the mirror ball or the drone
+    // sender at most kPerSender a window), it drains, and filled it brings the mirror ball, the drone or the rig
     // (heartmeter::rewardFor) for kRewardSeconds, then cools down. Saved: reforce.Guests.HeartMeter (beatset heartmeter
     // on|off, on to start), ...HeartMeterShow (heartmetershow fade|always), ...HeartMeterNeed (heartmeterneed 3..30),
-    // ...HeartMeterReward (heartmeterreward auto|ball|drone). Drawn lower right (above the drone's picture while it
+    // ...HeartMeterReward (heartmeterreward: a list of ball,drone,rig; auto = ball,drone). Drawn lower right (above the drone's picture while it
     // shows) by render/HeartMeterPipeline.
     engine::heartmeter::Meter heartMeter_;
     bool heartMeterOn_ = true;
     engine::heartmeter::Display heartMeterShow_ = engine::heartmeter::Display::Fade;
-    engine::heartmeter::RewardPick heartMeterPick_ = engine::heartmeter::RewardPick::Auto;
-    std::optional<engine::heartmeter::Reward> heartMeterLast_;  // what it brought last (auto takes turns)
+    engine::heartmeter::Brings heartMeterBrings_;
+    std::optional<engine::heartmeter::Reward> heartMeterLast_;  // what it brought last (the lit ones take turns)
     // The ball / the drone the meter brought: back up / away at this time (s; < 0: not the meter's). Turned on or off
     // by hand meanwhile, they are the DJ's again.
     double heartBallUntil_ = -1, heartDroneUntil_ = -1;
+    // The lighting rig the meter brought (Peter 2026-12-11: "the crowd starts it and the music lands it"): timed
+    // (Rig::setTimed), until it is gone or the DJ presses its button (then it is his, as the hold setting says).
+    bool heartRig_ = false;
+    // A guest's heart while the rig is down: beams onto their dancer (Rig::heart; Peter: "hearts during the show aim
+    // beams"), however the rig was started.
+    void rigHeart(const engine::DancerRun* run);
     double heartMeterT_ = -1;            // the last stepHeartMeter's time
     double heartMeterAlpha_ = 0;         // shown 0..1 (fades in and out)
     double heartMeterPopAt_ = -1e9;      // when the last heart came in (the swell)
@@ -628,6 +635,17 @@ private:
     // over the dancers, drawn by the gem renderer after the stage (prismGem_, a[2] 0: not shown).
     engine::stagefx::Prism prism_;
     render::BubbleGpu droneGem_{};  // the prism's diamond in the drone's view (stepDroneSoap)
+    // The lighting rig (beatset rig on|off, session only; rigshape, rigcolor saved as reforce.Dancer.RigShape,
+    // .RigColor; Peter 2026-12-11, a prototype: "some additional lighting and laser rigging structure that could maybe
+    // hang from the ceiling above the dance floor and descend and be super showy and impressive"): a truss that comes
+    // down on its chains, a show of moving heads, back up. By hand only (a big moment, not every drop).
+    engine::stagefx::Rig rig_{0x52494721ull};
+    std::string rigColor_ = engine::stagefx::kDefaultRigColor;
+    std::vector<engine::dance::V3> rigTargets_;
+    // Its solid shape this step (empty while gone): the party's balloons and confetti, the bubbles and the guests'
+    // hearts meet it (Peter 2026-12-11: "make the 3D space feel physically plausible without weird unrealistic
+    // unmodeled intersections"); the drone may use it later.
+    engine::stagefx::RigCollider rigCollider_;
     bool fogPref_ = true;     // reforce.Dancer.Fog: roll in whenever the floor is up (saved, Peter 2026-12-07)
     bool prismPref_ = false;  // reforce.Dancer.Prism: hang it whenever the floor is up (saved, Peter 2026-12-06)
     render::BubbleGpu prismGem_{};

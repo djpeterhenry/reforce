@@ -151,7 +151,130 @@ V3 Drone::keepClear(const Stage& st, V3 p) const {
             p.z = hd > 1e-3f ? b.z + dz * k : p.z;
         }
     }
+    // Cables (the VIP sign's): kept as far from them as from the ball's cable (the drone's radius, about .24, and a
+    // margin), from just under where they start.
+    for (const Stage::Cable& c : st.cables) {
+        constexpr float kClear = 0.4f;
+        const float dx = p.x - c.x, dz = p.z - c.z;
+        const float hd = std::sqrt(dx * dx + dz * dz);
+        if (p.y > c.bottom - 0.25f && hd < kClear) {
+            p.x = hd > 1e-3f ? c.x + dx * (kClear / hd) : c.x + kClear;
+            p.z = hd > 1e-3f ? c.z + dz * (kClear / hd) : p.z;
+        }
+    }
     return p;
+}
+
+float Drone::rigGap(const Stage& st, V3 p, float ahead) const {
+    if (!st.rig || st.rig->empty()) return 1e9f;
+    const stagefx::RigCollider& R = *st.rig;
+    // Where the rig will be: it moves as one body, up or down; its shape now and moved along its plan over the next
+    // `ahead` seconds (sweepDy: it knows when it will start up, its speed would not), plus its sideways swing now.
+    const V3 v = R.velocityAt(R.now.o);
+    const V3 side{v.x, 0.0f, v.z};
+    const float dy = ahead > 0.0f ? R.sweepDy * std::min(1.0f, ahead / stagefx::kRigSweepSeconds) : 0.0f;
+    const int n = std::fabs(dy) > 0.01f || dance::length(side) * ahead > 0.01f ? 6 : 0;
+    float g = 1e9f;
+    for (int k = 0; k <= n; ++k) {
+        V3 m;
+        const float f = n ? float(k) / float(n) : 0.0f;
+        g = std::min(g, R.distance(p - side * (ahead * f) - V3{0.0f, dy * f, 0.0f}, m, 2.0f));
+    }
+    return g;
+}
+
+V3 Drone::rigFree(const Stage& st, V3 g) {
+    if (rigGap(st, g, kRigLookahead) >= kRigClearance) {
+        rigLastSet_ = false;
+        return g;
+    }
+    const stagefx::RigCollider& R = *st.rig;
+    const float yMax = std::max(lowY() + 0.2f, st.ceiling + 0.2f);
+    const float over = R.trussTop() + kRigClearance + 0.06f;
+    V3 best = g;
+    float bestCost = 1e9f;
+    auto consider = [&](V3 c, float bias) {
+        const V3 k = keepClear(st, c);
+        if (dance::length(k - c) > 1e-3f) return;  // (out of the room)
+        if (rigGap(st, c, kRigLookahead) < kRigClearance) return;
+        float cost = dance::length(c - g) * bias;
+        if (rigLastSet_) cost += 0.5f * dance::length(c - rigLast_);
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = c;
+        }
+    };
+    // Over it (where there is room above it in the frame), straight up from the goal; or aside: rings round it, at its
+    // height and a little higher.
+    if (over <= yMax) consider({g.x, std::max(g.y, over), g.z}, 0.9f);
+    for (float r : {0.15f, 0.3f, 0.45f, 0.6f, 0.8f, 1.0f, 1.3f, 1.7f, 2.2f}) {
+        if (bestCost < 1e8f && r > dance::length(best - g) + 0.2f) break;  // (nothing further can be nearer)
+        for (int a = 0; a < 16; ++a) {
+            const float t = 2.0f * kPi * float(a) / 16.0f;
+            for (float dy : {0.0f, 0.3f, -0.3f, -0.6f}) consider(g + V3{std::cos(t) * r, dy, std::sin(t) * r}, 1.0f);
+        }
+    }
+    if (bestCost < 1e8f) {
+        rigLast_ = best;
+        rigLastSet_ = true;
+    }
+    return best;
+}
+
+V3 Drone::rigRoute(const Stage& st, V3 g, bool room) {
+    if (!st.rig || st.rig->empty()) {
+        rigLastSet_ = false;
+        return g;
+    }
+    const stagefx::RigCollider& R = *st.rig;
+    if (room) g = rigFree(st, g);
+    const float path = kRigClearance * 0.9f;
+    // (Crossing it now, or where its plan takes it in the next moments: half way and all the way along its sweep.)
+    const V3 sweep{0.0f, R.sweepDy, 0.0f};
+    auto blocked = [&](V3 a, V3 b) {
+        if (R.blocked(a, b, path)) return true;
+        if (std::fabs(R.sweepDy) < 0.01f) return false;
+        return R.blocked(a - sweep * 0.5f, b - sweep * 0.5f, path) || R.blocked(a - sweep, b - sweep, path);
+    };
+    if (!blocked(p_, g)) return g;
+    // The straight way crosses it: over it (up where it is first, then across), or round it (a waypoint to one side
+    // of the way, from which the goal is in the clear).
+    const float yMax = std::max(lowY() + 0.2f, st.ceiling + 0.2f);
+    const float over = R.trussTop() + kRigClearance + 0.08f;
+    auto ok = [&](V3 w) {
+        return (!room || dance::length(keepClear(st, w) - w) < 1e-3f) &&
+               rigGap(st, w, kRigLookahead) >= kRigClearance &&
+               !blocked(p_, w);
+    };
+    const bool canOver = over <= yMax;
+    const V3 across{g.x, std::max(g.y, over), g.z};
+    if (canOver) {
+        if (ok(across)) return across;
+        if (p_.y < over - 0.05f) {
+            const V3 up{p_.x, over, p_.z};
+            if (ok(up)) return up;
+        }
+    }
+    // Round it: a waypoint to one side of the way (at the height between, or over the truss among the chains), from
+    // which the goal (or the way over to it) is clear; else one that at least gets nearer.
+    const V3 to = canOver ? across : g;
+    const V3 mid = (p_ + to) * 0.5f;
+    V3 side = dance::cross(to - p_, {0, 1, 0});
+    side.y = 0;
+    side = dance::normalize(side, {1, 0, 0});
+    const float heights[2] = {mid.y, canOver ? over : mid.y};
+    for (int pass = 0; pass < 2; ++pass)
+        for (float wy : heights)
+            for (float k : {0.4f, 0.8f, 1.2f, 1.7f, 2.3f})
+                for (float s : {1.0f, -1.0f}) {
+                    V3 w = mid + side * (k * s);
+                    w.y = wy;
+                    if (!ok(w)) continue;
+                    if (pass == 0 ? !blocked(w, to) : dance::length(w - to) < dance::length(p_ - to) - 0.15f)
+                        return w;
+                }
+    // Nothing clear: hold a free spot near where it is.
+    return room ? rigFree(st, p_) : p_;
 }
 
 V3 Drone::goal(const Stage& st, const Crowd& crowd, const BodyOut* bodies, int bodyCount, V3& look) const {
@@ -167,6 +290,13 @@ V3 Drone::goal(const Stage& st, const Crowd& crowd, const BodyOut* bodies, int b
         const float s = smooth(u * 1.1f - 0.05f);
         g = {side_ > 0 ? x0 + (x1 - x0) * s : x1 - (x1 - x0) * s, hi, crowd.cz + 0.15f * offset_};
         look = g + V3{0.15f * side_, -1.0f, -0.28f};
+        // The lighting rig down: over its truss (between its chains: they hang over the ends), filming down through
+        // the ring (Peter 2026-12-11: the 3D space physically plausible).
+        if (st.rig && !st.rig->empty()) {
+            const float over = st.rig->trussTop() + kRigClearance + 0.06f;
+            if (over <= std::max(lo + 0.2f, st.ceiling + 0.2f)) g.y = std::max(g.y, over);
+            look = g + V3{0.15f * side_, -1.0f, -0.28f};
+        }
         break;
     }
     case Shot::FlyThrough: {
@@ -176,6 +306,20 @@ V3 Drone::goal(const Stage& st, const Crowd& crowd, const BodyOut* bodies, int b
         const float x = crowd.cx + 0.45f * offset_ * (1.0f - s) + 0.15f * side_ * s;
         g = {x, lo + 0.05f + (hi - lo) * 0.75f * smooth((u - 0.65f) / 0.35f), z0 + (z1 - z0) * s};
         look = g + V3{0.0f, -0.36f - 0.25f * smooth((u - 0.6f) / 0.4f), -1.0f};
+        // The lighting rig down (there is no room under its truss): in over the front of the truss, a dive down
+        // through the ring into its opening, low over the heads in there, then the pull up all the way over the back
+        // of the truss instead of into it.
+        if (st.rig && !st.rig->empty()) {
+            const float over = st.rig->trussTop() + kRigClearance + 0.06f;
+            if (over <= std::max(lo + 0.2f, st.ceiling + 0.2f)) {
+                // (The dive once past the front of the truss, wherever that is: the rectangle's front is further
+                // back than the ring's.)
+                const float front = st.rig->hi().z - kRigClearance;
+                const float dive = smooth((front - g.z) / 0.4f), climb = smooth((u - 0.86f) / 0.14f);
+                g.y = over + (lo + 0.05f - over) * dive * (1.0f - climb);
+                look = g + V3{0.0f, -0.36f - 0.5f * (1.0f - dive) - 0.25f * climb, -1.0f};
+            }
+        }
         break;
     }
     case Shot::Orbit: {
@@ -326,12 +470,15 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
         // Up and out over the other side of the frame.
         g = {-entrySide_ * st.halfWidthAt(-0.6f) * 1.4f, st.ceiling + 1.0f, -0.6f};
         look = p_ + V3{-entrySide_ * 0.7f, -0.3f, -1.0f};
+        g = rigRoute(st, g, false);  // (round the rig on the way out)
     } else {
         // A little hover wobble.
         const float t = float(time_);
         g = g + V3{0.035f * std::sin(t * 1.31f) + 0.015f * std::sin(t * 3.7f), 0.028f * std::sin(t * 1.73f + 1.0f),
                    0.03f * std::sin(t * 1.07f + 2.0f)};
         g = keepClear(st, g);
+        // The lighting rig: to a free point near the goal, over or round it when the way crosses it.
+        g = rigRoute(st, g, true);
     }
 
     // Flight: a spring towards the goal (slightly under damped: it lags and settles like a real one), in substeps.
@@ -355,6 +502,29 @@ void Drone::step(double dt, double beat, double beatsPerSecond, const Stage& st,
                 if (vn < 0) v_ = v_ - n * vn;
                 p_ = kept;
             }
+        }
+        if (st.rig && !st.rig->empty()) {
+            // Never nearer the rig than kRigMinGap (the plan keeps more: this only catches a swing or a surprise),
+            // moving with it where it pushes (its own speed there); at the lowest it may fly, pushed aside.
+            V3 n;
+            const float d = st.rig->distance(p_, n, kRigMinGap + 0.05f);
+            if (d < kRigMinGap) {
+                ++rigPushes_;
+                if (n.y < -0.3f && p_.y < lowY() + 0.08f) {
+                    n.y = 0;
+                    n = dance::normalize(n, {1, 0, 0});
+                }
+                for (int it = 0; it < 4; ++it) {
+                    V3 m;
+                    const float dd = st.rig->distance(p_, m, kRigMinGap + 0.05f);
+                    if (dd >= kRigMinGap) break;
+                    p_ = p_ + (it == 0 ? n : m) * (kRigMinGap - dd + 1e-3f);
+                }
+                const V3 vr = st.rig->velocityAt(p_);
+                const float vn = dance::dot(v_ - vr, n);
+                if (vn < 0) v_ = v_ - n * vn;
+            }
+            rigMinGap_ = std::min(rigMinGap_, st.rig->distance(p_, n, 2.0f));
         }
         aSum = aSum + a;
     }

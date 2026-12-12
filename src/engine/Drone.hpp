@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "engine/DancerRig.hpp"
+#include "engine/RigCollider.hpp"
 
 namespace reforce::engine::drone {
 
@@ -41,6 +42,14 @@ struct Stage {
     // The mirror ball (radius 0: none): kept clear of, its cable too.
     dance::V3 ball{0, 0, 0};
     float ballRadius = 0;
+    // Cables hanging straight up out of the frame (stage x, z; from y up): kept clear of like the ball's (the VIP
+    // sign's, Peter 2026-12-11: "Have the drone keep clear of the VIP cables").
+    struct Cable {
+        float x = 0, z = 0, bottom = 0;
+    };
+    std::vector<Cable> cables;
+    // The lighting rig's solid shape (null or empty: none; engine/RigCollider): never touched (kRigClearance).
+    const stagefx::RigCollider* rig = nullptr;
     float halfWidthAt(float z) const;
 };
 
@@ -50,6 +59,14 @@ const char* shotName(Shot s);
 inline constexpr double kShotBeats = 16;  // 4 bars
 inline constexpr float kSize = 1.3f;      // the drone's size (1: about 0.36 across the props; a dancer is about 1 tall)
 inline constexpr double kGlanceSeconds = 3.5;  // how long a glance holds (turning there and back included)
+// The lighting rig (Peter 2026-12-11: "make the 3D space feel physically plausible without weird unrealistic unmodeled
+// intersections"): the drone (about .47 across its props: a radius of .24) plans to keep kRigClearance from every part
+// of it (the truss, the lights under it, the chains), over where the rig will be in the next kRigLookahead seconds (its
+// own plan, RigCollider::sweepDy: out of the way of the truss coming down or going up in time), and is never let
+// nearer than kRigMinGap (a last resort: the plan alone keeps it farther in the tests).
+inline constexpr float kRigClearance = 0.42f;
+inline constexpr float kRigMinGap = 0.32f;
+inline constexpr float kRigLookahead = stagefx::kRigSweepSeconds;
 
 // The drone's camera (gimbal stabilized): where it is, where it looks, which way is up in its picture.
 struct View {
@@ -117,6 +134,12 @@ private:
     dance::V3 goal(const Stage& st, const Crowd& crowd, const dance::BodyOut* bodies, int bodyCount,
                    dance::V3& look) const;
     dance::V3 keepClear(const Stage& st, dance::V3 p) const;
+    // The lighting rig: the least distance from p to it now and over the next `ahead` seconds of its motion; a free
+    // point near g (over it, or aside: the nearest, preferring where it went last); the goal to fly to now (g, or a
+    // waypoint over or round the rig when the straight way crosses it).
+    float rigGap(const Stage& st, dance::V3 p, float ahead) const;
+    dance::V3 rigFree(const Stage& st, dance::V3 g);
+    dance::V3 rigRoute(const Stage& st, dance::V3 g, bool room);
 
     std::uint64_t rng_;
     bool want_ = false;
@@ -144,6 +167,14 @@ private:
     bool following_ = false;
     double glanceTime_ = 0, glanceLeft_ = 0;  // seconds into / left of the glance
     float glanceW_ = 0;
+    dance::V3 rigLast_{0, 0, 0};  // the last free point it took (hysteresis: it keeps to one way round)
+    bool rigLastSet_ = false;
+public:
+    float rigMinGap() const { return rigMinGap_; }  // the least distance to the rig seen (tests)
+    int rigPushes() const { return rigPushes_; }    // flight substeps the plan let it nearer than kRigMinGap (tests)
+private:
+    float rigMinGap_ = 1e9f;
+    int rigPushes_ = 0;
 };
 
 }  // namespace reforce::engine::drone

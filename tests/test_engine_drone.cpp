@@ -133,6 +133,27 @@ TEST_CASE("drone: over the heads, in the room, clear of the ball, never looking 
     }
 }
 
+TEST_CASE("drone: clear of the VIP sign's cables") {
+    // Peter 2026-12-11: "Have the drone keep clear of the VIP cables" (two cables straight up from the sign's top).
+    for (std::uint64_t seed : {1ull, 2ull, 3ull, 4ull, 5ull, 6ull}) {
+        Drone d(seed);
+        Stage st = stage();
+        st.cables = {{-0.5f, -0.6f, 1.33f}, {0.0f, -0.6f, 1.33f}};  // (two near the middle: in the drone's way)
+        auto bodies = crowd();
+        Run r;
+        d.set(true);
+        fly(d, r, 4.0, st, bodies);
+        float nearest = 9;
+        fly(d, r, 160.0, st, bodies, [&] {
+            const V3 p = d.position();
+            for (const auto& c : st.cables)
+                if (p.y > c.bottom - 0.2f) nearest = std::min(nearest, std::hypot(p.x - c.x, p.z - c.z));
+        });
+        INFO("seed " << seed << ": nearest " << nearest);
+        CHECK(nearest >= 0.36f);
+    }
+}
+
 TEST_CASE("drone: a follow shot stays with its dancer") {
     Drone d(11);
     Stage st = stage();

@@ -394,6 +394,24 @@ void Ropes::step(double dt, const Area& a, bool want, V3 gateEnd, bool gateLoose
     layoutPosts(a);
 }
 
+void Ropes::signPlace(float& x, float& y, float& z, float& scale) const {
+    x = std::max(0.5f * (area_.edgeAt(area_.z0) + area_.x1), area_.edgeAt(area_.z0) + 0.75f);
+    z = area_.z0 - 0.1f;
+    y = 1.24f;
+    scale = popIn((shown_ * kAppear - 0.9f) / 0.4f);
+}
+
+bool Ropes::signCables(std::array<std::pair<float, float>, 2>& xz, float& bottom) const {
+    float x, y, z, s;
+    signPlace(x, y, z, s);
+    if (s <= 0.01f) return false;
+    const float hw = 0.36f * s, hh = 0.19f * s;  // (as parts draws them)
+    xz[0] = {x - 0.8f * hw, z - 0.03f};
+    xz[1] = {x + 0.8f * hw, z - 0.03f};
+    bottom = y + 0.5f * hh;
+    return true;
+}
+
 void Ropes::parts(std::vector<BodyPart>& out) const {
     if (shown_ <= 0.0f) return;
     auto hookAt = [&](std::size_t i) { return V3{posts_[i].first, kPostHeight - 0.02f, posts_[i].second}; };
@@ -426,12 +444,12 @@ void Ropes::parts(std::vector<BodyPart>& out) const {
         }
         rope(out, a, b, length, e);
     }
-    // The neon sign over the back rope: VIP in gold on a dark panel with a pink border, hung on two cables.
+    // The neon sign over the back rope: VIP in gold on a dark panel with a pink border, hung on two cables
+    // (signPlace; signCables for the drone).
     const float t = shown_ * kAppear;
     const bool lit = t > 1.45f || (t > 1.1f && t < 1.17f) || (t > 1.26f && t < 1.33f);  // flickering on
-    const float signX = std::max(0.5f * (area_.edgeAt(area_.z0) + area_.x1), area_.edgeAt(area_.z0) + 0.75f);
-    const float signZ = area_.z0 - 0.1f, signY = 1.24f;
-    const float s = popIn((t - 0.9f) / 0.4f);
+    float signX, signY, signZ, s;
+    signPlace(signX, signY, signZ, s);
     if (s > 0.01f) {
         const float hw = 0.36f * s, hh = 0.19f * s;
         BodyPart panel = segment({signX - hw, signY, signZ - 0.03f}, {signX + hw, signY, signZ - 0.03f}, hh,

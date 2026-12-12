@@ -94,6 +94,17 @@ plus Syphon for OBS.
 29. **5L.18 Shatter**: settled 2026-11-26 (explode, fully cracked, slide down, thick shards; no afterglow).
 30. **5O.10 Pendulum Double**: settled 2026-11-26 (the plain one as it is: the fan opening around bar 4, gathered
     over the last bar; Row, Trace and the Dense / High comparisons removed).
+31. **Back burner: a travel scene from a song's own elements** (Peter 2026-12-11, inspired by the Star Guitar and
+    Quezacotl videos; "put the star guitar idea on the back burner ... I'll come back to that later"). Idea: find a
+    song's repeated elements (drums, synth sounds) ahead of time, then travel (forward or sideways) past objects placed
+    on the path for each hit, each element its own kind of object, so you see them coming (distance = speed x time to
+    the hit, timed by rkbx_link's deck position like the lyrics). Done so far, in djtools (branch `elements`, worktree
+    ~/github/djtools-elements, not merged): `elements.py` analysis (Demucs stems, grid-quantized hits, rekordbox
+    phrases as sections; schema in its docs/elements.md) and a lanes review page (`elements_server.py`, port 8767), run
+    on four test songs. Drums good; synth/bass found by bar-grid loop factorization (Peter's grid-correlation idea) but
+    split across too many lanes. Next when he's back: he listens and merges lanes on the review page (or a drums-only
+    forward-travel scene in reforce first), then the scene, then live, the sideways camera, and a fallback for songs
+    without analysis. Our own world, not a copy of either video.
 ---
 
 ## Ground rules

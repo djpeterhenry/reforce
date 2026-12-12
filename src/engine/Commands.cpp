@@ -2,6 +2,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/StageFx.hpp"
+#include "engine/StageRig.hpp"
 
 #include "engine/Body.hpp"
 #include "engine/LightsSettings.hpp"
@@ -283,7 +284,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "mirrorball" || key == "fog" || key == "drone" || key == "dronebust" || key == "droneheart" ||
         key == "droneswap")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
-    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "laserdrops" || key == "prism")
+    if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "laserdrops" || key == "prism" || key == "rig" ||
+        key == "righold")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "pyro")
         return value == "fire" || value == "chase" || value == "wave" || number(0.1, 4, v) ? std::string()
@@ -292,6 +294,9 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "lasercolor")
         return stagefx::laserColorKnown(value) ? std::string()
                                                : "lasercolor: green | red | blue | cyan | magenta | rgb";
+    if (key == "rigshape") return stagefx::parseRigShape(value) ? std::string() : "rigshape: halo | rect";
+    if (key == "rigcolor")
+        return stagefx::rigColorKnown(value) ? std::string() : "rigcolor: mixed | white | lasers";
     if (key == "ballcolor")
         return stagefx::spotColors(value) ? std::string()
                                           : "ballcolor: white | visuals | red | blue | green | purple | pink | amber | redblue";
@@ -351,7 +356,8 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                    : "heartmeterneed: " + std::to_string(heartmeter::kNeedMin) + ".." +
                          std::to_string(heartmeter::kNeedMax) + " hearts";
     if (key == "heartmeterreward")
-        return heartmeter::parseRewardPick(value) ? std::string() : "heartmeterreward: auto | ball | drone";
+        return heartmeter::parseBrings(value) ? std::string()
+                                              : "heartmeterreward: any of ball,drone,rig (a list), or auto";
     if (key == "dancemax") return number(0, 32, v) ? std::string() : "dancemax: 0..32 (0: stream guests only)";
     return "unknown rhythm setting \"" + key + "\"";
 }
@@ -622,7 +628,8 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "heartmeter") t.set("reforce.Guests.HeartMeter", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "heartmetershow") t.set("reforce.Guests.HeartMeterShow", v, true);
         if (c.text == "heartmeterneed") t.set("reforce.Guests.HeartMeterNeed", v, false);
-        if (c.text == "heartmeterreward") t.set("reforce.Guests.HeartMeterReward", v, true);
+        if (c.text == "heartmeterreward")
+            t.set("reforce.Guests.HeartMeterReward", heartmeter::bringsName(heartmeter::parseBrings(v).value_or(heartmeter::Brings{})), true);
         if (c.text == "guestsblocked") t.set("reforce.Guests.Blocked", v == "none" ? std::string() : v, true);
         if (c.text == "dancerandom") t.set("reforce.Dancer.RandomStyles", normalizeRandomStyles(v).value_or("all"), true);
         if (c.text == "dancelight") t.set("reforce.Dancer.Lighting", v, false);
@@ -630,6 +637,9 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "dancefloorlights") t.set("reforce.Dancer.FloorLights", v, false);
         if (c.text == "ballcolor") t.set("reforce.Dancer.BallColor", v, true);
         if (c.text == "lasercolor") t.set("reforce.Dancer.LaserColor", v, true);
+        if (c.text == "rigshape") t.set("reforce.Dancer.RigShape", stagefx::rigShapeName(*stagefx::parseRigShape(v)), true);
+        if (c.text == "rigcolor") t.set("reforce.Dancer.RigColor", stagefx::canonicalRigColor(v), true);
+        if (c.text == "righold") t.set("reforce.Dancer.RigHold", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "prism") t.set("reforce.Dancer.Prism", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "fog") t.set("reforce.Dancer.Fog", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "droplooks") t.set("reforce.Dancer.DropLooks", stagefx::dropLooksText(*stagefx::parseDropLooks(v)), true);

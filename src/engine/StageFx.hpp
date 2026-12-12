@@ -37,6 +37,7 @@ namespace reforce::engine::stagefx {
 struct Stage {
     float halfWidth = 1.6f;  // half the visible width at z = 0
     float eyeZ = 8.0f;       // the camera's z (the visible width grows towards the back as (eyeZ - z) / eyeZ)
+    float eyeY = 1.4f;       // the camera's height (the lighting rig's lenses flare turned towards it)
     float wallZ = -2.0f;     // the wall of visuals (the floor stops there)
     float zFront = 2.0f;     // the front of the fog's grid
     float ceiling = 3.8f;    // world height of the frame's top edge above the ball's spot (z = kBallZ)

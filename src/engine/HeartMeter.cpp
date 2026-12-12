@@ -12,28 +12,61 @@ std::optional<Display> parseDisplay(const std::string& s) {
     return std::nullopt;
 }
 
-const char* rewardPickName(RewardPick p) {
-    return p == RewardPick::Ball ? "ball" : p == RewardPick::Drone ? "drone" : "auto";
+std::string bringsName(Brings b) {
+    std::string s;
+    auto add = [&](bool on, const char* n) {
+        if (!on) return;
+        if (!s.empty()) s += ",";
+        s += n;
+    };
+    add(b.ball, "ball");
+    add(b.drone, "drone");
+    add(b.rig, "rig");
+    return s;
 }
 
-std::optional<RewardPick> parseRewardPick(const std::string& s) {
-    if (s == "auto") return RewardPick::Auto;
-    if (s == "ball") return RewardPick::Ball;
-    if (s == "drone") return RewardPick::Drone;
-    return std::nullopt;
+std::optional<Brings> parseBrings(const std::string& s) {
+    if (s == "auto") return Brings{};
+    Brings b{false, false, false};
+    std::size_t at = 0;
+    while (at <= s.size()) {
+        const std::size_t end = std::min(s.find(',', at), s.size());
+        const std::string w = s.substr(at, end - at);
+        if (w == "ball") b.ball = true;
+        else if (w == "drone") b.drone = true;
+        else if (w == "rig") b.rig = true;
+        else return std::nullopt;
+        at = end + 1;
+    }
+    if (!b.ball && !b.drone && !b.rig) return std::nullopt;
+    return b;
 }
 
 const char* rewardName(Reward r) {
-    return r == Reward::Ball ? "the mirror ball" : r == Reward::Drone ? "the drone" : "a burst (confetti and sparks)";
+    switch (r) {
+        case Reward::Ball: return "the mirror ball";
+        case Reward::Drone: return "the drone";
+        case Reward::Rig: return "the lighting rig";
+        case Reward::RigMore: return "more lighting rig";
+        case Reward::Burst: break;
+    }
+    return "a burst (confetti and sparks)";
 }
 
-Reward rewardFor(RewardPick pick, bool ballOut, bool droneOut, std::optional<Reward> last) {
-    if (pick == RewardPick::Ball) return ballOut ? Reward::Burst : Reward::Ball;
-    if (pick == RewardPick::Drone) return droneOut ? Reward::Burst : Reward::Drone;
-    if (ballOut && droneOut) return Reward::Burst;
-    if (ballOut) return Reward::Drone;
-    if (droneOut) return Reward::Ball;
-    return last == Reward::Ball ? Reward::Drone : Reward::Ball;
+Reward rewardFor(Brings b, bool ballOut, bool droneOut, bool rigOut, bool rigMore, std::optional<Reward> last) {
+    const Reward order[3] = {Reward::Ball, Reward::Drone, Reward::Rig};
+    const bool lit[3] = {b.ball, b.drone, b.rig}, out[3] = {ballOut, droneOut, rigOut};
+    int from = 0;
+    if (last == Reward::Ball) from = 1;
+    else if (last == Reward::Drone) from = 2;
+    else if (last == Reward::Rig || last == Reward::RigMore) from = 0;
+    for (int k = 0; k < 3; ++k) {
+        const int i = (from + k) % 3;
+        if (!lit[i]) continue;
+        if (i == 2 && rigOut && rigMore) return Reward::RigMore;
+        if (!out[i]) return order[i];
+    }
+    return Reward::Burst;
 }
 
 void Meter::setNeed(int n) {

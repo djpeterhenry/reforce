@@ -1,5 +1,5 @@
-// The heart meter (engine/HeartMeter.hpp): fill, drain, a sender's cap, the trigger, the cooldown, the reward's pick,
-// and its saved settings.
+// The heart meter (engine/HeartMeter.hpp): fill, drain, a sender's cap, the trigger, the cooldown, what it brings (the
+// ball, the drone, the lighting rig: turns, more rig), and its saved settings.
 
 #include <doctest/doctest.h>
 
@@ -117,21 +117,55 @@ TEST_CASE("heart meter: need clamps and keeps the level") {
 
 TEST_CASE("heart meter: the reward") {
     using R = Reward;
-    // Auto: the ball first, then they take turns; whichever isn't out; both out: a burst.
-    CHECK(rewardFor(RewardPick::Auto, false, false, std::nullopt) == R::Ball);
-    CHECK(rewardFor(RewardPick::Auto, false, false, R::Ball) == R::Drone);
-    CHECK(rewardFor(RewardPick::Auto, false, false, R::Drone) == R::Ball);
-    CHECK(rewardFor(RewardPick::Auto, false, false, R::Burst) == R::Ball);
-    CHECK(rewardFor(RewardPick::Auto, true, false, R::Drone) == R::Drone);
-    CHECK(rewardFor(RewardPick::Auto, false, true, R::Ball) == R::Ball);
-    CHECK(rewardFor(RewardPick::Auto, true, true, std::nullopt) == R::Burst);
-    // Asked for one: that one, or a burst when it is already out.
-    CHECK(rewardFor(RewardPick::Ball, false, true, std::nullopt) == R::Ball);
-    CHECK(rewardFor(RewardPick::Ball, true, false, std::nullopt) == R::Burst);
-    CHECK(rewardFor(RewardPick::Drone, true, false, R::Drone) == R::Drone);
-    CHECK(rewardFor(RewardPick::Drone, false, true, std::nullopt) == R::Burst);
-    CHECK(parseRewardPick("drone") == RewardPick::Drone);
-    CHECK_FALSE(parseRewardPick("lasers"));
+    const Brings auto_{};  // the ball and the drone (the old "auto")
+    // Ball and drone: the ball first, then they take turns; whichever isn't out; both out: a burst.
+    CHECK(rewardFor(auto_, false, false, false, false, std::nullopt) == R::Ball);
+    CHECK(rewardFor(auto_, false, false, false, false, R::Ball) == R::Drone);
+    CHECK(rewardFor(auto_, false, false, false, false, R::Drone) == R::Ball);
+    CHECK(rewardFor(auto_, false, false, false, false, R::Burst) == R::Ball);
+    CHECK(rewardFor(auto_, true, false, false, false, R::Drone) == R::Drone);
+    CHECK(rewardFor(auto_, false, true, false, false, R::Ball) == R::Ball);
+    CHECK(rewardFor(auto_, true, true, false, false, std::nullopt) == R::Burst);
+    CHECK(rewardFor(auto_, true, true, true, true, std::nullopt) == R::Burst);  // (the rig not lit: never more of it)
+    // One lit: that one, or a burst when it is already out.
+    const Brings ball{true, false, false}, drone{false, true, false}, rig{false, false, true};
+    CHECK(rewardFor(ball, false, true, false, false, std::nullopt) == R::Ball);
+    CHECK(rewardFor(ball, true, false, false, false, std::nullopt) == R::Burst);
+    CHECK(rewardFor(drone, true, false, false, false, R::Drone) == R::Drone);
+    CHECK(rewardFor(drone, false, true, false, false, std::nullopt) == R::Burst);
+    CHECK(rewardFor(rig, true, true, false, false, R::Rig) == R::Rig);
+    // The rig out: the DJ's (not more): a burst; the hearts' own: more of it.
+    CHECK(rewardFor(rig, false, false, true, false, std::nullopt) == R::Burst);
+    CHECK(rewardFor(rig, false, false, true, true, std::nullopt) == R::RigMore);
+    // All three: ball, drone, rig, round, skipping any out.
+    const Brings all{true, true, true};
+    CHECK(rewardFor(all, false, false, false, false, std::nullopt) == R::Ball);
+    CHECK(rewardFor(all, false, false, false, false, R::Ball) == R::Drone);
+    CHECK(rewardFor(all, false, false, false, false, R::Drone) == R::Rig);
+    CHECK(rewardFor(all, false, false, false, false, R::Rig) == R::Ball);
+    CHECK(rewardFor(all, false, false, false, false, R::RigMore) == R::Ball);
+    CHECK(rewardFor(all, true, false, false, false, R::Rig) == R::Drone);
+    CHECK(rewardFor(all, false, true, false, false, R::Ball) == R::Rig);
+    CHECK(rewardFor(all, true, true, false, false, R::Rig) == R::Rig);
+    CHECK(rewardFor(all, true, true, true, false, R::Drone) == R::Burst);
+    // The rig's turn while the hearts' rig is out: more of it (not skipped); not its turn: the next one not out.
+    CHECK(rewardFor(all, false, false, true, true, R::Drone) == R::RigMore);
+    CHECK(rewardFor(all, false, false, true, true, R::Rig) == R::Ball);
+    CHECK(rewardFor(all, false, false, true, false, R::Drone) == R::Ball);  // (the DJ's rig: skipped)
+    CHECK(rewardFor(all, true, true, true, true, R::Ball) == R::RigMore);
+    // Names: a list in a fixed order; the old values load as before; nothing lit or an unknown word: none.
+    CHECK(bringsName(auto_) == "ball,drone");
+    CHECK(bringsName(all) == "ball,drone,rig");
+    CHECK(bringsName(rig) == "rig");
+    CHECK(parseBrings("auto") == auto_);
+    CHECK(parseBrings("ball") == ball);
+    CHECK(parseBrings("drone") == drone);
+    CHECK(parseBrings("rig,ball") == Brings{true, false, true});
+    CHECK(parseBrings("ball,drone,rig") == all);
+    CHECK_FALSE(parseBrings(""));
+    CHECK_FALSE(parseBrings("lasers"));
+    CHECK_FALSE(parseBrings("ball,lasers"));
+    CHECK_FALSE(parseBrings("ball,"));
     CHECK(parseDisplay("always") == Display::Always);
     CHECK(parseDisplay("fade") == Display::Fade);
     CHECK_FALSE(parseDisplay("never"));
@@ -151,12 +185,16 @@ TEST_CASE("heart meter: saved settings") {
     CHECK(slideshowSaveEntries(Command::beatSet("heartmeterneed", "2")).entries().empty());
     CHECK(one(slideshowSaveEntries(Command::beatSet("heartmeterreward", "drone")), "reforce.Guests.HeartMeterReward") ==
           "drone");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("heartmeterreward", "rig,ball")), "reforce.Guests.HeartMeterReward") ==
+          "ball,rig");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("heartmeterreward", "auto")), "reforce.Guests.HeartMeterReward") ==
+          "ball,drone");
     CHECK(slideshowSaveEntries(Command::beatSet("heartmeterreward", "lasers")).entries().empty());
     Settings d;
     CHECK(d.guestsHeartMeter);
     CHECK(d.guestsHeartMeterShow == "fade");
     CHECK(d.guestsHeartMeterNeed == kNeedDefault);
-    CHECK(d.guestsHeartMeterReward == "auto");
+    CHECK(d.guestsHeartMeterReward == "ball,drone");
     PrefsTable t;
     t.set("reforce.Guests.HeartMeter", "0", false);
     t.set("reforce.Guests.HeartMeterShow", "always", true);
@@ -173,7 +211,14 @@ TEST_CASE("heart meter: saved settings") {
     d.apply(t);
     CHECK(d.guestsHeartMeterShow == "fade");
     CHECK(d.guestsHeartMeterNeed == kNeedMax);
-    CHECK(d.guestsHeartMeterReward == "auto");
+    CHECK(d.guestsHeartMeterReward == "ball,drone");
+    // Saved before the rig was one (2026-12-11): auto loads as the ball and the drone; a list as it is.
+    t.set("reforce.Guests.HeartMeterReward", "auto", true);
+    d.apply(t);
+    CHECK(d.guestsHeartMeterReward == "ball,drone");
+    t.set("reforce.Guests.HeartMeterReward", "drone,rig", true);
+    d.apply(t);
+    CHECK(d.guestsHeartMeterReward == "drone,rig");
 }
 
 TEST_CASE("heart meter: one or two dancers can fill it") {

@@ -1,7 +1,8 @@
 #pragma once
 // The heart meter (Peter 2026-12-09: "When enough guests do 'heart' in a short period of time, it can trigger the
 // disco ball or the drone"): every guest's "Send a heart" fills it a step, it drains away over time, and when it fills
-// the stage gets a reward (app::Visualizer::stepHeartMeter: the mirror ball comes down or the camera drone flies in).
+// the stage gets a reward (app::Visualizer::heartMeterAdd: the mirror ball comes down, the camera drone flies in or the
+// lighting rig comes down, as picked: Brings).
 // Pure C++, unit-tested (tests/test_engine_heartmeter.cpp); drawn by render/HeartMeterPipeline (a glowing ruby heart
 // filling up, lower right). docs/dancers-design.md "The heart meter".
 //
@@ -41,18 +42,25 @@ enum class Display : int { Fade = 0, Always = 1 };
 const char* displayName(Display d);
 std::optional<Display> parseDisplay(const std::string& s);
 
-// What a full meter brings: Auto picks (rewardFor), or always the ball / the drone.
-enum class RewardPick : int { Auto = 0, Ball = 1, Drone = 2 };
-const char* rewardPickName(RewardPick p);
-std::optional<RewardPick> parseRewardPick(const std::string& s);
+// What a full meter can bring (reforce.Guests.HeartMeterReward, the Dancers card's Brings chips; Peter 2026-12-11: "I
+// just want the truss mixed in with the other heart fill behavior options I can choose from generally"): any of the
+// mirror ball, the drone and the lighting rig, at least one. Saved as a list ("ball,drone,rig"); the old values load
+// as before: auto = ball and drone, ball, drone.
+struct Brings {
+    bool ball = true, drone = true, rig = false;
+    bool operator==(const Brings&) const = default;
+};
+std::string bringsName(Brings b);                          // "ball,drone" (in that order)
+std::optional<Brings> parseBrings(const std::string& s);  // a list of ball|drone|rig, or auto; none: nullopt
 
-// What it brings this time. Burst: both are already out (or the one asked for is): a confetti drop and cold sparks,
-// and the rewards the meter brought stay longer.
-enum class Reward : int { Ball = 0, Drone = 1, Burst = 2 };
+// What it brings this time. Burst: every lit one is already out: a confetti drop and cold sparks, and the rewards the
+// meter brought stay longer. RigMore: it is the rig's turn and the hearts' rig is out: more show and a fresh hit.
+enum class Reward : int { Ball = 0, Drone = 1, Burst = 2, Rig = 3, RigMore = 4 };
 const char* rewardName(Reward r);
-// Auto: whichever of the two is not out yet; neither out, the other one than `last` (the ball first); both: Burst.
-// Ball / Drone: that one, or Burst when it is already out.
-Reward rewardFor(RewardPick pick, bool ballOut, bool droneOut, std::optional<Reward> last);
+// The lit ones take turns (ball, drone, rig, round), starting after `last` (the ball first), skipping any already out;
+// the rig's turn while the hearts' rig is out (rigMore) extends it instead of being skipped; every lit one out: Burst.
+// (Ball and drone alone are as the old "auto": whichever is not out, else the other than last.)
+Reward rewardFor(Brings b, bool ballOut, bool droneOut, bool rigOut, bool rigMore, std::optional<Reward> last);
 
 class Meter {
 public:

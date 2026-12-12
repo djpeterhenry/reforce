@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "engine/DancerRig.hpp"
+#include "engine/RigCollider.hpp"
 
 namespace reforce::engine::party {
 
@@ -95,9 +96,16 @@ public:
     void dropBalloons(int n = kBalloonDrop);
     // Confetti shrinks away and balloons pop, staggered over about a second; drops still to come are cancelled.
     void clear();
+    // A balloon or a piece of confetti placed now (tests: one where it should be).
+    void placeBalloon(dance::V3 p, dance::V3 v = {0, 0, 0}, float r = 0.12f);
+    void placeConfetto(dance::V3 p, bool metal = false);
 
     // Advances by dt seconds (clamped to a quarter second). bodies[0 .. bodyCount): the dancers this step.
     void step(double dt, const Stage& stage, const dance::BodyOut* bodies, int bodyCount);
+    // The lighting rig's solid shape for the next steps (engine/RigCollider; nullptr or empty: none). Kept by pointer:
+    // the caller keeps it alive and updates it before each step. Balloons bounce off it, roll off or come to rest on it
+    // and ride along; confetti lands on it and stays (sliding off when it shakes); none ever passes through it.
+    void setRig(const stagefx::RigCollider* rig) { rig_ = rig; }
     // Air blown down from `from` (the camera drone's downwash; after step), `strength` 0..1: balloons and confetti in
     // the air in the cone under it are pushed down and out, confetti lying under it is lifted now and then.
     void blow(dance::V3 from, float strength, double dt);
@@ -114,6 +122,7 @@ public:
     std::int64_t hits() const { return hits_; }
     std::int64_t blown() const { return blown_; }  // confetti lifted off the floor by blow (tests)
     std::int64_t gusts() const { return gusts_; }  // gusts that took a balloon back on the floor (tests)
+    std::int64_t rigHits() const { return rigHits_; }      // balloons bouncing off the rig (tests)
     // How far balloon `b` is off the floor that shows (<= 0: on it).
     static float offFloor(const Stage& st, const Balloon& b);
     // The breeze at floor point (x, z) now (stage units a second squared on a balloon resting there; tests).
@@ -129,6 +138,7 @@ private:
     void flyConfetti(const Stage& st, double h);
     void flyBalloons(const Stage& st, double h);
     void touchDancers(const Stage& st, const dance::BodyOut* bodies, int bodyCount, double dt);
+    void touchRig(double h);         // each substep: balloons against the rig (confetti passes through)
     float rand01();
 
     std::uint64_t rng_;
@@ -142,7 +152,8 @@ private:
     // The bodies' parts (segment ends) and feet at the last step, for their velocities.
     std::vector<std::vector<std::array<dance::V3, 2>>> prevParts_;
     std::vector<std::array<dance::V3, 2>> prevFeet_;
-    std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0, gusts_ = 0;
+    std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0, gusts_ = 0, rigHits_ = 0;
+    const stagefx::RigCollider* rig_ = nullptr;
     double breezeTime_ = 0;
     // The breeze's swirls (seeded): plane waves of a stream function, each a direction (cos, sin), a wavenumber, a
     // speed (rad / s) and a phase.

@@ -1644,12 +1644,38 @@ render/HeartMeterPipeline.
   top as it recharges (HeartMeterLook::cooling, 1 to 0 over the cooldown after the burst), the rim back to pink in its
   last fifth; a heart sent meanwhile still makes it swell (it got there, it just doesn't count), and it pops when ready.
   With so short a cooldown, quick fills bring the other reward, then bursts, each restarting the 60 s of what the
-  meter brought. What it brings (heartmeter::rewardFor, `reforce.Guests.HeartMeterReward`): **auto** takes whichever of the
-  mirror ball and the drone isn't out (wanted) yet; neither out, they take turns, the ball first; both out, a burst (a
-  confetti drop and cold sparks for 2 bars). **ball** / **drone** always that one, a burst when it is already out. The
-  ball or drone it brought goes again after kRewardSeconds (60; a burst while it is out restarts that); turning it on
-  or off by hand meanwhile (`mirrorball`, `drone`) makes it the DJ's again, so it stays. They go with the floor like
-  always. Each step and trigger is logged ("heart meter: 2.0 of 6", "heart meter full (6 hearts): the drone ...").
+  meter brought.
+- **What it brings** (2026-12-11, Peter: "I think I just want the truss mixed in with the other heart fill behavior
+  options I can choose from generally"): the Dancers card's **Brings** chips, **Mirror ball**, **Drone** and
+  **Lighting rig**, any of them, at least one (heartmeter::Brings; `reforce.Guests.HeartMeterReward`, saved as a list,
+  "ball,drone" to start; `beatset heartmeterreward ball,drone,rig`; the old values load as before: auto is the ball and
+  the drone, ball, drone). heartmeter::rewardFor (pure, unit-tested): the lit ones take turns (ball, drone, rig, round,
+  starting after the last one it brought, the ball first), skipping any already out; every lit one out, a burst (a
+  confetti drop and cold sparks for 2 bars). Ball and drone alone are exactly the old auto. The ball or drone it
+  brought goes again after kRewardSeconds (60; a burst while it is out restarts that); turning it on or off by hand
+  meanwhile (`mirrorball`, `drone`) makes it the DJ's again, so it stays. They go with the floor like always.
+  - **The lighting rig** (Peter picked "the crowd starts it and the music lands it"): it starts coming down at once
+    (Rig::start; 8 bars), and its hit lands on the next drop (a drop while it comes down lands it within a bar), or, with
+    no drop, on the next bar line once it hangs, as when started by hand (a bar line rather than a phrase start: the
+    rig has no phrase clock, and a phrase can be 8 bars off). Timed whatever Rig show says (Rig::setTimed): 16 bars from
+    its hit (a drop in it: 8 more at least), then the beams close and it goes up. Pressing **Lighting rig** while it is
+    out makes it the DJ's, as Rig show says (Until off: down until he presses it again); the button shows "Rig · show
+    (hearts)" while it is the meter's, and status has danceRigHeart. A fill whose turn is the rig while the hearts' rig
+    is still out (Reward::RigMore) gives it 8 bars more from now and a fresh hit on the next bar line (Rig::more;
+    closing: the show goes on; going up: down again); while the DJ's rig is out the rig is skipped like the others.
+    Ball and drone fills are unchanged.
+  - **Hearts aim beams** (Peter picked "hearts during the show aim beams"; Visualizer::rigHeart, Rig::heart): while the
+    rig comes down or shows, however it was started, a heart from a guest whose dancer is on stage (the panel's ♥ by a
+    dancer too: the same sender as the meter's) turns kRigHeartHeads (3) beams, the free heads nearest that dancer, onto
+    their chest for kRigHeartBeats (1), overriding the move for those heads (snapping there, a little brighter), then
+    they glide back into the move over kRigHeartGlideBeats (.75). At most kRigHeartCap (6) heads at once, so the move
+    stays readable on the other 4: near the cap a heart gets 2, at it the heads on a heart longest move to the new one;
+    another heart from the same dancer gives theirs a new beat. Hearts from the corner (no dancer) only fill the meter.
+  - Each step and trigger is logged ("heart meter: 2.0 of 6", "heart meter full (6 hearts): the lighting rig (16 bars
+    from its hit, then up)", "more lighting rig (8 bars more and a new hit, then up)", "lighting rig: 3 beams on Uma (a
+    heart)", "lighting rig: yours now"). Tests: tests/test_engine_heartmeter.cpp (turns over any combination, more rig,
+    the names and the old values, saved settings), tests/test_engine_rig.cpp (a heart-brought show timed with Until
+    off, more show and a fresh hit, taken over; hearts turn beams onto a dancer and back, split under the cap).
 - **Shown** (`reforce.Guests.HeartMeterShow`; Peter undecided): **fade** (to start) from the first heart until it has
   drained empty, then fading out over 1.2 s; **always** all the time while someone dances (empty until hearts come
   in). Off (`reforce.Guests.HeartMeter` 0): nothing counts or shows. It fades with Hide dancers.
@@ -1976,6 +2002,192 @@ and fan out into rainbow beams. This would be a strong drop moment."
   lasts (8 bars); white beams in (now) or in the lasers' color; whether the fans should also hit the dancers (now they
   pass in front of or behind them, like the lasers).
 
+## Lighting rig (Peter 2026-12-11, a prototype)
+
+Peter: "I'd like to prototype some more impressive lasers and effects. I'm thinking about some additional lighting and
+laser rigging structure that could maybe hang from the ceiling above the dance floor and descend and be super showy
+and impressive. I'd want everything to interact in a fun way with it, like the smoke with the lights, and the balloons
+and confetti. It's possible this will be too noisy and distracting but I'm thinking about 'big moment'
+possibilities." Both truss shapes were prototyped ("prototype both"); one setting picks.
+
+- **The truss** (engine::stagefx::Rig, src/engine/StageRig.hpp): aluminum box truss (kRigTruss .17 square: four
+  chords, a zigzag of lacing on each face), drawn as the dancers' parts are (metallic capsules, outlined chords). Two
+  shapes: **halo**, a ring of 32 segments, radius .6 of the frame's half width at its depth (.9 .. 2.0), at most
+  kRigHaloDepth 1.5 deep from its middle with its back at kRigHaloBack z -1.5 (round 2: at radius 2 the round ring's
+  back went through the wall of visuals at z -2; now its middle moves forward and it is a little oval, its front where
+  it was, clear of the wall, the lasers' projectors at -1.7 and the spark fountains at -1.88); **rect**, a
+  rectangle .65 of the half width either side (1 .. 2.2) and .95 deep, in segments of about .25. It hangs over the
+  middle of the floor (z kRigZ -.5) with its bottom at kRigHangY 1.74 (a little over half a dancer's height above the
+  heads), raked kRigRake .12 rad towards the camera so we see into it. An LED strip runs under it (emissive, fabric 7
+  in the shader): two bands chasing round once a bar over a dim glow while it comes down; in the show a punch on every
+  beat and a band sweeping round in the last beat of each bar; white on the hit and with the strobe. Four chain hoists
+  (a motor on top, the chain straight up out of the frame).
+- **Coming down and going up**: hidden above the frame, it comes down on its chains over kRigLowerBeats 32 (8 bars;
+  eased in and out, heavier and slower than the mirror ball), settles with a small damped bounce and swing, and sways
+  slowly while the heads move. **The hit** is the first drop while it is coming down or hanging (it lands within a
+  bar if the drop comes early), else the next bar line once it hangs. **How long the show lasts** (Peter 2026-12-11,
+  round 2: "when I manually trigger the trusses, I'd like them to stay down until I ask them to go back up. Or at
+  least I'd like that option"): **Until off** (the default, Rig::setHold, `beatset righold on`, saved as
+  reforce.Dancer.RigHold): the show runs, a new move every 2 bars, until the button is pressed again; or **16 bars**
+  (`righold off`): kRigShowBeats 64 from the hit, a drop in the show keeping it going at least kRigDropShowBeats 32
+  (8 bars) more. Either way a drop in the show is a new hit (blinders, fan, strobe). At the end (or on off) the beams close on the next bar line (straight down, fading over a beat), and it goes up in kRigRaiseBeats
+  16 (4 bars). Started just after a drop (SYNC_DROP still over .6 when the button is pressed) it comes down in
+  kRigFastLowerBeats 8 (2 bars) and that drop is the hit. Gone between moments (nothing drawn, nothing costs).
+- **The moving heads** (kRigHeads 10, evenly round the truss, hanging under it) and **four blinders** (on the front's
+  outer face, two either side of the middle). Before the hit the heads search slowly at half level. On the hit the blinders flash (a hard hit fading like
+  tungsten, an orange tail) and light the dancers, the beams snap open from straight down into a fan, and the strobe
+  (Peter, round 2: "don't worry about photosensitive viewers"; it was one flash a beat for three beats) is a real
+  strobe: a flash on every sixteenth through the hit's first kRigStrobeBeats 2 beats (8 a second at 120 BPM), then one
+  on each of the next two beats (white light on everything). Then a new move every kRigMoveBeats 8
+  (2 bars), seeded, never the same twice running: **fan** (snapping wide open on the bar, closing through it),
+  **pillars** (straight down round the dancers, leaning out one bar and in the next, alternate heads on alternate
+  beats), **cross** (scissoring to the floor across the middle), **converge** (all on one dancer's chest, a new
+  dancer each time, opening a little in the last beat of each bar and snapping shut on the one), **swirl** (ballyhoo:
+  every beam circling, tilting in and out), **wave** (a tilt rippling round the truss once a bar), **flyout** (out over
+  the crowd towards the camera, wide and narrow on alternate beats: the lenses flare) and **crown** (leaning in under
+  the middle, a chase running round). Each move snaps (quick) or glides into place
+  (heavier heads, smoothed: real moving heads have mass); the dimmers are quick (25 ms). Colors (beatset rigcolor):
+  **mixed** (default; "looks" until Peter 2026-12-11: "Rename it to 'Mixed'", still read; half the moves white, the rest one of deep blue, magenta, amber, ice cyan, red, the LEDs
+  following), **white**, or **lasers** (the lasers' color, as the Lasers card sets it).
+- **What it does to the rest** (render::DancerPipeline; the beams go to the GPU as RigU: lens, direction, cone, color,
+  reach, a shadow axis): each beam a soft cone (kRigHalfAngle .05 rad, a brighter core, fading out by kRigReach 6).
+  - It lights **the floor** (pools, a highlight), **the dancers and props** (diffuse, a sharp highlight), **the wall of
+    visuals** a little; the floor's tiles step back while it hangs (as for the mirror ball's spots).
+  - **Haze, fog and smoke** (rig_fs, after the low fog and the smoke): the ray's stretch inside each cone is marched (3
+    to 10 jittered steps): faint and patchy in the haze (kRigHaze 1, drifting noise), blazing in the low fog (kRigFog
+    5 x its density). In a **CO2 blast's clouds** each puff lights its own part of the beam (puff_fs, rigPuffGlow,
+    kRigPuff 9): bright swirling slices in the sheets' swirl texture, hidden by the smoke in front as it should be.
+  - **Shadows**: the dancers and the balloons (every body part and prop thicker than 2 cm) block the beams. Per beam
+    a 24 x 24 map across the cone (engine rigShadow, on the CPU: each capsule as balls along its axis) of the nearest
+    blocker's distance; past it the beam is dark: on the floor, on whoever is behind, and in the haze (the shadows
+    stream through it).
+  - **Balloons** in a beam glow all through (lit from inside, stronger at the edges); foil balloons and **metallic
+    confetti** flash (a broad metal highlight, 7x) as they tumble through.
+  - **Lens flares**: each head's lens a glow dot (bigger and brighter facing the camera), the blinders' lamps.
+- **A solid thing in the room** (round 2, Peter: "I do want the balloons to physically interact with these trusses
+  correctly ... The key idea is to make the 3D space feel physically plausible without weird unrealistic unmodeled
+  intersections"). engine::stagefx::RigCollider (src/engine/RigCollider.hpp), filled each step by Rig::collider from
+  the same description Rig::parts draws (Rig::segmentBox, Rig::fixtures), so they cannot drift apart (a test checks
+  every drawn part is inside it): each truss segment's outer box, solid (a balloon is bigger than the lattice's gaps;
+  the boxes overlap at the joints and fill the rectangle's corners), and every fixture as a capsule (the heads' bases,
+  yokes and heads, the blinders, the hoists' motors, the chains up out of the frame; the yokes and heads marked as
+  turning on their own). The rig moves as one rigid body, so a contact takes its speed at that point (velocityAt, from
+  its frame now and a step ago). Queries: distance (and the way out; a grid over the floor of the shapes near each
+  cell makes the near ones cheap), velocityAt, and blocked (a segment, thickened, sphere-traced): for the camera drone.
+  - **Balloons** (engine/Party, each substep): pushed out of it, bouncing off (restitution .5) at its own speed there,
+    with friction; on a top they grip (rubber on aluminum holds on the 7 degree rake) and come to rest and ride along;
+    at an edge the surface turns away under them and they roll off. The truss coming down fast pushes a balloon in its
+    way down; one resting on it as it goes up rides up out of the frame (or slides off up there); after the rig is gone
+    those fall back in from above, as if they slid off up there (never left floating where it was).
+  - **Confetti** passes through it. Round 2 had it land and lie on the tops (gripping, shaken off by the bounce, riding
+    it up); Peter 2026-12-11: "confetti getting stuck on the truss isn't realistic because it hangs off the side
+    unnaturally. I think just go back to letting confetti pass through the truss" (Party's confetti contact and
+    rideRig removed).
+  - **Bubbles** (the bubble machine, the Bubbles objects on stage) pop on touching it; **the guests' hearts** (soap
+    bubbles) pop on it, both halves; **the guests' gems** and the objects' ruby heart (stones: they never pop) glide
+    round it: from .18 before its surface their velocity turns along the surface, their speed kept, more the nearer
+    (eased in); heading straight in, a gem turns towards the camera (the way it already drifts), the ruby heart
+    sideways (it stays at its depth). Pushed out only as a last resort. (Round 2 pushed them out and stopped their
+    rise each frame; Peter 2026-12-11: "The bouncing of the ruby hearts off the truss is unnatural...maybe they can
+    more gently maintain their same speed but just in a way that doesn't intersect?")
+  - **Audit of what else hangs or rises there** (round 2): the **mirror ball** (z -.9, x 0) and its cable hang inside
+    the ring's or the rectangle's opening, clear of the truss and the heads in both shapes, narrow and wide shots (a
+    test checks the ball is over .1 clear and its cable never crosses the rig): left as it is. The **prism**'s diamond
+    hangs where the truss is (z -.55 in the middle, or to the side by the rectangle's side chord), and **flame pyro**
+    (columns about 1.75 tall plus their fireballs, from the back) goes through the truss. Round 2 held both back while
+    the rig was out; Peter 2026-12-11: "Flames and prism both allowed while the rig is down", so they fire as without
+    it (the one place the rig is passed through, by his choice). The
+    **lasers' projectors** (z -1.7) and the **cold spark fountains** (z -1.88) are behind the halo's back (it was moved
+    for them); the rectangle's back is at -1.45. **CO2 smoke** passes through the truss (smoke flows through a lattice;
+    the puffs collide with nothing). The **laser beams and sheets** are light. The **dancers** never reach it (the
+    truss's bottom is at 1.74, a dancer about 1 tall). The **camera drone** flew through it: round 3 (below) keeps it clear.
+  - CPU cost (tests/test_engine_rigcontact.cpp, RelWithDebInfo, M-series): the extreme, 4000 confetti and 64 balloons
+    all in the air over the rig, the party's step .21 ms a frame without the rig, .38 with it (+.18 ms); with them
+    mostly on the floor (lying confetti is never tested against it) far less.
+- **The camera drone and the rig** (round 3, Peter 2026-12-11, the same principle: "make the 3D space feel physically
+  plausible without weird unrealistic unmodeled intersections"; engine/Drone, tests/test_engine_dronerig.cpp):
+  - **Never touches it.** The drone (about .47 across its props) plans to keep kRigClearance (.42 from its middle: its
+    props' reach and a margin) from every part of the collider (truss boxes, heads, blinders, motors, chains), and is
+    never let nearer than kRigMinGap (.32): a last-resort push in its flight substeps that the tests check never acts.
+    It plans rather than pushes (Drone::rigFree, rigRoute): a goal inside the keep-out moves to the nearest free point
+    (over the truss if there is room under the frame's top, else rings round the goal at its height, a little over
+    and under it; preferring where it went last, so it keeps to one way round and does not flip), and a straight way
+    that crosses the rig goes over it (up where it is, then across) or round it (a waypoint to one side, at the
+    height between or over the truss among the chains). Its spring, lag and tilt are as before: the plan only moves
+    the goal it springs to. With the truss at 1.74 there is no room under it (the drone flies at 1.6 and up), so
+    while it is down the drone is over it or in its opening, clear of the chains.
+  - **Out of the way as it comes down and goes up**: the rig says where it is going (RigCollider::sweepDy, from
+    Rig::sweepDy: how far its middle moves in the next 1.5 s by its own plan: coming down, the bar of closing beams
+    before it starts up, going up); a guess from its speed came too late (a rig about to start up is not moving yet,
+    and the drone, hovering over the truss under the frame's top, was pinned by it). The drone keeps clear of all of
+    that sweep, and checks its way against it.
+  - **Shots while it is down**: the **overhead** pass goes over the truss (its top + .48), between the chains (they
+    hang at the ends), filming down through the ring. The **fly-through** comes in over the front of the truss, dives
+    through the ring into the opening once past the front (wherever that is: the rectangle's front is further back than
+    the ring's), low over the heads in there, then pulls up all the way over the back of the truss instead of into it.
+    The openings have room: the ring's middle is over 1.1 from its truss and heads, the rectangle's .75. The other shots
+    follow the rule (orbit, reveal and follow mostly sit in front of it or beside it). The camera keeps its rules
+    (gimbal, level horizon, never looking back at the audience).
+  - **The beams on it**: lit like the dancers (the body pass's rig light), shadowing the beams in the haze, fog and
+    smoke (its parts go through rigShadow with the dancers' and props'), and a glint as a beam crosses it
+    (stagefx::rigGlint: a dot in the beam's color just in front of it towards the camera, strongest on the beam's
+    axis; streak dots within .25 of a lens are not drawn, so its own view never sees it). In practice the beams aim
+    down from under the truss and the drone stays over the heads and clear of the truss, above the lenses, so a beam
+    reaches it rarely (in the clips, never).
+  - Tests (tests/test_engine_dronerig.cpp): six seeded runs a shape of the rig coming down, showing, going up twice
+    (once with a shot forced) and the drone flying out while it is down, every flight substep measured: the least
+    distance .36 (halo) and .37 (rect), the last-resort push never acting; the truss coming down with the drone in its
+    way (12 seeds x 5 shots a shape, 31 and 21 of 60 in the way): always out of the way; the fly-through through the
+    opening, 4 of 4 seeds in both shapes; the overhead pass over the truss; the glint; Rig::sweepDy. Cost: the drone's
+    step .017 ms a frame with the rig down (about nothing without). Clips, the whole app offline (as below, with
+    `--command 0.5=beatset:drone:on --command 6=beatset:droneshot:orbit --command 19=beatset:droneshot:overhead
+    --command 24=beatset:droneshot:fly-through --command 29=beatset:droneswap:on --command 32=beatset:rig:off
+    --render-frames 1080`).
+- **How it's turned on**: by hand only, the Dancers card's Lights & fog **Lighting rig** button (`beatset rig on|off`;
+  not saved), shown as "Rig · coming down / show / closing / going up"; **Truss** (`beatset rigshape halo|rect`,
+  reforce.Dancer.RigShape, saved, halo to start) and **Rig beams** (`beatset rigcolor mixed|white|lasers`,
+  reforce.Dancer.RigColor, saved, mixed to start) and **Rig show** (Until off / 16 bars: `beatset righold on|off`,
+  reforce.Dancer.RigHold, saved, until off to start; pressing Lighting rig while it is out sends it up). Not automatic
+  on drops; since 2026-12-11 also one of what the heart meter can bring (its Brings chips; "The heart meter": 16 bars,
+  its hit on the next drop, pressing the button takes it over), and guests' hearts during any rig show turn beams onto
+  their dancers. A dance floor thing: refused with nobody dancing; with the last dancer it goes (the beams out, up quickly).
+  Status: danceRig, danceRigPhase, danceRigShape, danceRigColor, danceRigHold.
+- **Cost** at 1920x1080, five dancers (tests/test_render_dancers.cpp "the lighting rig costs"; M-series Mac, offline,
+  2026-12-11): the stage alone .89 ms GPU; the rig on the hit (fan, blinders) 2.0 ms more, swirling 2.1, in the low
+  fog 2.0 more than the fog alone, through a CO2 blast's clouds 2.4 more than the smoke alone. About half is the truss
+  (354 parts for the halo, each a capsule mesh through the shadow, reflection, body and outline passes: .8 ms; cut from
+  546 parts, 1.06 ms, by dropping the lacing's rungs and the outer LED strip, 32 segments instead of 40), half the
+  beams (.9 ms; about .08 per beam: their light in the floor, wall, body and fog shaders). Only while it is on.
+  Cheaper if needed: 8 heads, a low-poly mesh for the truss's rods, the beams' fog at half size.
+- Tests: tests/test_engine_rig.cpp (comes down in 8 bars and hangs, settles; the hit on the bar line, the strobe's
+  eight sixteenths and two beats; held: still showing after two minutes, a drop a new hit, off: closes and goes up;
+  timed: a move every 8 beats never the same twice, closes after 64 beats, up, gone; every move comes round; a drop
+  while it is coming down is the hit and it lands; started on a drop: fast, a drop in the show extends it; stop and
+  clear; beams under the truss and never into the lens, converge on a target; parts for both shapes; deterministic;
+  names), tests/test_render_dancers.cpp (none draws as before; a beam's pool on the floor and its shaft in the haze;
+  a dancer's shadow in the pool; a balloon in a beam glows; metallic confetti flashes; brighter through CO2 smoke than
+  in clear air; cost), tests/test_engine_rigcontact.cpp (the collider covers everything drawn, both shapes, narrow and
+  wide, and stays off the back; distance, blocked, its speed; a balloon rests on top or rolls off an edge, never
+  inside, rides it up; the truss coming down fast pushes a balloon; confetti passes through it to the floor; the mirror ball and its cable clear; the contacts' cost), test_web_api.cpp (the commands),
+  test_engine_m6.cpp (shape, colors and show length saved, on/off not). The party on the rig, the whole app offline:
+  as below with `--command 1=beatset:rig:on --command 17=beatset:balloons:64 --command 17=beatset:confetti:4000
+  --command 30=beatset:rig:off --render-frames 1200` (balloons and confetti landing on it, it going up with some).
+  Snapshot sheets and a clip: `REFORCE_RIG_VIEWS=dir [REFORCE_RIG_MOVIE=dir] [REFORCE_RIG_SIZE=960]
+  reforce_render_tests -tc="*lighting rig views*" --no-skip` (rig_halo.png, rig_rect.png: coming down, landed and
+  searching, the hit, pillars, crossing, converging, a swirl through CO2 clouds, flyout in the low fog over bright
+  visuals, the crown through confetti and balloons; the clip: 20 s of the halo coming down, a CO2 blast, the drop's
+  hit with confetti and balloons, three moves). The whole app offline (no window): `reforce --no-settings --no-ui
+  --no-link --no-audio --deterministic --fps 30 --render-size 960x540 --render-frames 1020 --out DIR --save-every 1
+  --dancer-test disco,house,pop,robot,rave --command 0.2=beatset:laserdrops:off --command 0.2=beatset:prism:off
+  --command 0.2=beatset:droplooks:none --command 0.3=beatset:rigshape:halo --command 1=beatset:rig:on --command
+  12=beatset:drop --command 12.6=beatset:confetti:drop --command 12.6=beatset:balloons:drop --command
+  21=beatset:co2:fire` (110 BPM without a clock).
+- For Peter to decide: impressive or too much (it is a lot on screen at once; the hit with the blinders and strobe is
+  the loudest moment reforce has); halo or rect by default; whether the beams should be brighter in the plain haze
+  (now faint, as asked: they come alive in fog and smoke); the GPU cost (about 2 ms at 1080p while on). Settled
+  (Peter, round 2): size and height good; timing fine for now; looks colors good; nothing else dims during the show;
+  drops never start it; a real strobe.
+
 ## Camera drone (Peter 2026-11-29)
 
 "Sometimes at a show there's a small drone that flies over the crowd": render the drone flying round the 3D dance
@@ -1989,7 +2201,10 @@ rule above (refused with nobody dancing, gone with the last dancer).
   acceleration (thrust = acceleration + exaggerated gravity), turned to face where its camera looks, with a small hover
   wobble. It flies in from above one side of the frame and leaves up and out over the other (its picture goes first).
   It stays over the heads (y 1.6 and up), in the room, in front of the laser projectors unless over them, and a ball's
-  width and more from the mirror ball and its cable.
+  width and more from the mirror ball and its cable. Clear of the VIP sign's two cables too (Peter 2026-12-11: "Have the drone keep
+  clear of the VIP cables"; vip::Ropes::signCables, drone::Stage::cables: .4 from each, from just under the sign's top
+  up; it flew through them before, within 2 cm in the test's runs). Clear of the lighting rig, coming down, hanging and going up (2026-12-11: the
+  Lighting rig section's round 3).
 - **Shots**, 4 bars each, changing on a bar line (seeded, never the same twice running): **overhead** (a slow pass
   side to side straight over the crowd, looking down and a little towards the wall), **fly-through** (low over the
   heads from the front towards the wall, pulling up over the back row), **orbit** (an arc round the front of the crowd,

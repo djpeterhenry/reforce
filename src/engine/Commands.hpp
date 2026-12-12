@@ -364,7 +364,7 @@ struct RhythmState {
     bool heartMeter = true;
     std::string heartMeterShow = "fade";
     int heartMeterNeed = 6;
-    std::string heartMeterReward = "auto";
+    std::string heartMeterReward = "ball,drone";  // what it brings (heartmeter::bringsName)
     double heartMeterHearts = 0;
     double heartMeterCooldown = 0;
     bool danceHidden = false;         // beatset dancehide (session only)
@@ -386,6 +386,12 @@ struct RhythmState {
     bool danceSheetsByDrop = false;
     bool dancePrism = false;          // beatset prism (reforce.Dancer.Prism): every drop fires the prism
     bool dancePrismFiring = false;    // ... its moment running
+    bool danceRig = false;            // beatset rig: the lighting rig coming down or in its show (session only)
+    std::string danceRigPhase;        // gone, lowering, show, closing, raising
+    std::string danceRigShape;        // beatset rigshape (reforce.Dancer.RigShape): halo, rect
+    std::string danceRigColor;        // beatset rigcolor (reforce.Dancer.RigColor): looks, white, lasers
+    bool danceRigHold = true;         // beatset righold (reforce.Dancer.RigHold): its show until off (else 16 bars)
+    bool danceRigHeart = false;       // the rig out now is the heart meter's (timed; pressing the button takes it over)
     std::string danceLaserColor = "green";  // reforce.Dancer.LaserColor (beatset lasercolor)
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)
