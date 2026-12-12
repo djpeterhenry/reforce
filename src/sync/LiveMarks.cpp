@@ -27,7 +27,10 @@ void GoodMixes::update(double now, int deck, const DeckTrack& track, double leve
     Deck& d = d_[std::size_t(deck)];
     const bool audible = level >= kMinLevel && !track.title.empty();
     if (audible) {
-        if (!d.audible || d.heard.track != track) d.heard.inSince = now;
+        // When it came into the mix (orders a good mix): a new song on the deck, or back after more than kRecentSeconds
+        // out of it. Not a brief dip (Peter 2026-12-11: a mark came out in the wrong order: the outgoing song's fader
+        // cut and back up after the incoming one came in made it the newer one).
+        if (d.heard.track != track || now - d.lastAudible > kRecentSeconds) d.heard.inSince = now;
         d.heard.deck = deck;
         d.heard.track = track;
         d.heard.position = position;

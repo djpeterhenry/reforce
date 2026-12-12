@@ -855,7 +855,7 @@ After them, two for later (Peter 2026-12-07):
 - **♥ Good mix** saves the songs in the mix right now, from rkbx_link's deck tracks and how loud each deck is (channel
   fader x crossfader from the controller's MIDI; without it, every playing deck): the decks you can hear, and when only
   one is still up, the one that faded out in the last 90 s, so a press just after a blend still gets both. One JSON line
-  per mix goes to `~/reforce/mixes/good.jsonl` (format in `src/sync/LiveMarks.hpp`), songs in the order they came in;
+  per mix goes to `~/reforce/mixes/good.jsonl` (format in `src/sync/LiveMarks.hpp`), songs in the order they came in (a new song on the deck, or back after 90 s out of the mix; a brief fader dip keeps a song's place);
   djtools reads it (`good_mixes.py`, `actions.py good-mixes-list [--song TEXT]`). Beside the button: what it saved,
   with **Undo** (an undo line in the file), for 12 s, then how many this session; a press that saves nothing says why
   there (no rkbx_link, one song only). `beatset goodmix`, `beatset goodmixundo gm-<id>`.

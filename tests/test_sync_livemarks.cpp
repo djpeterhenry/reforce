@@ -27,6 +27,28 @@ TEST_CASE("good mixes: the two audible decks, in the order they came in") {
     CHECK(p[1].level == doctest::Approx(0.8));
 }
 
+TEST_CASE("good mixes: the outgoing song dipping out and back keeps its place") {
+    // Peter 2026-12-11: a mark came out in the wrong order (the outgoing song's fader cut and up again after the
+    // incoming one came in).
+    GoodMixes g;
+    g.update(0, 1, song("Low Tide"), 1.0, 400, 125);
+    g.update(10, 0, song("Silver Lakes"), 0.6, 5, 125);   // in
+    g.update(12, 1, song("Low Tide"), 0.0, 412, 125);     // out for a moment ...
+    g.update(13, 1, song("Low Tide"), 0.9, 413, 125);     // ... and back
+    g.update(40, 1, song("Low Tide"), 0.0, 440, 125);     // faded out
+    g.update(45, 0, song("Silver Lakes"), 1.0, 40, 125);
+    auto p = g.pick(45);
+    REQUIRE(p.size() == 2);
+    CHECK(p[0].track.title == "Low Tide");
+    CHECK(p[1].track.title == "Silver Lakes");
+    // Out longer than kRecentSeconds and back: it came in again (after the other).
+    g.update(40 + GoodMixes::kRecentSeconds + 5, 1, song("Low Tide"), 0.8, 300, 125);
+    g.update(40 + GoodMixes::kRecentSeconds + 5, 0, song("Silver Lakes"), 1.0, 170, 125);
+    p = g.pick(40 + GoodMixes::kRecentSeconds + 5);
+    REQUIRE(p.size() == 2);
+    CHECK(p[0].track.title == "Silver Lakes");
+}
+
 TEST_CASE("good mixes: pressed late, the song that faded out still counts; not after kRecentSeconds") {
     GoodMixes g;
     g.update(0, 0, song("Silver Lakes"), 1.0, 100, 124);
