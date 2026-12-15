@@ -90,4 +90,12 @@ ls -1t "$logs"/ctest-*.log 2>/dev/null | tail -n +101 | while read -r f; do rm -
 
 echo "log: $log"
 [ "$status" = 0 ] || echo "failed: $failed${alone:+ ($alone)}"
+
+# Song-title cleaning is one rule with djtools (names.py): with a djtools checkout next to this one, its cases file
+# and this copy must be the same, or the two would drift apart without a failing test.
+djtools_cases=${DJTOOLS_DIR:-$repo/../djtools}/tests/golden/title_cleaning.json
+if [ -f "$djtools_cases" ] && ! cmp -s "$djtools_cases" "$repo/tests/data/title_cleaning.json"; then
+    echo "tests/data/title_cleaning.json differs from djtools' ($djtools_cases): copy it over, then make both pass"
+    status=1
+fi
 exit "$status"

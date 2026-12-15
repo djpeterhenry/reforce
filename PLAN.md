@@ -94,17 +94,42 @@ plus Syphon for OBS.
 29. **5L.18 Shatter**: settled 2026-11-26 (explode, fully cracked, slide down, thick shards; no afterglow).
 30. **5O.10 Pendulum Double**: settled 2026-11-26 (the plain one as it is: the fan opening around bar 4, gathered
     over the last bar; Row, Trace and the Dense / High comparisons removed).
-31. **Back burner: a travel scene from a song's own elements** (Peter 2026-12-11, inspired by the Star Guitar and
-    Quezacotl videos; "put the star guitar idea on the back burner ... I'll come back to that later"). Idea: find a
-    song's repeated elements (drums, synth sounds) ahead of time, then travel (forward or sideways) past objects placed
-    on the path for each hit, each element its own kind of object, so you see them coming (distance = speed x time to
-    the hit, timed by rkbx_link's deck position like the lyrics). Done so far, in djtools (branch `elements`, worktree
-    ~/github/djtools-elements, not merged): `elements.py` analysis (Demucs stems, grid-quantized hits, rekordbox
-    phrases as sections; schema in its docs/elements.md) and a lanes review page (`elements_server.py`, port 8767), run
-    on four test songs. Drums good; synth/bass found by bar-grid loop factorization (Peter's grid-correlation idea) but
-    split across too many lanes. Next when he's back: he listens and merges lanes on the review page (or a drums-only
-    forward-travel scene in reforce first), then the scene, then live, the sideways camera, and a fallback for songs
-    without analysis. Our own world, not a copy of either video.
+31. **Back burner: visuals from a song's own elements** (Peter 2026-12-11, inspired by the Star Guitar and
+    Quezacotl videos; back on the burner 2026-12-12: "I think I'll come back around to this later"). Idea: analyze a
+    song's elements ahead of time and give each its own visual, so they can be seen coming (timed by rkbx_link's deck
+    position, like the lyrics). Our own world, not a copy of either video.
+    - **Where it lives:** djtools branch `elements` (worktree ~/github/djtools-elements, last cf9c3e1), not merged or
+      pushed. `elements.py add "<song>"` (from the djtools songs folder; needs demucs and basic-pitch)
+      writes LocalSamples/Elements/<song>.elements.json (schema: its docs/elements.md); review page
+      `python3.11 ~/github/djtools-elements/elements_server.py` -> http://localhost:8767.
+    - **Ten test songs analyzed** (analysis version 3): Star Guitar, In Chicago, Not Exactly (Rinzen), Quezacotl, and
+      six of Peter's most played this year (Pump the Brakes LP Giobbi, Love Will Tear Us Apart Tensnake, Feed Your Head
+      Robin Schulz, Inspector Norse Westend, Every Day, Go Victor Ruiz).
+    - **What the analysis gives:** drum sounds (NMF; a joined sound brings only its hits on the other's pattern, the
+      rest its own lane); bass/synth parts (one-bar loop pieces grouped into parts; small parts hidden; big off-grid
+      ones kept as "sustained"); the loop prior (weak hits that never repeat at 1/2/4/8 bars dropped, missed ones
+      filled from a quieter attack; A/B checkbox on the review page); notes per stem (basic-pitch), key (database),
+      a chord per bar in the key, riffs as note patterns (fills and transposed bars join; period 1/2/4/8; under 8 bars
+      hidden), top line and vocal line; rekordbox phrases as sections; per-band novelty.
+    - **Findings:** notes repeat at 1/2/4/8 bars far above chance but not always (bass 86% vs 49% shuffled, synths 80
+      vs 59, vocals 61 vs 39), so the loop prior is kept mild (removes 0.4-5% of hits). Loop lanes' repetition is
+      partly circular (found as one-bar patterns); notes are the independent check.
+    - **Riffs reworked 2026-12-13** (Peter: "extract a few confident elements, not necessarily to represent all the
+      audio"): a riff is now a core over 1, 2, 4 or 8 bars that bars must mostly hold; bars like nothing else belong
+      to no riff; confidence .6 up, at most 3 a stem, under 16 bars hidden. Shown riffs went from 3-11 a song to 2-4
+      (`elements.py riffs --all` rebuilds them from stored notes in about 6 s a song).
+    - **Trim 2026-12-13** (cf9c3e1, elements_trim.py, the analysis's last step; `elements.py trim --all`): drum
+      copies and unsteady percussion, loops that are a riff's notes or have no steady pattern, at most 3 riffs and
+      loops a stem, all hidden with a reason (the page can show them). Shown per song 19-25 -> 12-14, five of them
+      the song-wide layers (top line, pad, riser, vocal line, vocals).
+    - **Open:** Peter to listen on the review page (what's shown now, the riff lanes, the chord row) and judge Star
+      Guitar's kick on steps 11 and 14 (kept as a real syncopated kick); then a visual pick.
+    - **Visuals:** themes offered: travel (forward), train window (sideways), the stage builds itself, dancers on
+      parts, loop rings, plus anticipation into drops. Two offline mockups (reforce tools/elements_mock, standalone skia
+      + ffmpeg): ~/reforce/elements-mock/in-chicago-travel.mp4 and in-chicago-stage.mp4 (bars 76-112). Peter has not
+      picked a direction yet.
+    - **Next when he's back:** his listen and pick; then the scene in reforce from a sidecar (offline), then live from
+      the deck position, and a fallback for songs without analysis.
 ---
 
 ## Ground rules

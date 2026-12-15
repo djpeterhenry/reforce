@@ -33,12 +33,24 @@ int tagsYear(const std::string& tags, int currentYear) {
     return century + yy <= currentYear ? century + yy : century - 100 + yy;
 }
 
+// djtools' names.py, the same rule (tests/data/title_cleaning.json is shared with it): copy markers at the end,
+// removed again and again: "(2)", "v4", "(als)", "(Freeze)", "(rekordbox)", a bitrate (128, 192, 320), "fixed", and a
+// bare number right after ")". A bare number anywhere else is the title's own (Number 1, Star Time 2, Summer of 98).
+std::string stripCopySuffix(const std::string& name) {
+    static const std::regex marker(R"(\s+\((?:\d+|als|freeze|rekordbox)\)$|\s+v\d+$|\s+(?:128|192|320|fixed)$)",
+                                   std::regex::icase);
+    static const std::regex numberAfterParen(R"((\))\s+\d+$)");
+    std::string t = trim(name);
+    while (true) {
+        std::string stripped = trim(std::regex_replace(std::regex_replace(t, marker, ""), numberAfterParen, "$1"));
+        if (stripped == t) return t;
+        t = stripped;
+    }
+}
+
 std::string cleanTitle(const std::string& title) {
-    static const std::regex mix(R"(\s*\((?:(?:original|extended)\b[^)]*|als)\))", std::regex::icase);
-    // A trailing single digit, "fixed", or a bitrate left in the name, 128 or 192 (Peter 2026-12-10).
-    static const std::regex tail(R"(\s+(?:fixed|\d|128|192)$)", std::regex::icase);
-    std::string t = trim(std::regex_replace(trim(title), mix, ""));
-    return trim(std::regex_replace(t, tail, ""));
+    static const std::regex mix(R"(\s*\((?:original|extended)\b[^)]*\))", std::regex::icase);
+    return stripCopySuffix(std::regex_replace(stripCopySuffix(title), mix, ""));
 }
 
 std::string vocalTitle(const std::string& cleanedTitle) {

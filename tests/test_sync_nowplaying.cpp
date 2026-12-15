@@ -1,25 +1,36 @@
 #include <doctest/doctest.h>
 
+#include "json/Json.hpp"
 #include "sync/NowPlaying.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 using namespace reforce::sync;
 
+// The cases djtools' names.py tests against too (its tests/golden/title_cleaning.json; scripts/test.sh says when
+// this copy differs).
+TEST_CASE("now playing: title cleaning, shared with djtools") {
+    std::ifstream in(std::filesystem::path(REFORCE_SOURCE_DIR) / "tests/data/title_cleaning.json");
+    REQUIRE(in);
+    std::stringstream text;
+    text << in.rdbuf();
+    std::string error;
+    auto doc = reforce::json::parse(text.str(), &error);
+    REQUIRE_MESSAGE(doc, error);
+    const auto* cases = doc->get("cases");
+    REQUIRE(cases);
+    REQUIRE(cases->array.size() > 10);
+    for (const auto& c : cases->array) {
+        const std::string name = c.get("name")->str;
+        CAPTURE(name);
+        CHECK(stripCopySuffix(name) == c.get("clean")->str);
+        CHECK(cleanTitle(name) == c.get("display")->str);
+    }
+}
+
 TEST_CASE("now playing: titles and tags") {
-    CHECK(cleanTitle("Trapped (Original Mix)") == "Trapped");
-    CHECK(cleanTitle("Midnight Runner (Extended Mix)") == "Midnight Runner");
-    CHECK(cleanTitle("Neon Lights (DJ Tool Mix)") == "Neon Lights (DJ Tool Mix)");
-    CHECK(cleanTitle("Sunset (The Original)") == "Sunset (The Original)");
-    CHECK(cleanTitle("Lost Signal fixed") == "Lost Signal");
-    CHECK(cleanTitle("Tay Do 22") == "Tay Do 22");
-    CHECK(cleanTitle("Warehouse Dub 2") == "Warehouse Dub");
-    CHECK(cleanTitle("Stay") == "Stay");
-    CHECK(cleanTitle("Harbor Lights 128") == "Harbor Lights");             // a bitrate left in the name
-    CHECK(cleanTitle("Harbor Lights (Original Mix) 192") == "Harbor Lights");
-    CHECK(cleanTitle("Route 128 Remix") == "Route 128 Remix");             // only as the last thing
-    CHECK(cleanTitle("Lucky 1280") == "Lucky 1280");
-    CHECK(cleanTitle("Night Drive (Dub Mix) (als)") == "Night Drive (Dub Mix)");
-    CHECK(cleanTitle("Deep Blue (Acapella) (ALS) 2") == "Deep Blue (Acapella)");
-    CHECK(cleanTitle("Falsetto (Also Mix)") == "Falsetto (Also Mix)");
     CHECK(vocalTitle("Say My Name") == "Say My Name (Vocal)");
     CHECK(vocalTitle("Say My Name (Acapella)") == "Say My Name (Vocal)");
     CHECK(tagsVocal("[#good] [#vocal] [#y03]"));

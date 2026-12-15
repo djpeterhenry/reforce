@@ -10,9 +10,10 @@
 //          Nothing audible for `hideSeconds`: hidden.
 //   vocal  the loudest audible deck tagged [#vocal], once audible for `vocalSeconds`; gone `vocalHoldSeconds`
 //          after it is no longer audible.
-// Titles are cleaned as history_server does: "(Original ...)" / "(Extended ...)" / "(als)" dropped, a trailing single digit
-// or "fixed" dropped ("Lost Signal 2", not "Tay Do 22"), and a trailing 128 or 192 (a bitrate in the name; reforce, Peter
-// 2026-12-10); the vocal line reads "<title before any '('> (Vocal)". The year comes from the [#yNN] tag:
+// Titles are cleaned as djtools does (names.py, one rule for its song lists, its history overlay and this; both test
+// against tests/data/title_cleaning.json): copy markers dropped ("(2)", "v4", "(als)", "(Freeze)", "(rekordbox)", a
+// bitrate 128/192/320, "fixed", a bare number right after ")"; "Number 1" keeps its 1), then "(Original ...)" /
+// "(Extended ...)"; the vocal line reads "<title before any '('> (Vocal)". The year comes from the [#yNN] tag:
 // 20NN up to this year, else 19NN.
 //
 // Pure and single-threaded (the render thread); times are seconds on one clock.
@@ -32,7 +33,8 @@ struct DeckTrack {
 
 bool tagsVocal(const std::string& tags);                      // has [#vocal]
 int tagsYear(const std::string& tags, int currentYear);       // [#yNN] -> 19NN / 20NN; 0 = none
-std::string cleanTitle(const std::string& title);             // history_server's process_title
+std::string stripCopySuffix(const std::string& name);         // djtools names.strip_copy_suffix
+std::string cleanTitle(const std::string& title);             // djtools names.display_title
 std::string vocalTitle(const std::string& cleanedTitle);      // "Say My Name (Vocal)"
 
 struct NowPlayingConfig {

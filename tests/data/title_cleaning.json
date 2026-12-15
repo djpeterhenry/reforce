@@ -1,0 +1,170 @@
+{
+ "about": "Song name cleaning shared by djtools (names.py) and reforce (src/sync/NowPlaying.cpp cleanTitle). clean: copy markers removed (song lists). display: clean, and (Original ...)/(Extended ...) dropped (screens). djtools owns this file; reforce keeps a copy in tests/data.",
+ "cases": [
+  {
+   "name": "Warehouse Dub (Remix) 2",
+   "clean": "Warehouse Dub (Remix)",
+   "display": "Warehouse Dub (Remix)"
+  },
+  {
+   "name": "Baker Street (Extended Mix) (2)",
+   "clean": "Baker Street (Extended Mix)",
+   "display": "Baker Street"
+  },
+  {
+   "name": "Need Your Love (Acapella) (3)",
+   "clean": "Need Your Love (Acapella)",
+   "display": "Need Your Love (Acapella)"
+  },
+  {
+   "name": "Star 69 (Acapella) v4",
+   "clean": "Star 69 (Acapella)",
+   "display": "Star 69 (Acapella)"
+  },
+  {
+   "name": "Under The Water (Frankeepella) (als) 2",
+   "clean": "Under The Water (Frankeepella)",
+   "display": "Under The Water (Frankeepella)"
+  },
+  {
+   "name": "Deep Blue (Acapella) (ALS) 2",
+   "clean": "Deep Blue (Acapella)",
+   "display": "Deep Blue (Acapella)"
+  },
+  {
+   "name": "Night Drive (Dub Mix) (als)",
+   "clean": "Night Drive (Dub Mix)",
+   "display": "Night Drive (Dub Mix)"
+  },
+  {
+   "name": "Turn It Down (Festival Mash Up) (Freeze)",
+   "clean": "Turn It Down (Festival Mash Up)",
+   "display": "Turn It Down (Festival Mash Up)"
+  },
+  {
+   "name": "Someone (rekordbox)",
+   "clean": "Someone",
+   "display": "Someone"
+  },
+  {
+   "name": "Lost Signal fixed",
+   "clean": "Lost Signal",
+   "display": "Lost Signal"
+  },
+  {
+   "name": "Harbor Lights 128",
+   "clean": "Harbor Lights",
+   "display": "Harbor Lights"
+  },
+  {
+   "name": "Harbor Lights (Original Mix) 192",
+   "clean": "Harbor Lights (Original Mix)",
+   "display": "Harbor Lights"
+  },
+  {
+   "name": "Wake Me Up (Throwback Remix) 128",
+   "clean": "Wake Me Up (Throwback Remix)",
+   "display": "Wake Me Up (Throwback Remix)"
+  },
+  {
+   "name": "Warehouse Dub 2",
+   "clean": "Warehouse Dub 2",
+   "display": "Warehouse Dub 2"
+  },
+  {
+   "name": "Tay Do 22",
+   "clean": "Tay Do 22",
+   "display": "Tay Do 22"
+  },
+  {
+   "name": "Number 1",
+   "clean": "Number 1",
+   "display": "Number 1"
+  },
+  {
+   "name": "Take 5",
+   "clean": "Take 5",
+   "display": "Take 5"
+  },
+  {
+   "name": "Star Time 2",
+   "clean": "Star Time 2",
+   "display": "Star Time 2"
+  },
+  {
+   "name": "Handelskai Part 2",
+   "clean": "Handelskai Part 2",
+   "display": "Handelskai Part 2"
+  },
+  {
+   "name": "Bullwinkle, Pt. 2",
+   "clean": "Bullwinkle, Pt. 2",
+   "display": "Bullwinkle, Pt. 2"
+  },
+  {
+   "name": "Summer of 98",
+   "clean": "Summer of 98",
+   "display": "Summer of 98"
+  },
+  {
+   "name": "Route 128 Remix",
+   "clean": "Route 128 Remix",
+   "display": "Route 128 Remix"
+  },
+  {
+   "name": "Lucky 1280",
+   "clean": "Lucky 1280",
+   "display": "Lucky 1280"
+  },
+  {
+   "name": "4",
+   "clean": "4",
+   "display": "4"
+  },
+  {
+   "name": "2 + 3",
+   "clean": "2 + 3",
+   "display": "2 + 3"
+  },
+  {
+   "name": "Trapped (Original Mix)",
+   "clean": "Trapped (Original Mix)",
+   "display": "Trapped"
+  },
+  {
+   "name": "Midnight Runner (Extended Mix)",
+   "clean": "Midnight Runner (Extended Mix)",
+   "display": "Midnight Runner"
+  },
+  {
+   "name": "Trapped (Original Mix) 2",
+   "clean": "Trapped (Original Mix)",
+   "display": "Trapped"
+  },
+  {
+   "name": "Neon Lights (DJ Tool Mix)",
+   "clean": "Neon Lights (DJ Tool Mix)",
+   "display": "Neon Lights (DJ Tool Mix)"
+  },
+  {
+   "name": "Sunset (The Original)",
+   "clean": "Sunset (The Original)",
+   "display": "Sunset (The Original)"
+  },
+  {
+   "name": "Falsetto (Also Mix)",
+   "clean": "Falsetto (Also Mix)",
+   "display": "Falsetto (Also Mix)"
+  },
+  {
+   "name": "Freed from Desire",
+   "clean": "Freed from Desire",
+   "display": "Freed from Desire"
+  },
+  {
+   "name": "Stay",
+   "clean": "Stay",
+   "display": "Stay"
+  }
+ ]
+}
