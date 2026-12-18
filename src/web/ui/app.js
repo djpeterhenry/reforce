@@ -1577,6 +1577,11 @@
     const strip = $('#mdbStrip'), autoPlay = $('#mdbAutoPlay');
     const PAGE = 100;
     let presets = [], view = [], limit = PAGE, selRel = '', loading = false;
+    // Shuffled order (Peter 2026-12-17: "browse the 'to review' scenes more randomly"): a random key a preset, kept
+    // until Shuffle, so passing and failing never reorder the list.
+    let shuffleKey = [];
+    const reshuffle = () => { shuffleKey = presets.map(() => Math.random()); };
+    const shuffleBtn = $('#mdbShuffle');
     show.value = store.get('reforce.mdbShow') || 'todo';
     order.value = store.get('reforce.mdbOrder') || 'folder';
     autoPlay.checked = store.get('reforce.mdbAutoPlay') !== 'off';
@@ -1614,6 +1619,7 @@
       const rating = (p) => parseFloat((p.source || '').split(' ')[1]) || 0;
       if (order.value === 'picks')
         out.sort((a, b) => (presets[a].tier || 99) - (presets[b].tier || 99) || rating(presets[b]) - rating(presets[a]) || a - b);
+      if (order.value === 'shuffle') out.sort((a, b) => shuffleKey[a] - shuffleKey[b]);
       return out;
     }
     function row(i) {
@@ -1686,6 +1692,7 @@
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         presets = (j.presets || []).map(([rel, verdict, warnings, decision, thumb, tier, source]) => ({ rel, verdict, warnings, decision, thumb, tier, source }));
+        if (shuffleKey.length !== presets.length) reshuffle();
       } catch (e) { toast(`Presets: ${e.message || 'not connected to reforce'}`); }
       loading = false;
       render();
@@ -1745,17 +1752,23 @@
     $('#mdbFail').addEventListener('click', () => decide('reject'));
     $('#mdbClear').addEventListener('click', () => decide(''));
     show.addEventListener('change', () => { store.set('reforce.mdbShow', show.value); limit = PAGE; render(); });
-    order.addEventListener('change', () => { store.set('reforce.mdbOrder', order.value); limit = PAGE; render(); });
+    order.addEventListener('change', () => {
+      store.set('reforce.mdbOrder', order.value);
+      shuffleBtn.hidden = order.value !== 'shuffle';
+      limit = PAGE;
+      render();
+    });
+    shuffleBtn.hidden = order.value !== 'shuffle';
+    shuffleBtn.addEventListener('click', () => {
+      reshuffle();
+      limit = PAGE;
+      render();
+      listEl.scrollTop = 0;
+      select(0);
+    });
     search.addEventListener('input', debounce(() => { limit = PAGE; render(); }, 150));
     autoPlay.addEventListener('change', () => store.set('reforce.mdbAutoPlay', autoPlay.checked ? 'on' : 'off'));
     wrap.addEventListener('toggle', () => { if (wrap.open) load(); });
-    // A pass / fail from the card's now-playing buttons: the list follows.
-    document.addEventListener('mdDecision', (e) => {
-      const p = presets.find((x) => x.rel === e.detail.rel);
-      if (!p) return;
-      p.decision = e.detail.decision;
-      render();
-    });
     if (wrap.open) load();
   }
 
@@ -1793,25 +1806,6 @@
     $('#mdPlay').addEventListener('click', mdPlay);
     $('#mdName').addEventListener('keydown', (e) => { if (e.key === 'Enter') mdPlay(); });
     setupMilkBrowser(milk);
-    // Pass / Fail the preset showing now (Peter 2026-12-17: "a way to pass or fail the milkdrop preset played by the
-    // random button"). Pressing the lit one clears it.
-    const nowRate = async (want) => {
-      const m = state && state.milk;
-      if (!m || !m.preset) { toast('No MilkDrop preset is showing'); return; }
-      const rel = m.folder ? `${m.folder}/${m.preset}` : m.preset;
-      const decision = m.decision === want ? '' : want;
-      try {
-        const r = await fetch(api('/api/milkdrop/decision'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rel, decision }),
-        });
-        if (!r.ok) { let msg = `HTTP ${r.status}`; try { msg = (await r.json()).error || msg; } catch { /* */ } toast(msg); return; }
-      } catch { toast('Not connected to reforce'); return; }
-      document.dispatchEvent(new CustomEvent('mdDecision', { detail: { rel, decision } }));
-    };
-    $('#mdNowPass').addEventListener('click', () => nowRate('keep'));
-    $('#mdNowFail').addEventListener('click', () => nowRate('reject'));
     const mdSlider = (id, op, fmt) => {
       const input = $('#' + id);
       const label = $('#' + id + 'Val');
@@ -2041,11 +2035,6 @@
     setText($('#mdStatus'), status);
     $('#mdStatus').className = 'chip status' + (m.on ? ' on' : '');
     setText($('#mdNow'), m.preset ? m.preset : m.loading ? `loading ${m.loading}…` : '–');
-    for (const [id, d] of [['mdNowPass', 'keep'], ['mdNowFail', 'reject']]) {
-      const b = $('#' + id);
-      b.disabled = !m.preset;
-      b.setAttribute('aria-pressed', m.preset && m.decision === d ? 'true' : 'false');
-    }
     const meta = [];
     if (m.folder) meta.push(m.folder);
     if (m.loading && m.preset) meta.push(`next: ${m.loading}`);

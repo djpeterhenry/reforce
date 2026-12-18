@@ -591,5 +591,3 @@ select.mini.dn-bottle { font-size: 11px; padding: 1px 4px; line-height: 1.5; bor
 .mdb-list li.more { justify-content: center; color: var(--faint); }
 .milk-card .vsettings { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 8px; }
 .milk-card .mdb-list { max-height: min(52vh, 460px); }
-.md-rate #mdNowPass[aria-pressed="true"] { background: var(--ok); color: #0b1220; border-color: var(--ok); }
-.md-rate #mdNowFail[aria-pressed="true"] { background: var(--bad); color: #0b1220; border-color: var(--bad); }

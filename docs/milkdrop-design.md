@@ -193,10 +193,10 @@ the beat, a 0.25 s crossfade; "Show in reforce" turns it off). Pass / Fail (keys
 move) save to screen/decisions.json as keep / reject (POST /api/milkdrop/decision, then `milkdrop:decide` updates the
 layer's list without a rescan) and move on to the next preset.
 
-Pass / Fail for the preset showing (2026-12-17, Peter: "a way to pass or fail the milkdrop preset played by the
-random button"): two buttons under the card's preset name, lit for its current decision (MilkState::decision);
-pressing the lit one clears it. Same file as the browser; Fail leaves the preset on screen. The scan follows linked
-folders (a presets folder may be a link).
+The scan follows linked folders (a presets folder may be a link). Browse and review's Order "shuffled" (2026-12-17,
+Peter: "browse the 'to review' scenes more randomly") gives each preset a random key, kept until ↻ Shuffle, so passing
+and failing never reorder the list. (Pass / Fail buttons for the preset showing were tried the same day and taken
+out: Random plays only Peter's passes anyway.)
 
 Picks by others (2026-12-17; Peter asked for an existing ranking to review in preference order, optionally). No
 community ranking exists, and every Cream preset's own fRating is 5. What exists: Ryan Geiss's favorites pack of

@@ -304,7 +304,6 @@ struct MilkState {
     bool on = false;            // a preset shows (or fades)
     std::string preset;         // the preset shown (the incoming one while a crossfade runs)
     std::string folder;         // its folder below the presets folder ("Drawing/Trails")
-    std::string decision;       // Peter's pass (keep) / fail (reject) of it, "" = none
     std::string loading;        // a preset being prepared on the worker ("" = none)
     std::string problem;        // the last load's problem, shaders that stayed fixed-function, missing textures
     double crossfade = -1;      // 0..1 while a crossfade runs, else -1

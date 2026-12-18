@@ -678,7 +678,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
     {  // MilkDrop presets (stable fields; the crossfade and timings are live)
         const engine::MilkState& m = s.milk;
         w.key("milk").beginObject();
-        w.field("available", m.available).field("on", m.on).field("preset", m.preset).field("folder", m.folder).field("decision", m.decision);
+        w.field("available", m.available).field("on", m.on).field("preset", m.preset).field("folder", m.folder);
         w.field("loading", m.loading).field("problem", m.problem).field("opacity", m.opacity).field("fade", m.fade);
         w.field("auto", m.autoSeconds).field("presets", m.presets).field("dir", m.dir);
         w.field("pick", m.pick).field("hue", m.hue).field("halfPixel", m.halfPixel).field("blurRange", m.blurRange);

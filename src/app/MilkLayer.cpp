@@ -669,13 +669,11 @@ void MilkLayer::fillState(engine::MilkState& s, double t) const {
     s.on = target_ > 0 || level_ > 0;
     s.preset.clear();
     s.folder.clear();
-    s.decision.clear();
     if (const Deck* d = shownConst(); d && d->index < presets_.size()) {
         const std::string& rel = presets_[d->index].rel;
         const auto slash = rel.rfind('/');
         s.preset = slash == std::string::npos ? rel : rel.substr(slash + 1);
         s.folder = slash == std::string::npos ? std::string() : rel.substr(0, slash);
-        s.decision = presets_[d->index].decision;
     }
     s.loading.clear();
     if (loadingNow_ && loadingIndex_ < presets_.size()) s.loading = presets_[loadingIndex_].rel;

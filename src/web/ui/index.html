@@ -253,10 +253,6 @@
         <div class="current" id="mdNow">–</div>
         <div class="vmeta" id="mdMeta"></div>
       </div>
-      <div class="row buttons md-rate">
-        <button id="mdNowPass" aria-pressed="false" title="Pass the preset showing now (whatever Random, Next or Auto brought); press again to clear. Saved with the browser's passes">✓ Pass</button>
-        <button id="mdNowFail" aria-pressed="false" title="Fail the preset showing now; press again to clear. It stays on screen: press Random or Next for another">✗ Fail</button>
-      </div>
       <div class="progress" aria-hidden="true"><div class="fill" id="mdFade"></div></div>
       <div class="row buttons">
         <button id="mdPrev" title="The previous preset (in folder order)">◀ Prev</button>
@@ -291,15 +287,17 @@
           <select id="mdbOrder" aria-label="Order" title="Folder order, or the presets others picked first: Ryan Geiss's (MilkDrop's author) favorites from this collection by his rating (4-3, then 2, then the rest of his picks), then butterchurn's curated sets, then everything else in folder order (screen/picks.tsv from tools/milk_review/picks.py)">
             <option value="folder">folder order</option>
             <option value="picks">picked by others first</option>
+            <option value="shuffle">shuffled</option>
           </select>
+          <button id="mdbShuffle" title="Shuffle again (the order stays put while you pass and fail)" hidden>↻ Shuffle</button>
         </div>
-        <img class="mdb-strip" id="mdbStrip" alt="" hidden>
-        <ul class="list mdb-list" id="mdbList" tabindex="0" aria-label="MilkDrop presets"></ul>
         <div class="row buttons">
           <button class="primary" id="mdbPass" title="Pass the selected preset and go to the next (key P)">✓ Pass</button>
           <button id="mdbFail" title="Fail the selected preset and go to the next (key F)">✗ Fail</button>
           <button id="mdbClear" title="Forget your pass or fail for the selected preset (key 0)">Clear</button>
         </div>
+        <img class="mdb-strip" id="mdbStrip" alt="" hidden>
+        <ul class="list mdb-list" id="mdbList" tabindex="0" aria-label="MilkDrop presets"></ul>
         <div class="row"><label class="beatsync" title="Selecting a preset shows it in reforce at once (a short crossfade, no wait for the beat)"><input type="checkbox" id="mdbAutoPlay" checked> Show in reforce</label></div>
         <div class="vmeta" id="mdbHelp">In the list: ↑ ↓ (or J K) move, P pass, F fail, 0 clear, Enter show.</div>
       </details>
