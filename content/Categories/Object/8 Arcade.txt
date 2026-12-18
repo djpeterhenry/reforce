@@ -6,8 +6,8 @@ Rock Storm
 Pyramid
 Brick Wall
 Brick Storm
-Chase Normal
-Chase Swarm
+(Chase Normal)
+(Chase Swarm)
 (Chase Normal Top)
 (Chase Swarm Top)
 "

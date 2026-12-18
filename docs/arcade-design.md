@@ -39,8 +39,9 @@ Peter (2026-11-22): "something more inspired by the [light-cycle] movies. A 3D v
 dynamically." The light-cycle game itself (`CyclesSim`, the same rules, AI, crashes and rounds as `cycles`) seen in
 3D from a camera chasing one cycle. Engine: src/engine/arcade/Chase.cpp / Chase.hpp (`ChaseView`: the game, the
 director and the drawing; `ChaseCamera`: the projection, tested on its own); tests:
-tests/test_engine_arcade_chase.cpp; content: Chase Normal (4 cycles, 40 x 24), Chase Swarm (8 on a wide fine grid at
-Chase Normal's speed, walls and turns, a higher camera changing shot every bar); Chase Duel was removed 2026-11-22.
+tests/test_engine_arcade_chase.cpp; content: (Chase Normal) (4 cycles, 40 x 24), (Chase Swarm) (8 on a wide fine grid at
+Chase Normal's speed, walls and turns, a higher camera changing shot every bar), both manual only since 2026-12-17
+(Peter: "Make both objects chase swarm and chase normal manual only"); Chase Duel was removed 2026-11-22.
 
 - **3D on the CPU.** World units are cells (X along the columns, Z along the rows, Y up). A perspective camera (eye,
   look-at, vertical FOV, roll) projects to tree units; lines are clipped at the near plane, then to the frame
