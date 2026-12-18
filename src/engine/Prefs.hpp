@@ -344,6 +344,7 @@ struct Settings {
     std::string milkClock = "preset";          // reforce.MilkDrop.Clock: global (MilkDrop, projectM) | preset (reforce)
     std::string milkAudio = "fixed";           // reforce.MilkDrop.Audio: bass/mid/treb analysis and the custom-wave spectrum
     std::string milkCode = "milkdrop";         // reforce.MilkDrop.Code: preset code arithmetic (precision, x/0, %)
+    bool milkNanReset = true;                  // reforce.MilkDrop.NanReset: a NaN in a preset's variables goes back to 0
     std::string milkDecay = "fixed";           // reforce.MilkDrop.Decay: the fixed warp's decay: 8-bit or exact
     std::string milkMesh = "milkdrop";         // reforce.MilkDrop.Mesh: warp mesh: shader ang direction, seam, cell diagonals
     std::string milkEdges = "milkdrop";        // reforce.MilkDrop.Edges: textured shapes and video echo: the warp's edge mode

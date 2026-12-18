@@ -218,6 +218,10 @@ std::string MilkLayer::command(const std::string& op, const std::string& arg, do
         opts_.key = arg == "on";
         return {};
     }
+    if (op == "nanreset") {
+        opts_.nanReset = arg == "on";
+        return {};
+    }
     if (op == "body") {
         opts_.body = arg;
         return {};
@@ -546,6 +550,7 @@ void MilkLayer::runDeck(MTL::CommandBuffer* cmd, Deck& d, double t, double fps) 
     in.projectMColors = opts_.projectMColors;
     in.projectMVol = opts_.projectMVol;
     in.projectMCode = opts_.projectMCode;
+    in.nanReset = opts_.nanReset;
     d.preset->frame(in, out_);
     cpuMs_ += msSince(c0);
     const auto e0 = Clock::now();
@@ -745,6 +750,7 @@ void MilkLayer::fillState(engine::MilkState& s, double t) const {
     s.waveModes = opts_.dimmedWaveModes ? "dimmed" : "bright";
     s.audio = opts_.projectMAudio ? "projectm" : opts_.fixedAudio ? "fixed" : "milkdrop";
     s.code = opts_.projectMCode ? "projectm" : "milkdrop";
+    s.nanReset = opts_.nanReset;
     s.decay = opts_.projectMDecay ? "projectm" : opts_.fixedDecay ? "fixed" : "milkdrop";
     s.mesh = opts_.projectMMesh ? "projectm" : "milkdrop";
     s.edges = opts_.projectMEdges ? "projectm" : "milkdrop";

@@ -562,6 +562,22 @@ void Preset::frame(const FrameInput& in, FrameOut& out) {
     const Aspect asp = Aspect::of(std::max(1, in.width), std::max(1, in.height));
     const int meshX = std::clamp(in.meshX, 2, 256) & ~1, meshY = std::clamp(in.meshY, 2, 192) & ~1;
     m.globals.projectM = in.projectMCode;
+    auto clearNaN = [](eel::Context& c) {
+        for (const auto& kv : c.vars())
+            if (std::isnan(*kv.second)) *kv.second = 0.0;
+    };
+    if (in.nanReset) {  // FrameInput::nanReset
+        clearNaN(m.pf);
+        clearNaN(m.pp);
+        for (CustomWave& w : m.waves) {
+            if (w.pf) clearNaN(*w.pf);
+            if (w.pp) clearNaN(*w.pp);
+        }
+        for (CustomShape& s : m.shapes)
+            if (s.ctx) clearNaN(*s.ctx);
+        for (double& r : m.globals.reg)
+            if (std::isnan(r)) r = 0.0;
+    }
 
     // ---- per-frame code ----
     auto loadFrame = [&] {
@@ -640,6 +656,7 @@ void Preset::frame(const FrameInput& in, FrameOut& out) {
     }
     for (int i = 0; i < kQ; ++i) *m.pfQ[std::size_t(i)] = m.qInit[std::size_t(i)];
     m.pfCode.run();
+    if (in.nanReset) clearNaN(m.pf);
     *m.gamma = std::clamp(*m.gamma, 0.0, 8.0);
     *m.echoZoom = std::clamp(*m.echoZoom, 0.001, 1000.0);
     for (int i = 0; i < kQ; ++i) out.q[std::size_t(i)] = *m.pfQ[std::size_t(i)];

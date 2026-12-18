@@ -678,6 +678,14 @@ TEST_CASE("milkdrop commands parse and validate") {
     CHECK(save.entries().begin()->second.value == "1");
     CHECK(slideshowSaveEntries(*parseCommand("milkdrop:next", &err)).entries().empty());  // picks are not settings
     // Over the camera: the key (saved), the body painted in (saved), one preset kept solid (keying.json, not a setting)
+    CHECK(parseCommand("milkdrop:nanreset:off", &err));
+    CHECK_FALSE(parseCommand("milkdrop:nanreset:maybe", &err));
+    {
+        const auto nanSave = slideshowSaveEntries(*parseCommand("milkdrop:nanreset:off", &err));
+        REQUIRE(nanSave.entries().size() == 1);
+        CHECK(nanSave.entries().begin()->second.key == "reforce.MilkDrop.NanReset");
+        CHECK(nanSave.entries().begin()->second.value == "0");
+    }
     CHECK(parseCommand("milkdrop:sync:4bars", &err));
     CHECK(parseCommand("milkdrop:sync:8BARS", &err));
     CHECK_FALSE(parseCommand("milkdrop:sync:2bars", &err));

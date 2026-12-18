@@ -65,7 +65,8 @@ enum class CommandType {
     //   audio, code, decay, mesh, edges, waves, colors, vol milkdrop|projectm (saved: reforce.MilkDrop.*),
     //   key on|off (MilkDrop keyed over the camera backdrop and in the Syphon alpha), keying on|off:NAME (one preset
     //   keyed again or kept solid, already saved to keying.json by the web server), body white|wave|off (the tracked
-    //   silhouette and hand trails painted into MilkDrop's picture).
+    //   silhouette and hand trails painted into MilkDrop's picture), nanreset on|off (a NaN in a preset's variables
+    //   back to 0: milk::FrameInput::nanReset).
     MilkDrop,
 };
 
@@ -313,6 +314,7 @@ struct MilkState {
     double opacity = 1, fade = 2.5, autoSeconds = 0, fadeBeats = 4;
     std::string sync = "phrase", manualSync = "beat", onDrop = "switch", transition = "melt";
     std::string key = "on", body = "white";  // reforce.MilkDrop.Key, .Body
+    bool nanReset = true;                    // reforce.MilkDrop.NanReset
     std::string rel;            // the preset shown, below the presets folder ("" = none)
     bool noKey = false;         // ... kept out of the key (keying.json)
     double nextIn = -1;         // seconds to the next auto switch (-1 = none)

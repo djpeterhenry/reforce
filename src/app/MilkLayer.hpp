@@ -83,6 +83,7 @@ public:
         // The tracked body painted into the presets' pictures (setBody): white | wave (the preset's main wave color)
         // | off.
         std::string body = "white";
+        bool nanReset = true;  // milk::FrameInput::nanReset
     };
     // Starts the setup (Metal objects, the preset list) on a worker thread; nothing shows until a preset is asked for.
     MilkLayer(MTL::Device* device, Options opts);

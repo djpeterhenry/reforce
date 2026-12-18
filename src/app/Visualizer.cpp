@@ -554,6 +554,7 @@ MilkLayer::Options Visualizer::milkOptions() const {
     o.fixedDecay = p.milkDecay == "fixed";
     o.fixedColors = p.milkColors == "fixed";
     o.projectMCode = p.milkCode == "projectm";
+    o.nanReset = p.milkNanReset;
     o.projectMDecay = p.milkDecay == "projectm";
     o.projectMMesh = p.milkMesh == "projectm";
     o.projectMEdges = p.milkEdges == "projectm";
@@ -612,6 +613,7 @@ std::string Visualizer::handleMilkDrop(const engine::Command& c, double t) {
         if (c.text == "wavemodes") { p.milkWaveModes = c.arg; return {}; }
         if (c.text == "audio") { p.milkAudio = c.arg; return {}; }
         if (c.text == "code") { p.milkCode = c.arg; return {}; }
+        if (c.text == "nanreset") { p.milkNanReset = c.arg == "on"; return {}; }
         if (c.text == "decay") { p.milkDecay = c.arg; return {}; }
         if (c.text == "mesh") { p.milkMesh = c.arg; return {}; }
         if (c.text == "edges") { p.milkEdges = c.arg; return {}; }
@@ -661,6 +663,7 @@ void Visualizer::milkState(engine::MilkState& s, double t) const {
     s.waveModes = o.dimmedWaveModes ? "dimmed" : "bright";
     s.audio = o.projectMAudio ? "projectm" : o.fixedAudio ? "fixed" : "milkdrop";
     s.code = o.projectMCode ? "projectm" : "milkdrop";
+    s.nanReset = o.nanReset;
     s.decay = o.projectMDecay ? "projectm" : o.fixedDecay ? "fixed" : "milkdrop";
     s.mesh = o.projectMMesh ? "projectm" : "milkdrop";
     s.edges = o.projectMEdges ? "projectm" : "milkdrop";

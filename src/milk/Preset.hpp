@@ -88,6 +88,11 @@ struct FrameInput {
     // settings: + - * / to single precision, truncated; x/0 = inf; % on the magnitudes. projectM (projectm-eval):
     // double precision, x/0 = 0, signed %.
     bool projectMCode = false;
+    // reforce's fix (default on, Peter 2026-12-17): a NaN in the preset's own variables (and reg00-99) goes back to 0
+    // before each frame's code, and in the per-frame variables right after it (before the q values go out). With
+    // MilkDrop's math a 0/0 once (flexi - grind my glitch up: (bb-mn)/(mx-mn) on a first frame with level bass, mid
+    // and treble) otherwise poisons a running sum for good and the picture stays black. Infinity is left alone.
+    bool nanReset = true;
 };
 
 struct DrawVertex {

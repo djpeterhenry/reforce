@@ -386,6 +386,7 @@ void Settings::apply(const PrefsTable& t) {
         milkVol = oneOf("reforce.MilkDrop.Vol", milkVol, {"milkdrop", "projectm"});
     }
     milkHalfPixel = t.flag("reforce.MilkDrop.HalfPixel", milkHalfPixel);
+    milkNanReset = t.flag("reforce.MilkDrop.NanReset", milkNanReset);
     kickZoom = std::clamp(t.number("reforce.Kick.Zoom", kickZoom), -0.1, 0.1);
     kickRotate = std::clamp(t.number("reforce.Kick.Rotate", kickRotate), -10.0, 10.0);
     kickDecayMs = std::clamp(t.number("reforce.Kick.DecayMs", kickDecayMs), 20.0, 2000.0);

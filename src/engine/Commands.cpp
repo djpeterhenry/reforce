@@ -259,6 +259,7 @@ std::string validateMilkDrop(const std::string& op, const std::string& value) {
     if (op == "manualsync") return l == "now" || l == "beat" || l == "bar" ? "" : "milkdrop manualsync: now | beat | bar";
     if (op == "transition") return l == "melt" || l == "fade" ? "" : "milkdrop transition: melt | fade";
     if (op == "key") return l == "on" || l == "off" ? "" : "milkdrop key: on | off";
+    if (op == "nanreset") return l == "on" || l == "off" ? "" : "milkdrop nanreset: on (reforce) | off (MilkDrop)";
     if (op == "body") return l == "white" || l == "wave" || l == "off" ? "" : "milkdrop body: white | wave | off";
     if (op == "ondrop") return l == "none" || l == "switch" ? "" : "milkdrop ondrop: none | switch";
     if (op == "wavemodes") return l == "bright" || l == "dimmed" ? "" : "milkdrop wavemodes: bright (MilkDrop) | dimmed";
@@ -717,6 +718,7 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "clock") t.set("reforce.MilkDrop.Clock", c.arg, true);
         if (c.text == "audio") t.set("reforce.MilkDrop.Audio", c.arg, true);
         if (c.text == "code") t.set("reforce.MilkDrop.Code", c.arg, true);
+        if (c.text == "nanreset") t.set("reforce.MilkDrop.NanReset", c.arg == "on" ? "1" : "0", false);
         if (c.text == "decay") t.set("reforce.MilkDrop.Decay", c.arg, true);
         if (c.text == "mesh") t.set("reforce.MilkDrop.Mesh", c.arg, true);
         if (c.text == "edges") t.set("reforce.MilkDrop.Edges", c.arg, true);

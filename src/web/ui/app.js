@@ -1841,7 +1841,7 @@
                             ['mdBlurRange', 'blurrange'], ['mdPrecision', 'precision'], ['mdWaveAlpha', 'wavealpha'],
                             ['mdNoiseVol', 'noisevol'], ['mdWrap', 'wrap'],
                             ['mdDots', 'dots'], ['mdVectors', 'vectors'], ['mdWaveModes', 'wavemodes'], ['mdMath', 'math'], ['mdClock', 'clock'],
-                            ['mdAudio', 'audio'], ['mdCode', 'code'], ['mdDecay', 'decay'], ['mdMesh', 'mesh'],
+                            ['mdAudio', 'audio'], ['mdCode', 'code'], ['mdNanReset', 'nanreset'], ['mdDecay', 'decay'], ['mdMesh', 'mesh'],
                             ['mdEdges', 'edges'], ['mdWaves', 'waves'], ['mdColors', 'colors'], ['mdVol', 'vol']])
       $('#' + id).addEventListener('change', (e) => milk(op, e.target.value));
     $('#vSyphonAlpha').addEventListener('change', (e) => vset('syphonalpha', e.target.checked));
@@ -2102,6 +2102,7 @@
     pickVal('mdWaveModes', m.waveModes);
     pickVal('mdAudio', m.audio);
     pickVal('mdCode', m.code);
+    pickVal('mdNanReset', m.nanReset === false ? 'off' : 'on');
     pickVal('mdDecay', m.decay);
     pickVal('mdMesh', m.mesh);
     pickVal('mdEdges', m.edges);

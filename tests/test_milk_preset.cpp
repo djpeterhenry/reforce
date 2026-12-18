@@ -311,3 +311,28 @@ TEST_CASE("milk preset: a warp shader's ang (the mesh choice)") {
     CHECK(angAt(8, 0) < -0.1f);  // projectM: clockwise
     CHECK(angAt(0, 3) == doctest::Approx(3.14159265f));
 }
+
+TEST_CASE("milk preset: a NaN in the preset's variables goes back to 0 (nanReset)") {
+    // As flexi - grind my glitch up: a running sum of (bass - mid) / (bass - mid), 0/0 = NaN with MilkDrop's math on a
+    // frame with level audio, poisons the sum (and the q value from it) for good without the reset.
+    const char* code = "[preset00]\nper_frame_1=s = s + (bass-mid)/(bass-mid);\nper_frame_2=q1 = s;\n";
+    for (bool reset : {true, false}) {
+        Preset p(PresetFile::parse(code));
+        AudioData a;
+        FrameOut o;
+        for (int k = 0; k < 4; ++k) {
+            FrameInput fi = input(k / 60.0);
+            fi.nanReset = reset;
+            a.bass = 1.0f;
+            a.mid = k == 0 ? 1.0f : 0.5f;  // level on the first frame only
+            fi.audio = &a;
+            p.frame(fi, o);
+        }
+        if (reset) {
+            CHECK(std::isfinite(o.q[0]));
+            CHECK(o.q[0] == doctest::Approx(3.0));  // frames 2-4 count; frame 1's NaN went back to 0
+        } else {
+            CHECK(std::isnan(o.q[0]));  // MilkDrop: stuck
+        }
+    }
+}
