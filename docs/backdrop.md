@@ -24,6 +24,8 @@ alpha = 1
 
 - The key uses the same `reforce.Syphon.KeySimilarity` / `KeySmoothness` (also on the backdrop card). ColorKey = 0
   movies stay solid, and the dancers, their floor and now-playing text are drawn on top, as they were in OBS.
+- MilkDrop is keyed by its colors too (black shows the camera), unless `reforce.MilkDrop.Key` is off or the preset is
+  in screen/keying.json (docs/milkdrop-design.md, "Over the camera").
 - **While the backdrop is on, the frame is opaque.** The window and Syphon both show the composite, and the Syphon
   alpha pass is skipped. In OBS: hide the camera source (Allow Transparency no longer matters).
 - The mix happens on the stored (sRGB-encoded) values, straight alpha, like OBS's default compositing.

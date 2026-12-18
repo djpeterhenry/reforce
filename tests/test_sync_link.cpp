@@ -23,6 +23,17 @@ TEST_CASE("link: boundary crossings for beats and bars") {
     CHECK_FALSE(crossedBoundary(1.0, 2.0, 0.0));
 }
 
+TEST_CASE("link: every n bars of the phrase") {
+    // Into bar 5 of a phrase (index 4): a 4-bar line, not an 8-bar one; into bar 9 (index 8): both.
+    CHECK(crossedPhraseBars(19.98, 20.01, 4, 4));
+    CHECK_FALSE(crossedPhraseBars(19.98, 20.01, 4, 8));
+    CHECK(crossedPhraseBars(23.98, 24.01, 8, 8));
+    CHECK(crossedPhraseBars(15.98, 16.01, 0, 8));    // the phrase start is a line
+    CHECK_FALSE(crossedPhraseBars(20.98, 21.01, 5, 4));  // bar 6: no line
+    CHECK_FALSE(crossedPhraseBars(20.2, 20.6, 4, 4));    // inside the bar: no crossing
+    CHECK_FALSE(crossedPhraseBars(19.98, 20.01, 4, 0));
+}
+
 TEST_CASE("link: beats to seconds") {
     CHECK(beatsToSeconds(4, 120) == doctest::Approx(2.0));
     CHECK(beatsToSeconds(8, 0) == 0.0);

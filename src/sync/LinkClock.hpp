@@ -55,6 +55,13 @@ inline bool crossedBoundary(double prevBeat, double beat, double unit) {
     return std::floor(beat / unit) > std::floor(prevBeat / unit);
 }
 
+// A line every `n` bars counted from the phrase start (bars 1, 1+n, 1+2n, ... of each phrase; a phrase whose length
+// is not a multiple of n gets a shorter last stretch): a bar boundary between prevBar and bar (running bar counts) that
+// lands on `barInPhrase` (0-based, the bar after the step) divisible by n.
+inline bool crossedPhraseBars(double prevBar, double bar, int barInPhrase, int n) {
+    return n > 0 && barInPhrase >= 0 && barInPhrase % n == 0 && crossedBoundary(prevBar, bar, 1.0);
+}
+
 // Seconds for a length in beats at `bpm` (0 when bpm is unknown).
 inline double beatsToSeconds(double beats, double bpm) { return bpm > 0.0 ? beats * 60.0 / bpm : 0.0; }
 

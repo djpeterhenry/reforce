@@ -1647,6 +1647,7 @@
       bits.push(folder(p.rel) || '(top)');
       if (p.verdict && p.verdict !== 'pass') bits.push(`screening: ${p.verdict}`);
       if (p.warnings) bits.push(p.warnings.replace(/,/g, ', '));
+      if (p.noKey) bits.push('no camera key');
       sub.textContent = bits.join(' · ');
       tx.append(nm, sub);
       const mark = document.createElement('span');
@@ -1691,7 +1692,7 @@
         const r = await fetch(api('/api/milkdrop/presets'));
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-        presets = (j.presets || []).map(([rel, verdict, warnings, decision, thumb, tier, source]) => ({ rel, verdict, warnings, decision, thumb, tier, source }));
+        presets = (j.presets || []).map(([rel, verdict, warnings, decision, thumb, tier, source, noKey]) => ({ rel, verdict, warnings, decision, thumb, tier, source, noKey }));
         if (shuffleKey.length !== presets.length) reshuffle();
       } catch (e) { toast(`Presets: ${e.message || 'not connected to reforce'}`); }
       loading = false;
@@ -1806,6 +1807,21 @@
     $('#mdPlay').addEventListener('click', mdPlay);
     $('#mdName').addEventListener('keydown', (e) => { if (e.key === 'Enter') mdPlay(); });
     setupMilkBrowser(milk);
+    $('#mdNoKey').addEventListener('change', async (e) => {
+      const rel = (lastMilk && lastMilk.rel) || '';
+      if (!rel) { e.target.checked = false; return; }
+      mdNoKeyBusy = true;
+      try {
+        const r = await fetch(api('/api/milkdrop/keying'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel, key: !e.target.checked }),
+        });
+        if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).error || m; } catch { /* */ } toast(m); }
+      } catch { toast('Not connected to reforce'); }
+      mdNoKeyBusy = false;
+      $('#mdKeyMore').open = false;  // edited on purpose: closed again
+    });
     const mdSlider = (id, op, fmt) => {
       const input = $('#' + id);
       const label = $('#' + id + 'Val');
@@ -1821,7 +1837,7 @@
     const fmtBeats = (b) => (b > 0 ? `${b} beat${b === 1 ? '' : 's'}` : 'off (seconds)');
     mdSlider('mdFadeBeats', 'fadebeats', fmtBeats);
     rememberOpen($('#mdChoices'), 'reforce.milkChoicesOpen');
-    for (const [id, op] of [['mdPick', 'pick'], ['mdSync', 'sync'], ['mdManualSync', 'manualsync'], ['mdOnDrop', 'ondrop'], ['mdTransition', 'transition'], ['mdHue', 'hue'], ['mdHalfPixel', 'halfpixel'],
+    for (const [id, op] of [['mdPick', 'pick'], ['mdSync', 'sync'], ['mdManualSync', 'manualsync'], ['mdOnDrop', 'ondrop'], ['mdTransition', 'transition'], ['mdKey', 'key'], ['mdBody', 'body'], ['mdHue', 'hue'], ['mdHalfPixel', 'halfpixel'],
                             ['mdBlurRange', 'blurrange'], ['mdPrecision', 'precision'], ['mdWaveAlpha', 'wavealpha'],
                             ['mdNoiseVol', 'noisevol'], ['mdWrap', 'wrap'],
                             ['mdDots', 'dots'], ['mdVectors', 'vectors'], ['mdWaveModes', 'wavemodes'], ['mdMath', 'math'], ['mdClock', 'clock'],
@@ -2029,8 +2045,10 @@
     drawLightsPreview(L);
   }
 
+  let lastMilk = null, mdNoKeyBusy = false;
   function updateMilk(m) {
     if (!m) return;
+    lastMilk = m;
     const status = !m.available ? 'unavailable' : m.loading ? 'loading…' : m.crossfade >= 0 ? 'crossfade' : m.on ? 'on' : 'off';
     setText($('#mdStatus'), status);
     $('#mdStatus').className = 'chip status' + (m.on ? ' on' : '');
@@ -2061,6 +2079,15 @@
     pickVal('mdManualSync', m.manualSync);
     pickVal('mdOnDrop', m.onDrop);
     pickVal('mdTransition', m.transition);
+    pickVal('mdKey', m.key);
+    pickVal('mdBody', m.body);
+    {
+      const nk = $('#mdNoKey');
+      nk.disabled = !m.rel;
+      if (!mdNoKeyBusy) nk.checked = !!m.noKey;
+      nk.closest('label').classList.toggle('dim', m.key === 'off');
+      setText($('#mdKeyState'), !m.rel ? '–' : m.key === 'off' ? 'solid (key off for all)' : m.noKey ? 'solid (no camera key)' : 'keyed');
+    }
     pickVal('mdHue', m.hue);
     pickVal('mdHalfPixel', m.halfPixel ? 'on' : 'off');
     pickVal('mdBlurRange', m.blurRange);

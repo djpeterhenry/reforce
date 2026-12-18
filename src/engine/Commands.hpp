@@ -62,7 +62,10 @@ enum class CommandType {
     //   and the choices where MilkDrop, projectM and reforce differ: hue fshader|full, halfpixel on|off,
     //   blurrange spread|flat, precision 8bit|16bit, wavealpha milkdrop|projectm, noisevol milkdrop|projectm,
     //   wrap milkdrop|projectm, dots milkdrop|projectm, vectors milkdrop|projectm, math fast|exact, clock global|preset,
-    //   audio, code, decay, mesh, edges, waves, colors, vol milkdrop|projectm (saved: reforce.MilkDrop.*).
+    //   audio, code, decay, mesh, edges, waves, colors, vol milkdrop|projectm (saved: reforce.MilkDrop.*),
+    //   key on|off (MilkDrop keyed over the camera backdrop and in the Syphon alpha), keying on|off:NAME (one preset
+    //   keyed again or kept solid, already saved to keying.json by the web server), body white|wave|off (the tracked
+    //   silhouette and hand trails painted into MilkDrop's picture).
     MilkDrop,
 };
 
@@ -309,6 +312,9 @@ struct MilkState {
     double crossfade = -1;      // 0..1 while a crossfade runs, else -1
     double opacity = 1, fade = 2.5, autoSeconds = 0, fadeBeats = 4;
     std::string sync = "phrase", manualSync = "beat", onDrop = "switch", transition = "melt";
+    std::string key = "on", body = "white";  // reforce.MilkDrop.Key, .Body
+    std::string rel;            // the preset shown, below the presets folder ("" = none)
+    bool noKey = false;         // ... kept out of the key (keying.json)
     double nextIn = -1;         // seconds to the next auto switch (-1 = none)
     int presets = -1;           // presets found (-1 = not scanned yet)
     std::string dir;            // the presets folder

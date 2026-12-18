@@ -151,6 +151,9 @@ struct FrameOut {
     std::array<float, 8> audio{1, 1, 1, 1, 1, 1, 1, 1};  // bass, mid, treb, vol, then the _att four
     std::array<float, 3> blurMin{0, 0, 0}, blurMax{1, 1, 1};
     float blur1EdgeDarken = 0.25f;
+    // The main wave's color this frame (wave_r/g/b after the per-frame code, clamped, maximized when the preset says
+    // so), drawn or not: what reforce paints the tracked body in (MilkDrop.Body wave).
+    std::array<float, 3> waveColor{1, 1, 1};
 };
 
 // The preset's starting values (the file's base values over MilkDrop's defaults).

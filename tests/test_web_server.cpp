@@ -608,5 +608,25 @@ TEST_CASE("web server: MilkDrop preset browser lists, serves thumbnails, saves p
     CHECK(queue.drain()[0].arg == "clear:A/one");
     v = json::parse(cli.Get("/api/milkdrop/presets")->body);
     CHECK(v->get("presets")->array[0].array[3].str.empty());
+    CHECK_FALSE(v->get("presets")->array[0].array[7].b);
+
+    // No camera key for one preset (screen/keying.json)
+    res = cli.Post("/api/milkdrop/keying", R"({"rel":"A/one","key":false})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    cmds = queue.drain();
+    REQUIRE(cmds.size() == 1);
+    CHECK(cmds[0].text == "keying");
+    CHECK(cmds[0].arg == "off:A/one");
+    v = json::parse(cli.Get("/api/milkdrop/presets")->body);
+    CHECK(v->get("presets")->array[0].array[7].b);
+    res = cli.Post("/api/milkdrop/keying", R"({"rel":"A/one","key":"no"})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 400);
+    res = cli.Post("/api/milkdrop/keying", R"({"rel":"A/one","key":true})", "application/json");
+    REQUIRE(res);
+    CHECK(queue.drain()[0].arg == "on:A/one");
+    v = json::parse(cli.Get("/api/milkdrop/presets")->body);
+    CHECK_FALSE(v->get("presets")->array[0].array[7].b);
     fs::remove_all(dir);
 }

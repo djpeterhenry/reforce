@@ -534,6 +534,8 @@ MilkLayer::Options Visualizer::milkOptions() const {
     o.fadeBeats = p.milkFadeBeats;
     o.dropSwitch = p.milkOnDrop == "switch";
     o.melt = p.milkTransition == "melt";
+    o.key = p.milkKey == "on";
+    o.body = p.milkBody;
     o.pick = p.milkPick;
     o.presetClock = p.milkClock == "preset";
     o.fullHue = p.milkHue == "full";
@@ -594,6 +596,9 @@ std::string Visualizer::handleMilkDrop(const engine::Command& c, double t) {
         if (c.text == "fadebeats") { p.milkFadeBeats = v; return {}; }
         if (c.text == "ondrop") { p.milkOnDrop = c.arg; return {}; }
         if (c.text == "transition") { p.milkTransition = c.arg; return {}; }
+        if (c.text == "key") { p.milkKey = c.arg; return {}; }
+        if (c.text == "body") { p.milkBody = c.arg; return {}; }
+        if (c.text == "keying") return {};  // the layer's scan reads keying.json
         if (c.text == "pick") { p.milkPick = c.arg; return {}; }
         if (c.text == "clock") { p.milkClock = c.arg; return {}; }
         if (c.text == "hue") { p.milkHue = c.arg; return {}; }
@@ -639,6 +644,8 @@ void Visualizer::milkState(engine::MilkState& s, double t) const {
     s.fadeBeats = o.fadeBeats;
     s.onDrop = o.dropSwitch ? "switch" : "none";
     s.transition = o.melt ? "melt" : "fade";
+    s.key = o.key ? "on" : "off";
+    s.body = o.body;
     s.pick = o.pick;
     s.clock = o.presetClock ? "preset" : "global";
     s.hue = o.fullHue ? "full" : "fshader";
@@ -844,9 +851,35 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
             g.quantum = ps.quantum;
             g.phraseOn = ps.on;
             g.bar = ps.bar;
+            g.barInPhrase = ps.barInPhrase;
             g.phrase = ps.phrase;
             g.drop = std::exchange(milkDropPending_, false);
             milk_->setGrid(g);
+        }
+        {  // the tracked body (docs/body.md): the silhouette as Body.Burn draws it, and this step's hand trail lines
+            render::MilkPipeline::BodyPaint b;
+            engine::UvTransform uv;
+            if (tracker_ && backdropUv(uv)) {
+                b.scale[0] = uv.scale[0];
+                b.scale[1] = uv.scale[1];
+                b.offset[0] = uv.offset[0];
+                b.offset[1] = uv.offset[1];
+                b.mirror = bdMirror_;
+                b.aspect = float(double(opts_.width) / double(std::max(1u, opts_.height)));
+                if (body_.burn != engine::BodyBurn::Off && maskCur_ >= 0) {
+                    b.mask = maskTex_[std::size_t(maskCur_)];
+                    b.prevMask = maskPrev_ >= 0 ? maskTex_[std::size_t(maskPrev_)] : nullptr;
+                    b.mode = int(body_.burn);
+                    b.amount = float(body_.burnAmount);
+                }
+                const float W = float(opts_.width), H = float(std::max(1u, opts_.height));
+                for (const auto& l : handLines_) {
+                    if (b.segments >= render::MilkPipeline::BodyPaint::kMaxSegments) break;
+                    b.seg[std::size_t(b.segments++)] = {l.ax / W, l.ay / H, l.bx / W, l.by / H, std::fabs(l.radius) / H,
+                                                        std::max(l.penA, l.penB)};
+                }
+            }
+            milk_->setBody(b);
         }
         milk_->step(cmd, t, audio);
         // The melt back: while MilkDrop fades out, its picture flows into the trail buffer the next step reads.

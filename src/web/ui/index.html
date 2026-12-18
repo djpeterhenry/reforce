@@ -260,10 +260,16 @@
         <button id="mdRandom" title="A random preset">Random</button>
         <button id="mdOff" title="Fade MilkDrop out">Off</button>
       </div>
+      <details class="dn-more" id="mdKeyMore">
+        <summary title="Keep the preset showing solid over the camera (closed by default, so it is not clicked by accident; it closes again after a change)">Camera key for this preset: <span id="mdKeyState">–</span></summary>
+        <div class="row"><label class="beatsync" title="Keep this preset solid over the camera backdrop (and in OBS's Syphon alpha) even with Camera key on: for presets whose dark parts should not let the camera through. Saved in the presets folder (screen/keying.json)"><input type="checkbox" id="mdNoKey"> No camera key for this preset</label></div>
+      </details>
       <div class="settings vsettings md-show">
+        <label class="field" title="A new preset every so often: once this time has passed, on the next &quot;Auto lands on&quot; line (a phrase start by default). Off at the left end. Saved (reforce.MilkDrop.Auto)"><span>Auto <em id="mdAutoVal"></em></span>
+          <input type="range" id="mdAuto" min="0" max="120" step="5" aria-label="Auto switch seconds"></label>
         <label class="field" title="The slideshow brings MilkDrop in about this often (give or take a quarter), on a phrase start, melting over G-Force; G-Force keeps running underneath. Only your passes play, and only once you have passed 10. It waits while an object or movie is up, and while MilkDrop is on the slideshow starts nothing but dancers. Off at the left end. Saved (reforce.MilkDrop.Slideshow.Interval)"><span>Slideshow every <em id="mdEveryVal"></em></span>
           <input type="range" id="mdEvery" min="0" max="1200" step="30" aria-label="MilkDrop slideshow interval"></label>
-        <label class="field" title="How long MilkDrop stays when the slideshow brings it in (it goes off on the next phrase start after). A new preset every Auto seconds, or every 30 s with Auto off. Saved (reforce.MilkDrop.Slideshow.Duration)"><span>for <em id="mdForVal"></em></span>
+        <label class="field" title="How long MilkDrop stays when the slideshow brings it in (it goes off on the next phrase start after). A new preset every Auto seconds; with Auto off, one preset for the whole stretch. Saved (reforce.MilkDrop.Slideshow.Duration)"><span>for <em id="mdForVal"></em></span>
           <input type="range" id="mdFor" min="30" max="600" step="15" aria-label="MilkDrop slideshow duration"></label>
       </div>
       <div class="vmeta" id="mdShowMeta"></div>
@@ -302,7 +308,7 @@
         <div class="vmeta" id="mdbHelp">In the list: ↑ ↓ (or J K) move, P pass, F fail, 0 clear, Enter show.</div>
       </details>
       <details class="dn-more" id="mdSettings">
-        <summary title="Opacity, crossfades, Auto, when switches land, what Next / Random / Auto pick from, and the MilkDrop vs projectM choices">Settings</summary>
+        <summary title="Opacity, crossfades, when switches land, what Next / Random / Auto pick from, and the MilkDrop vs projectM choices">Settings</summary>
       <div class="settings vsettings">
         <label class="field"><span>Opacity <em id="mdOpacityVal"></em></span>
           <input type="range" id="mdOpacity" min="0" max="1" step="0.01" aria-label="Opacity"></label>
@@ -310,16 +316,18 @@
           <input type="range" id="mdFadeBeats" min="0" max="16" step="1" aria-label="Crossfade beats"></label>
         <label class="field" title="Crossfade length without a beat (or with Crossfade beats at 0)"><span>Crossfade <em id="mdFadeSecVal"></em></span>
           <input type="range" id="mdFadeSec" min="0" max="10" step="0.1" aria-label="Crossfade seconds"></label>
-        <label class="field" title="A random preset every so often (off at the left end)"><span>Auto <em id="mdAutoVal"></em></span>
-          <input type="range" id="mdAuto" min="0" max="300" step="5" aria-label="Auto switch seconds"></label>
-        <label class="field" title="When Auto switches: once the Auto time has passed, on the next beat, bar or phrase start (phrases: the Rhythm card's phrase clock, rekordbox deck starts). The next preset is loaded ahead so it lands on the line. Without a beat: at once. Saved (reforce.MilkDrop.Sync)"><span>Auto lands on</span>
-          <select id="mdSync"><option value="phrase">phrase start</option><option value="bar">bar</option><option value="beat">beat</option><option value="time">any time</option></select></label>
+        <label class="field" title="When Auto switches: once the Auto time has passed, on the next beat, bar, 4- or 8-bar line counted from the phrase start (bars 1, 5, 9, 13 or bars 1, 9 of a 16-bar phrase), or phrase start (phrases: the Rhythm card's phrase clock, rekordbox deck starts). The next preset is loaded ahead so it lands on the line. Without a beat: at once. Saved (reforce.MilkDrop.Sync)"><span>Auto lands on</span>
+          <select id="mdSync"><option value="phrase">phrase start</option><option value="8bars">8 bars of the phrase</option><option value="4bars">4 bars of the phrase</option><option value="bar">bar</option><option value="beat">beat</option><option value="time">any time</option></select></label>
         <label class="field" title="Next, Prev, Random and Play wait for the next beat or bar (once the preset is loaded). Saved (reforce.MilkDrop.ManualSync)"><span>Picks by hand land on</span>
           <select id="mdManualSync"><option value="beat">beat</option><option value="bar">bar</option><option value="now">at once</option></select></label>
         <label class="field" title="With Auto on, a drop (the Rhythm card's, heard or tapped) switches to the next preset at once with a short crossfade. Saved (reforce.MilkDrop.OnDrop)"><span>On a drop</span>
           <select id="mdOnDrop"><option value="switch">switch preset</option><option value="none">nothing</option></select></label>
         <label class="field" title="Fading MilkDrop on and off over reforce. Melt: coming on, reforce's picture keeps flowing into the preset while it fades in, so the preset's motion takes reforce's picture over; going off, MilkDrop's shapes flow into reforce's trails and reforce's motion carries them away in its own colors. Fade: a plain crossfade. Saved (reforce.MilkDrop.Transition)"><span>On / off</span>
           <select id="mdTransition"><option value="melt">melt</option><option value="fade">fade</option></select></label>
+        <label class="field" title="Over the camera backdrop (and in OBS's Syphon alpha): keyed lets MilkDrop's black show the camera, as G-Force's does (the backdrop card's key similarity and smoothness); solid covers the camera wherever MilkDrop is on. Single presets can stay solid with &quot;No camera key for this preset&quot;. Saved (reforce.MilkDrop.Key)"><span>Camera key</span>
+          <select id="mdKey"><option value="on">keyed (black shows the camera)</option><option value="off">solid</option></select></label>
+        <label class="field" title="The Body tracking card's silhouette in visuals (fill, outline or motion, and its amount) and hand trails, painted into MilkDrop's picture each frame so the preset's motion carries them, like G-Force's flow does. White, or the preset's main wave color (the color its waveform has this frame). Saved (reforce.MilkDrop.Body)"><span>Body in MilkDrop</span>
+          <select id="mdBody"><option value="white">white</option><option value="wave">preset's wave color</option><option value="off">off</option></select></label>
         <label class="field" title="What Next, Prev, Random and Auto pick from. My passes: only the presets you passed in Browse and review (until you have passed one: as screened presets). Screened presets: the ones the screening passed, plus yours, less the ones you failed. All presets: every one. Play by name always finds any preset. Saved (reforce.MilkDrop.Pick)"><span>Pick from</span>
           <select id="mdPick"><option value="mine">my passes</option><option value="passed">screened presets</option><option value="all">all presets</option></select></label>
       </div>

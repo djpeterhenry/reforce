@@ -92,6 +92,51 @@ fragment float4 milk_mix_in_fs(FsOut in [[stage_in]], texture2d<float> src [[tex
     return float4(src.sample(sClamp, in.uv).rgb, weight);
 }
 
+// The tracked body painted into the feedback picture the next frame warps (docs/body.md, MilkDrop.Body): the
+// silhouette as reforce.Body.Burn draws it into G-Force's trails (fill, outline, motion: body_burn_fs) and the hand
+// trails as round-capped lines, mixed towards `color` by their coverage.
+struct BodyU {
+    float2 scale; float2 offset;   // picture uv -> camera / mask uv (the backdrop's fit)
+    int mirror; int mode; float amount; float aspect;  // aspect: the output's width / height
+    float2 texel;                  // one mask texel in uv
+    float aa; int segments;        // aa: one canvas pixel in height units
+    float4 color;
+    float4 seg[8];                 // per hand line: (ax, ay, bx, by), then (radius, pen, 0, 0); x in height units
+};
+
+fragment float4 milk_body_fs(FsOut in [[stage_in]], texture2d<float> mask [[texture(0)]],
+                             texture2d<float> prev [[texture(1)]], constant BodyU& U [[buffer(0)]]) {
+    float x = 0.0f;
+    if (U.mode > 0) {
+        float2 uv = in.uv;
+        if (U.mirror != 0) uv.x = 1.0f - uv.x;
+        const float2 s = uv * U.scale + U.offset;
+        if (all(s >= 0.0f) && all(s <= 1.0f)) {
+            const float m = mask.sample(sClamp, s).r;
+            x = m;
+            if (U.mode == 2) {
+                const float2 t = U.texel * 1.5f;
+                const float gx = mask.sample(sClamp, s + float2(t.x, 0)).r - mask.sample(sClamp, s - float2(t.x, 0)).r;
+                const float gy = mask.sample(sClamp, s + float2(0, t.y)).r - mask.sample(sClamp, s - float2(0, t.y)).r;
+                x = saturate(length(float2(gx, gy)) * 1.5f);
+            } else if (U.mode == 3) {
+                x = saturate(abs(m - prev.sample(sClamp, s).r) * 3.0f);
+            }
+            x = saturate(U.amount * x);
+        }
+    }
+    const float2 p = float2(in.uv.x * U.aspect, in.uv.y);
+    for (int i = 0; i < U.segments; ++i) {
+        const float2 a = U.seg[2 * i].xy, b = U.seg[2 * i].zw;
+        const float2 ab = b - a;
+        const float h = saturate(dot(p - a, ab) / max(dot(ab, ab), 1e-12f));
+        const float d = length(p - a - ab * h);
+        const float cov = saturate((U.seg[2 * i + 1].x - d) / U.aa + 0.5f);
+        x = max(x, cov * U.seg[2 * i + 1].y);
+    }
+    return float4(U.color.rgb, x);
+}
+
 struct CompU {
     float4 a;          // gamma, echo zoom, echo alpha, echo orientation
     uint4 f;           // brighten, darken, solarize, invert
@@ -462,6 +507,7 @@ MilkPipeline::MilkPipeline(MTL::Device* device, std::uint32_t width, std::uint32
         compPso_ = makePso(device, lib, "milk composite", "milk_fs_vs", "milk_comp_fs", MTL::PixelFormatBGRA8Unorm, 0);
         copyPso_ = makePso(device, lib, "milk seed", "milk_fs_vs", "milk_copy_fs", fmt, 0);
         mixInPso_ = makePso(device, lib, "milk mix in", "milk_fs_vs", "milk_mix_in_fs", fmt, 1);
+        bodyPso_ = makePso(device, lib, "milk body", "milk_fs_vs", "milk_body_fs", fmt, 1);
         blurPso_[0] = makePso(device, lib, "milk blur (horizontal)", "milk_fs_vs", "milk_blur_h_fs", fmt, 0);
         blurPso_[1] = makePso(device, lib, "milk blur (vertical)", "milk_fs_vs", "milk_blur_v_fs", fmt, 0);
         shaderVs_ = loadFunction(lib, "milk_shader_vs");
@@ -547,6 +593,7 @@ MilkPipeline::~MilkPipeline() {
     if (compPso_) compPso_->release();
     if (copyPso_) copyPso_->release();
     if (mixInPso_) mixInPso_->release();
+    if (bodyPso_) bodyPso_->release();
     for (auto* p : blurPso_) if (p) p->release();
     if (shaderVs_) shaderVs_->release();
 }
@@ -747,6 +794,61 @@ void MilkPipeline::mixIn(MTL::CommandBuffer* cmd, MTL::Texture* image, float wei
     enc->endEncoding();
 }
 
+void MilkPipeline::paintBody(MTL::CommandBuffer* cmd, const BodyPaint& b, const std::array<float, 3>& color) {
+    paintBodyInto(cmd, feed_[cur_], b, color);
+}
+
+void MilkPipeline::paintBodyInto(MTL::CommandBuffer* cmd, MTL::Texture* target, const BodyPaint& b,
+                                 const std::array<float, 3>& color) {
+    const bool burn = b.mask && b.mode > 0 && b.amount > 0;
+    const int segs = std::clamp(b.segments, 0, BodyPaint::kMaxSegments);
+    if ((!burn && segs == 0) || !bodyPso_) return;
+    struct {
+        float scale[2], offset[2];
+        int32_t mirror, mode;
+        float amount, aspect;
+        float texel[2];
+        float aa;
+        int32_t segments;
+        float color[4];
+        float seg[8][4];
+    } u{};
+    u.scale[0] = b.scale[0];
+    u.scale[1] = b.scale[1];
+    u.offset[0] = b.offset[0];
+    u.offset[1] = b.offset[1];
+    u.mirror = b.mirror ? 1 : 0;
+    u.mode = burn ? b.mode : 0;
+    u.amount = b.amount;
+    u.aspect = b.aspect > 0 ? b.aspect : float(width_) / float(height_);
+    if (b.mask) {
+        u.texel[0] = 1.0f / float(b.mask->width());
+        u.texel[1] = 1.0f / float(b.mask->height());
+    }
+    u.aa = 1.0f / float(height_);
+    u.segments = segs;
+    u.color[0] = color[0];
+    u.color[1] = color[1];
+    u.color[2] = color[2];
+    u.color[3] = 1.0f;
+    for (int i = 0; i < segs; ++i) {
+        const auto& g = b.seg[std::size_t(i)];
+        u.seg[2 * i][0] = g[0] * u.aspect;
+        u.seg[2 * i][1] = g[1];
+        u.seg[2 * i][2] = g[2] * u.aspect;
+        u.seg[2 * i][3] = g[3];
+        u.seg[2 * i + 1][0] = g[4];
+        u.seg[2 * i + 1][1] = g[5];
+    }
+    MTL::RenderCommandEncoder* enc = pass(cmd, target, MTL::LoadActionLoad, "milk body");
+    enc->setRenderPipelineState(bodyPso_);
+    enc->setFragmentTexture(b.mask ? b.mask : blank_, 0);
+    enc->setFragmentTexture(b.prevMask ? b.prevMask : (b.mask ? b.mask : blank_), 1);
+    enc->setFragmentBytes(&u, sizeof(u), 0);
+    enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
+    enc->endEncoding();
+}
+
 void MilkPipeline::seed(MTL::CommandBuffer* cmd, MTL::Texture* image) {
     if (!image) return;
     MTL::RenderCommandEncoder* enc = pass(cmd, feed_[cur_], MTL::LoadActionDontCare, "milk seed");
@@ -874,7 +976,7 @@ void MilkPipeline::setOptions(const Options& o) {
 }
 
 void MilkPipeline::encode(MTL::CommandBuffer* cmd, const milk::FrameOut& f, MTL::Texture* output,
-                          const MilkShaders* shaders) {
+                          const MilkShaders* shaders, const BodyPaint* body, const std::array<float, 3>& bodyColor) {
     if (!blursCleared_) clearBlurs(cmd);
     MTL::Buffer* ring = ring_[slot_];
     slot_ = (slot_ + 1) % 3;
@@ -1080,6 +1182,9 @@ void MilkPipeline::encode(MTL::CommandBuffer* cmd, const milk::FrameOut& f, MTL:
     // 4. shapes, waves, darken center, borders
     drawList(enc, f.draws, prev);
     enc->endEncoding();
+    // The tracked body after this frame's warp (as G-Force burns it after its step): the composite shows it where the
+    // camera has it, and the next frames' warps carry it away.
+    if (body) paintBodyInto(cmd, next, *body, bodyColor);
     cur_ = 1 - cur_;
 
     // 5. composite

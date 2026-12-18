@@ -368,10 +368,12 @@ void Settings::apply(const PrefsTable& t) {
         milkDots = oneOf("reforce.MilkDrop.Dots", milkDots, {"milkdrop", "projectm"});
         milkVectors = oneOf("reforce.MilkDrop.Vectors", milkVectors, {"fixed", "milkdrop", "projectm"});
         milkWaveModes = oneOf("reforce.MilkDrop.WaveModes", milkWaveModes, {"bright", "dimmed"});
-        milkSync = oneOf("reforce.MilkDrop.Sync", milkSync, {"time", "beat", "bar", "phrase"});
+        milkSync = oneOf("reforce.MilkDrop.Sync", milkSync, {"time", "beat", "bar", "4bars", "8bars", "phrase"});
         milkManualSync = oneOf("reforce.MilkDrop.ManualSync", milkManualSync, {"now", "beat", "bar"});
         milkOnDrop = oneOf("reforce.MilkDrop.OnDrop", milkOnDrop, {"none", "switch"});
         milkTransition = oneOf("reforce.MilkDrop.Transition", milkTransition, {"melt", "fade"});
+        milkKey = oneOf("reforce.MilkDrop.Key", milkKey, {"on", "off"});
+        milkBody = oneOf("reforce.MilkDrop.Body", milkBody, {"white", "wave", "off"});
         milkMath = oneOf("reforce.MilkDrop.Math", milkMath, {"fast", "exact"});
         milkClock = oneOf("reforce.MilkDrop.Clock", milkClock, {"global", "preset"});
         milkAudio = oneOf("reforce.MilkDrop.Audio", milkAudio, {"fixed", "milkdrop", "projectm"});

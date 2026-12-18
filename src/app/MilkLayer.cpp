@@ -107,6 +107,7 @@ std::vector<MilkLayer::Entry> MilkLayer::scan(const std::filesystem::path& dir) 
         e.rel = std::move(p.rel);
         e.verdict = std::move(p.verdict);
         e.decision = std::move(p.decision);
+        e.noKey = p.noKey;
         list.push_back(std::move(e));
     }
     return list;
@@ -213,6 +214,14 @@ std::string MilkLayer::command(const std::string& op, const std::string& arg, do
         opts_.melt = arg == "melt";
         return {};
     }
+    if (op == "key") {
+        opts_.key = arg == "on";
+        return {};
+    }
+    if (op == "body") {
+        opts_.body = arg;
+        return {};
+    }
     if (op == "clock") {
         opts_.presetClock = arg == "preset";
         return {};
@@ -278,6 +287,19 @@ std::string MilkLayer::command(const std::string& op, const std::string& arg, do
             }
         return "milkdrop: no preset \"" + rel + "\"";
     }
+    if (op == "keying") {  // saved by the web server already (engine::setMilkKeying)
+        const auto colon = arg.find(':');
+        const bool keyed = arg.substr(0, colon) == "on";
+        const std::string rel = colon == std::string::npos ? std::string() : arg.substr(colon + 1);
+        if (!scanned_) return {};  // the scan reads the file
+        const std::string want = lower(rel);
+        for (auto& e : presets_)
+            if (lower(e.rel) == want) {
+                e.noKey = !keyed;
+                return {};
+            }
+        return "milkdrop: no preset \"" + rel + "\"";
+    }
     if (op == "rescan") {
         if (scanJob_.valid()) return "milkdrop: the presets folder is being read already";
         scanned_ = false;
@@ -326,6 +348,11 @@ bool MilkLayer::crossed(const std::string& unit) const {
     const bool phrases = grid_.phraseOn && gridPrev_.phraseOn;
     if (unit == "beat") return sync::crossedBoundary(gridPrev_.beat, grid_.beat, 1.0);
     if (unit == "phrase" && phrases) return sync::crossedBoundary(gridPrev_.phrase, grid_.phrase, 1.0);
+    if (unit == "4bars" || unit == "8bars") {
+        const int n = unit == "4bars" ? 4 : 8;
+        if (phrases) return sync::crossedPhraseBars(gridPrev_.bar, grid_.bar, grid_.barInPhrase, n);
+        return sync::crossedBoundary(gridPrev_.beat, grid_.beat, std::max(1.0, grid_.quantum) * n);
+    }
     if (phrases) return sync::crossedBoundary(gridPrev_.bar, grid_.bar, 1.0);  // bar (or phrase without phrases)
     return sync::crossedBoundary(gridPrev_.beat, grid_.beat, std::max(1.0, grid_.quantum));
 }
@@ -522,7 +549,10 @@ void MilkLayer::runDeck(MTL::CommandBuffer* cmd, Deck& d, double t, double fps) 
     d.preset->frame(in, out_);
     cpuMs_ += msSince(c0);
     const auto e0 = Clock::now();
-    d.pipe->encode(cmd, out_, d.out, d.shaders.get());
+    // The tracked body, after this frame's warp so it lines up with the camera (the preset's color: this frame's).
+    const bool body = opts_.body != "off";
+    d.pipe->encode(cmd, out_, d.out, d.shaders.get(), body ? &body_ : nullptr,
+                   opts_.body == "wave" ? out_.waveColor : std::array<float, 3>{1, 1, 1});
     encodeMs_ += msSince(e0);
 }
 
@@ -661,7 +691,9 @@ void MilkLayer::composite(MTL::CommandBuffer* cmd, MTL::Texture* output, bool tr
     if (fadeStart_ >= 0 && fadeLen_ > 0 && lastT_ >= 0) w = smooth((lastT_ - fadeStart_) / fadeLen_);
     Deck& old = decks_[1 - cur_];
     const bool both = fadeStart_ >= 0 && old.preset && w < 1;
-    mix_->encode(cmd, output, d->out, float(level * w), both ? old.out : nullptr, float(level * (1 - w)), trackAlpha);
+    auto solid = [&](const Deck& k) { return !opts_.key || (k.index < presets_.size() && presets_[k.index].noKey); };
+    mix_->encode(cmd, output, d->out, float(level * w), both ? old.out : nullptr, float(level * (1 - w)), trackAlpha,
+                 solid(*d), both && solid(old));
 }
 
 void MilkLayer::fillState(engine::MilkState& s, double t) const {
@@ -674,7 +706,14 @@ void MilkLayer::fillState(engine::MilkState& s, double t) const {
         const auto slash = rel.rfind('/');
         s.preset = slash == std::string::npos ? rel : rel.substr(slash + 1);
         s.folder = slash == std::string::npos ? std::string() : rel.substr(0, slash);
+        s.rel = rel;
+        s.noKey = presets_[d->index].noKey;
+    } else {
+        s.rel.clear();
+        s.noKey = false;
     }
+    s.key = opts_.key ? "on" : "off";
+    s.body = opts_.body;
     s.loading.clear();
     if (loadingNow_ && loadingIndex_ < presets_.size()) s.loading = presets_[loadingIndex_].rel;
     else if (!queuedName_.empty()) s.loading = queuedName_;

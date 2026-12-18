@@ -26,11 +26,12 @@
 
 #include "milk/MilkAudio.hpp"
 #include "milk/Preset.hpp"
+#include "render/MilkPipeline.hpp"
 
 namespace MTL { class Device; class Texture; class CommandBuffer; }
 namespace reforce::audio { struct AudioFrame; }
 namespace reforce::engine { struct MilkState; }
-namespace reforce::render { class MilkPipeline; class MilkShaders; class MilkMix; }
+namespace reforce::render { class MilkMix; }
 
 namespace reforce::app {
 
@@ -50,6 +51,8 @@ public:
         // `manualSync`: now | beat | bar. Crossfades, and fading the layer on and off, last fadeBeats beats (0: `fade`
         // seconds). dropSwitch: with Auto on, a drop switches at once (a 0.4 s crossfade). Without a confident beat
         // clock nothing waits and fades take `fade` seconds.
+        // (sync also: 4bars | 8bars: every 4 or 8 bars counted from the phrase start; without the phrase clock, every 4
+        // or 8 bars of the beat clock.)
         std::string sync = "phrase", manualSync = "beat";
         double fadeBeats = 4.0;
         bool dropSwitch = true;
@@ -74,6 +77,12 @@ public:
         // Main wave modes 2, 3 and 5 dimmed by canvas size (MilkDrop on a power-of-two canvas, projectM) instead of
         // MilkDrop's default window-size canvas (FrameInput::waveWindowCanvas).
         bool dimmedWaveModes = false;
+        // Over the camera backdrop and in the Syphon alpha: keyed like G-Force (black lets the camera through) or
+        // solid. Presets in keying.json stay solid either way (Entry::noKey).
+        bool key = true;
+        // The tracked body painted into the presets' pictures (setBody): white | wave (the preset's main wave color)
+        // | off.
+        std::string body = "white";
     };
     // Starts the setup (Metal objects, the preset list) on a worker thread; nothing shows until a preset is asked for.
     MilkLayer(MTL::Device* device, Options opts);
@@ -90,9 +99,14 @@ public:
         double beat = 0, bpm = 0, quantum = 4;
         bool phraseOn = false;  // the phrase clock runs
         double bar = 0, phrase = 0;  // running counts aligned to the phrase
+        int barInPhrase = 0;         // 0 .. phrase bars - 1
         bool drop = false;      // a drop happened since the last step
     };
     void setGrid(const Grid& g);
+    // The tracked body for the next step (call before step(); docs/body.md): the silhouette as reforce.Body.Burn and
+    // this step's hand trail lines, painted into each shown preset's picture before it warps (Options::body). Masks
+    // are borrowed for the step.
+    void setBody(const render::MilkPipeline::BodyPaint& b) { body_ = b; }
     // One simulation step: takes finished loads, runs the shown presets' code and encodes their pictures.
     void step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame* audio);
     // The melt back to reforce while the layer fades out: MilkDrop's picture into `intensity` (reforce's trail
@@ -122,6 +136,7 @@ private:
         std::string verdict;  // the screening's ("" = not screened)
         std::string decision;  // Peter's: keep (passed) / reject (failed) / ""
         bool pickable = true;  // engine::milkPickable under opts_.pick
+        bool noKey = false;    // solid over the camera (keying.json)
     };
     struct Loaded {
         std::size_t index = 0;
@@ -152,8 +167,9 @@ private:
     // The next pickable preset after (+1) or before (-1) `at` in folder order.
     std::size_t step(std::size_t at, int dir) const;
     bool pickable(std::size_t i) const { return directed_ ? presets_[i].decision == "keep" : presets_[i].pickable; }
-    // Auto's interval: the setting, or every 30 s in a Director stretch when Auto is off (Peter 2026-12-17).
-    double autoSeconds() const { return opts_.autoSeconds > 0 ? opts_.autoSeconds : directed_ ? 30.0 : 0.0; }
+    // Auto's interval: the setting, in a Director stretch too (off: one preset for the stretch; Peter 2026-12-17, in
+    // place of his earlier every 30 s with Auto off).
+    double autoSeconds() const { return opts_.autoSeconds; }
     void countPickable();  // screened_, mineCount_, each preset's pickable and pickableCount_
     void requestRandom();
     void requestStandby();  // a random preset loaded ahead for the next auto (or drop) switch
@@ -193,6 +209,7 @@ private:
     bool queuedStandby_ = false, loadStandby_ = false, readyStandby_ = false;  // ... a standby (auto) pick
     bool queuedQuick_ = false, loadQuick_ = false, readyQuick_ = false;        // ... a review pick (no wait)
     Grid grid_, gridPrev_;
+    render::MilkPipeline::BodyPaint body_;
     bool gridValid_ = false;
     bool meltInDone_ = false;
     double stepDt_ = 1.0 / 60.0;  // reforce's picture went into the preset's feedback in this step

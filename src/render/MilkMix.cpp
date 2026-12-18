@@ -26,15 +26,16 @@ vertex FullOut mm_full_vs(uint vid [[vertex_id]]) {
     return o;
 }
 
-struct MU { float wa; float wb; };
+struct MU { float wa; float wb; float sa; float sb; };
 
-// Premultiplied: blended One / OneMinusSourceAlpha, so the frame keeps 1 - (wa + wb).
+// Premultiplied: blended One / OneMinusBlendAlpha (the blend color's alpha is wa + wb), so the frame keeps
+// 1 - (wa + wb) of its color and its alpha; the alpha adds the solid pictures' weights (sa, sb: 1 solid, 0 keyed).
 fragment float4 mm_fs(FullOut in [[stage_in]], constant MU& U [[buffer(0)]], texture2d<float> a [[texture(0)]],
                       texture2d<float> b [[texture(1)]], sampler s [[sampler(0)]]) {
     float3 c = float3(0.0f);
     if (U.wa > 0.0f) c += U.wa * a.sample(s, in.uv).rgb;
     if (U.wb > 0.0f) c += U.wb * b.sample(s, in.uv).rgb;
-    return float4(c, U.wa + U.wb);
+    return float4(c, U.wa * U.sa + U.wb * U.sb);
 }
 
 // The melt back to reforce: a MilkDrop picture's brightness (its brightest channel, so saturated colors count)
@@ -47,7 +48,7 @@ fragment float4 mm_value_fs(FullOut in [[stage_in]], constant float& w [[buffer(
 )MSL";
 
 struct MU {
-    float wa, wb;
+    float wa, wb, sa, sb;
 };
 
 }  // namespace
@@ -90,9 +91,9 @@ MilkMix::MilkMix(MTL::Device* device) : device_(device->retain()) {
         at->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
         at->setBlendingEnabled(true);
         at->setSourceRGBBlendFactor(MTL::BlendFactorOne);
-        at->setDestinationRGBBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
+        at->setDestinationRGBBlendFactor(MTL::BlendFactorOneMinusBlendAlpha);
         at->setSourceAlphaBlendFactor(MTL::BlendFactorOne);
-        at->setDestinationAlphaBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
+        at->setDestinationAlphaBlendFactor(MTL::BlendFactorOneMinusBlendAlpha);
         if (k == 0) at->setWriteMask(MTL::ColorWriteMaskRed | MTL::ColorWriteMaskGreen | MTL::ColorWriteMaskBlue);
         NS::Error* e = nullptr;
         pso_[k] = device_->newRenderPipelineState(d, &e);
@@ -125,8 +126,9 @@ MilkMix::~MilkMix() {
 }
 
 void MilkMix::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, MTL::Texture* a, float wa, MTL::Texture* b,
-                     float wb, bool trackAlpha) {
-    MU u{a ? std::clamp(wa, 0.0f, 1.0f) : 0.0f, b ? std::clamp(wb, 0.0f, 1.0f) : 0.0f};
+                     float wb, bool trackAlpha, bool solidA, bool solidB) {
+    MU u{a ? std::clamp(wa, 0.0f, 1.0f) : 0.0f, b ? std::clamp(wb, 0.0f, 1.0f) : 0.0f, solidA ? 1.0f : 0.0f,
+         solidB ? 1.0f : 0.0f};
     const float sum = u.wa + u.wb;
     if (!output || !(sum > 0.0f)) return;
     if (sum > 1.0f) {
@@ -141,6 +143,7 @@ void MilkMix::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, MTL::Texture
     MTL::RenderCommandEncoder* enc = makeRenderEncoder(cmd, rp);
     enc->setLabel(NS::String::string("milkdrop", NS::UTF8StringEncoding));
     enc->setRenderPipelineState(pso_[trackAlpha ? 1 : 0]);
+    enc->setBlendColor(0.0f, 0.0f, 0.0f, u.wa + u.wb);
     enc->setFragmentBytes(&u, sizeof(u), 0);
     enc->setFragmentTexture(a ? a : b, 0);
     enc->setFragmentTexture(b ? b : a, 1);

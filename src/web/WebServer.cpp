@@ -342,6 +342,26 @@ struct WebServer::Impl {
             commands.push(engine::Command::milkDrop("decide", (d->str.empty() ? "clear" : d->str) + ":" + rel->str));
             res.set_content("{\"ok\":true}", "application/json");
         });
+        // A preset kept out of the camera key, or keyed again (the MilkDrop card's "No camera key"; screen/keying.json).
+        server.Post("/api/milkdrop/keying", [this](const httplib::Request& req, httplib::Response& res) {
+            if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
+                jsonError(res, 415, "Content-Type must be application/json");
+                return;
+            }
+            const auto v = json::parse(req.body);
+            const json::Value* rel = v ? v->get("rel") : nullptr;
+            const json::Value* key = v ? v->get("key") : nullptr;
+            if (!rel || !rel->isString() || rel->str.empty() || rel->str.size() > 1024 || !key || !key->isBool()) {
+                jsonError(res, 400, "expected {\"rel\":PRESET,\"key\":true|false}");
+                return;
+            }
+            if (const std::string err = engine::setMilkKeying(state().milk.dir, rel->str, key->b); !err.empty()) {
+                jsonError(res, 500, err);
+                return;
+            }
+            commands.push(engine::Command::milkDrop("keying", std::string(key->b ? "on:" : "off:") + rel->str));
+            res.set_content("{\"ok\":true}", "application/json");
+        });
         server.Get("/api/library", [this](const httplib::Request&, httplib::Response& res) {
             std::lock_guard<std::mutex> lock(libMutex);
             res.set_content(libraryJson, "application/json");

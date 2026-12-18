@@ -1,7 +1,8 @@
 #pragma once
 // The MilkDrop presets folder as one list: every .milk file below it, with the screening's verdict
 // (screen/screen.tsv, tools/milk_screen) and Peter's own pass / fail (screen/decisions.json, written by the control
-// panel's preset browser and tools/milk_review: {"<rel>": "keep" | "reject"}).
+// panel's preset browser and tools/milk_review: {"<rel>": "keep" | "reject"}), and the presets kept out of the camera
+// key (screen/keying.json, the MilkDrop card: {"<rel>": "off"}).
 // Shared by app/MilkLayer (what Next / Random / Auto pick from) and the web server (the browser's list).
 
 #include <filesystem>
@@ -23,6 +24,7 @@ struct MilkPreset {
     // 3 Geiss's other picks, 4 butterchurn's sets); 0 = nobody's pick. source: "Geiss 3", "butterchurn", ...
     int tier = 0;
     std::string source;
+    bool noKey = false;    // shown solid over the camera backdrop and in the Syphon alpha (keying.json "off")
 };
 
 // What Next / Prev / Random / Auto pick from (reforce.MilkDrop.Pick).
@@ -39,8 +41,14 @@ std::map<std::string, std::string> readMilkDecisions(const std::filesystem::path
 // the error.
 std::string setMilkDecision(const std::filesystem::path& presetsDir, const std::string& rel, const std::string& decision);
 
-// The browser's list as JSON: {"dir", "screened", "presets": [[rel, verdict, warnings, decision, thumb, tier, source],
-// ...]}.
+// The presets kept out of the camera key (keying.json), by key.
+std::map<std::string, std::string> readMilkKeying(const std::filesystem::path& presetsDir);
+// Keeps one preset (rel) out of the key (key false) or lets the key apply again (true); written atomically. Returns ""
+// or the error.
+std::string setMilkKeying(const std::filesystem::path& presetsDir, const std::string& rel, bool key);
+
+// The browser's list as JSON: {"dir", "screened", "presets": [[rel, verdict, warnings, decision, thumb, tier, source,
+// noKey], ...]}.
 std::string milkPresetsJson(const std::filesystem::path& presetsDir, const std::vector<MilkPreset>& list);
 
 }  // namespace reforce::engine

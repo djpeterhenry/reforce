@@ -53,17 +53,51 @@ bool milkPickable(const MilkPreset& p, const std::string& pick, bool screened, i
 
 std::filesystem::path milkScreenDir(const std::filesystem::path& presetsDir) { return presetsDir / "screen"; }
 
-std::map<std::string, std::string> readMilkDecisions(const std::filesystem::path& presetsDir) {
+namespace {
+
+// {"<rel>": value} files in the screen folder (decisions.json, keying.json), values filtered by `ok`.
+std::map<std::string, std::string> readScreenMap(const std::filesystem::path& presetsDir, const char* file,
+                                                 bool (*ok)(const std::string&)) {
     std::map<std::string, std::string> out;
     std::lock_guard<std::mutex> lock(decisionsMutex());
-    std::ifstream in(milkScreenDir(presetsDir) / "decisions.json");
+    std::ifstream in(milkScreenDir(presetsDir) / file);
     if (!in) return out;
     std::stringstream ss;
     ss << in.rdbuf();
     if (auto v = json::parse(ss.str()); v && v->isObject())
         for (const auto& [rel, d] : v->object)
-            if (d.isString() && (d.str == "keep" || d.str == "reject")) out[rel] = d.str;
+            if (d.isString() && ok(d.str)) out[rel] = d.str;
     return out;
+}
+
+std::string writeScreenMap(const std::filesystem::path& presetsDir, const std::string& file,
+                           const std::map<std::string, std::string>& d) {
+    std::lock_guard<std::mutex> lock(decisionsMutex());
+    const std::filesystem::path dir = milkScreenDir(presetsDir);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    json::Writer w;
+    w.beginObject();
+    for (const auto& [k, v] : d) w.field(k, v);
+    w.endObject();
+    const std::filesystem::path tmp = dir / (file + ".tmp");
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return "cannot write " + tmp.string();
+        out << w.str() << "\n";
+        if (!out) return "cannot write " + tmp.string();
+    }
+    std::filesystem::rename(tmp, dir / file, ec);
+    return ec ? "cannot save " + file + ": " + ec.message() : std::string();
+}
+
+bool isDecision(const std::string& d) { return d == "keep" || d == "reject"; }
+bool isKeying(const std::string& d) { return d == "off"; }
+
+}  // namespace
+
+std::map<std::string, std::string> readMilkDecisions(const std::filesystem::path& presetsDir) {
+    return readScreenMap(presetsDir, "decisions.json", isDecision);
 }
 
 std::string setMilkDecision(const std::filesystem::path& presetsDir, const std::string& rel, const std::string& decision) {
@@ -73,23 +107,20 @@ std::string setMilkDecision(const std::filesystem::path& presetsDir, const std::
     std::map<std::string, std::string> d = readMilkDecisions(presetsDir);
     if (decision.empty()) d.erase(key);
     else d[key] = decision;
-    std::lock_guard<std::mutex> lock(decisionsMutex());
-    const std::filesystem::path dir = milkScreenDir(presetsDir);
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    json::Writer w;
-    w.beginObject();
-    for (const auto& [k, v] : d) w.field(k, v);
-    w.endObject();
-    const std::filesystem::path tmp = dir / "decisions.json.tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return "cannot write " + tmp.string();
-        out << w.str() << "\n";
-        if (!out) return "cannot write " + tmp.string();
-    }
-    std::filesystem::rename(tmp, dir / "decisions.json", ec);
-    return ec ? "cannot save decisions.json: " + ec.message() : std::string();
+    return writeScreenMap(presetsDir, "decisions.json", d);
+}
+
+std::map<std::string, std::string> readMilkKeying(const std::filesystem::path& presetsDir) {
+    return readScreenMap(presetsDir, "keying.json", isKeying);
+}
+
+std::string setMilkKeying(const std::filesystem::path& presetsDir, const std::string& rel, bool keyed) {
+    const std::string key = keyOf(rel);
+    if (key.empty()) return "no preset";
+    std::map<std::string, std::string> d = readMilkKeying(presetsDir);
+    if (keyed) d.erase(key);
+    else d[key] = "off";
+    return writeScreenMap(presetsDir, "keying.json", d);
 }
 
 std::vector<MilkPreset> scanMilkPresets(const std::filesystem::path& dir) {
@@ -155,7 +186,9 @@ std::vector<MilkPreset> scanMilkPresets(const std::filesystem::path& dir) {
         }
     }
     const auto decisions = readMilkDecisions(dir);
+    const auto keying = readMilkKeying(dir);
     for (MilkPreset& e : list) {
+        e.noKey = keying.count(e.key) != 0;
         if (auto it = screened.find(e.key); it != screened.end()) {
             e.verdict = it->second.verdict;
             e.warnings = it->second.warnings;
@@ -179,6 +212,7 @@ std::string milkPresetsJson(const std::filesystem::path& presetsDir, const std::
     for (const auto& p : list) {
         w.beginArray();
         w.value(p.rel).value(p.verdict).value(p.warnings).value(p.decision).value(p.thumb).value(p.tier).value(p.source);
+        w.value(p.noKey);
         w.endArray();
     }
     w.endArray().endObject();

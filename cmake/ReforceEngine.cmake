@@ -321,7 +321,7 @@ target_compile_options(reforce-line-lab PRIVATE ${REFORCE_WARNINGS})
 target_link_libraries(reforce-line-lab PRIVATE reforce_render)
 if(REFORCE_BUILD_TESTS)
     add_executable(reforce_render_tests tests/test_main_render.cpp tests/test_render_lines.cpp tests/test_render_look.cpp
-        tests/test_render_solids.cpp tests/test_render_jigsaw.cpp tests/test_render_rain.cpp tests/test_render_hanoi.cpp tests/test_render_bubbles.cpp tests/test_render_shatter.cpp tests/test_render_kaleido.cpp tests/test_render_models.cpp tests/test_render_terrain.cpp tests/test_render_fractals.cpp tests/test_render_edges.cpp tests/test_render_fields.cpp tests/test_render_dancers.cpp tests/test_render_text.cpp tests/test_render_heartmeter.cpp)
+        tests/test_render_solids.cpp tests/test_render_jigsaw.cpp tests/test_render_rain.cpp tests/test_render_hanoi.cpp tests/test_render_bubbles.cpp tests/test_render_shatter.cpp tests/test_render_kaleido.cpp tests/test_render_models.cpp tests/test_render_terrain.cpp tests/test_render_fractals.cpp tests/test_render_edges.cpp tests/test_render_fields.cpp tests/test_render_dancers.cpp tests/test_render_text.cpp tests/test_render_heartmeter.cpp tests/test_render_milk.cpp)
     target_compile_options(reforce_render_tests PRIVATE ${REFORCE_WARNINGS})
     target_link_libraries(reforce_render_tests PRIVATE reforce_render doctest::doctest)
     target_compile_definitions(reforce_render_tests PRIVATE REFORCE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

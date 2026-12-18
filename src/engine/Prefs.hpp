@@ -318,11 +318,17 @@ struct Settings {
     // Interval seconds (+-25%; 0 = never) for Duration seconds, on phrase starts, from Peter's passes only.
     double milkEvery = 0.0;              // reforce.MilkDrop.Slideshow.Interval
     double milkFor = 120.0;              // reforce.MilkDrop.Slideshow.Duration
-    std::string milkSync = "phrase";     // reforce.MilkDrop.Sync: auto switches land on the next time | beat | bar | phrase
+    std::string milkSync = "phrase";     // reforce.MilkDrop.Sync: auto switches land on the next time | beat | bar | 4bars | 8bars (of the phrase) | phrase
     std::string milkManualSync = "beat"; // reforce.MilkDrop.ManualSync: picks by hand wait for now | beat | bar
     double milkFadeBeats = 4.0;          // reforce.MilkDrop.FadeBeats: crossfades in beats (0 = Fade seconds)
     std::string milkOnDrop = "switch";   // reforce.MilkDrop.OnDrop: none | switch (with Auto on)
     std::string milkTransition = "melt"; // reforce.MilkDrop.Transition: melt | fade (MilkDrop on and off over reforce)
+    // reforce.MilkDrop.Key: on (MilkDrop's black lets the camera backdrop and OBS through, like G-Force's) | off (solid).
+    // Single presets stay solid by screen/keying.json (the card's "No camera key" box).
+    std::string milkKey = "on";
+    // reforce.MilkDrop.Body: the tracked silhouette (reforce.Body.Burn) and hand trails painted into MilkDrop's
+    // picture: white | wave (the preset's main wave color) | off.
+    std::string milkBody = "white";
     std::string milkPick = "mine";       // reforce.MilkDrop.Pick: mine (Peter's passes) | passed (the screening's, less his fails) | all
     std::string milkHue = "fshader";     // reforce.MilkDrop.Hue: fshader (MilkDrop) | full (projectM)
     bool milkHalfPixel = false;          // reforce.MilkDrop.HalfPixel: projectM's half-pixel composite (softer)

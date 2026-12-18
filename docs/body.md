@@ -52,6 +52,10 @@ with the camera image.
 | Track / Quality | `reforce.Body.Track`, `reforce.Body.Quality` balanced / fast | |
 | Sync camera | `reforce.Body.Sync` (default on) | See above. |
 
+With MilkDrop on, the silhouette and hand trails are also painted into MilkDrop's picture (white or the preset's wave
+color, `reforce.MilkDrop.Body`), and MilkDrop is keyed over the camera like the visuals (`reforce.MilkDrop.Key`,
+per preset in screen/keying.json): docs/milkdrop-design.md, "Over the camera".
+
 Commands: `{"action":"videoset","key":"body<key>","value":...}` with the keys above in lower case (`bodytrack`,
 `bodyfront`, `bodyburn`, `bodyburnamount`, `bodytrails`, `bodytrailwidth`, `bodyshow`, `bodyquality`, `bodysync`).
 

@@ -1318,6 +1318,7 @@ private:
     engine::PoseSample poseSample_;
     engine::PoseSmoother pose_;
     engine::HandTrails trails_;
+    std::vector<engine::LineSegment> handLines_;  // this step's hand trail lines (MilkDrop paints them too)
     std::array<float, 4 * render::BackdropBody::kJoints> bodyJoints_{};  // screen uv x, y, weight, 0
     // The person mask: a ring of R8 textures (uploads at the tracker's rate while earlier frames may still read).
     std::array<MTL::Texture*, 4> maskTex_{};

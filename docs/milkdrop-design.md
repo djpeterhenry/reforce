@@ -238,7 +238,8 @@ folder).
 
 On the beat (2026-12-16): the layer gets the beat grid each step (the beat clock, Link from rkbx_link or the
 audio's, and the phrase clock) and the drops. Auto switches wait, once Auto seconds have passed, for the next
-`sync` line (phrase start by default; bar, beat, or any time); the next preset is loaded ahead (a standby) so it
+`sync` line (phrase start by default; every 8 or 4 bars counted from the phrase start (Peter 2026-12-17), bar,
+beat, or any time); the next preset is loaded ahead (a standby) so it
 lands on the line. Picks by hand wait for `manualsync` (beat by default; bar, or at once). Crossfades, and fading
 the layer on and off, last `fadebeats` beats (4 by default; 0 = the Crossfade seconds). `ondrop:switch` (default):
 with Auto on, a drop switches to the standby at once with a 0.4 s crossfade. Without a confident beat clock nothing
@@ -256,13 +257,41 @@ Universe over the startup scene, 3 s fades).
 In the slideshow (2026-12-17, Director::runMilk; Peter's calls): about every reforce.MilkDrop.Slideshow.Interval
 seconds (+-25%, 0 = never, the default) MilkDrop comes on for Slideshow.Duration seconds (120), on a phrase start,
 melting in and out; G-Force keeps running and switching underneath. A stretch plays only Peter's passes (never the
-screening's fallback) and starts only once he has passed 10; a new preset every Auto seconds, or every 30 s with Auto
-off. A due stretch waits while an object or movie sprite is up, and while MilkDrop is on (the slideshow's or by hand)
+screening's fallback) and starts only once he has passed 10; a new preset every Auto seconds, and with Auto off one
+preset for the whole stretch (Peter 2026-12-17, replacing his earlier "every 30 s with Auto off": Auto means the same
+everywhere). A due stretch waits while an object or movie sprite is up, and while MilkDrop is on (the slideshow's or by hand)
 the slideshow starts nothing but dancers (particles, sprites and objects drawn into the picture would be hidden under
 it; Peter: no object slideshow at the same time as MilkDrop). Starts by hand still go: rain, bubbles, glass,
 landscapes, models in color, the kaleidoscope and the jigsaw draw over MilkDrop. Drops switch the preset, never bring
 MilkDrop in. MilkDrop on by hand stays until Off (the stretches wait); Off during a stretch ends it. No energy-aware
 picks (Peter: not needed). Card: Slideshow every / for, and a status line. Commands milkdrop:every / milkdrop:for.
+
+## Over the camera (2026-12-17)
+
+Peter: "Is there a way I could incorporate my camera into milkdrop like I do with g-force? ... color key and my tracked
+outline"; "I'd like to be able to choose to disable it on certain specific presets as well as globally"; outline and
+trails "give me options for both white and for preset wave color".
+
+- **Camera key** (`reforce.MilkDrop.Key` on / off, `milkdrop:key:on|off`; on by default). MilkDrop is composited
+  before the camera backdrop pass, with the alpha tracked (docs/backdrop.md). Keyed, a preset adds no opacity of its
+  own (render/MilkMix: the alpha is kept by 1 - its weight, through the blend color), so the backdrop's black key
+  (KeySimilarity / KeySmoothness) goes by MilkDrop's colors: its black shows the camera, as G-Force's does; the Syphon
+  alpha to OBS follows the same way. It covers what was opaque under it (a ColorKey = 0 movie) by its weight. Solid:
+  the old behavior, the alpha rises by the layer's weight, so the camera never shows where MilkDrop is on.
+- **One preset solid**: the card's "No camera key for this preset" (the preset showing) writes
+  `screen/keying.json` (`{"<rel>": "off"}`, POST /api/milkdrop/keying, then `milkdrop:keying:off|on:REL`); the
+  browser list says "no camera key". A crossfade between a keyed and a solid preset mixes their alphas by weight.
+- **Body in MilkDrop** (`reforce.MilkDrop.Body` white / wave / off, `milkdrop:body:...`; white by default). The Body
+  tracking card's silhouette in visuals (Burn fill / outline / motion, BurnAmount) and hand trails are painted into
+  each shown preset's feedback picture after its warp and draws, before the composite (MilkPipeline::encode's `body`,
+  mixed towards the color by coverage), so the fresh outline shows where the camera has it and the next frames'
+  warps carry and decay it, as G-Force's flow does in its trails. (First built painting before the warp: every
+  preset's zoom / rotation / warp then moved the fresh outline off the camera image; Peter 2026-12-17.) `wave`: the preset's
+  main wave color this frame (wave_r/g/b after the per-frame code, clamped, maximized if the preset says so;
+  FrameOut::waveColor), whether or not the wave is drawn. Up to 4 hand lines a step (2 are made).
+- Person in front and Show tracking needed nothing: they are in the backdrop pass, after MilkDrop.
+- Tests: tests/test_render_milk.cpp (keyed / solid / crossfade alpha, the silhouette, mirror, outline, a hand line),
+  test_engine_milk_catalog.cpp, test_engine_m5.cpp, test_web_server.cpp.
 
 ## Comparing with projectM (2026-12-15)
 

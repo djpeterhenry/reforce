@@ -144,10 +144,31 @@ public:
     // Mixes `image` into the feedback picture by `weight` (0..1; 1 = seed): a melt from another picture.
     void mixIn(MTL::CommandBuffer* cmd, MTL::Texture* image, float weight);
     void seed(MTL::CommandBuffer* cmd, MTL::Texture* image);
+    // The tracked body (docs/body.md) for paintBody: the silhouette mask (R8, camera coordinates, fitted like the
+    // backdrop by scale / offset after the mirror) drawn as reforce.Body.Burn mode 1 fill, 2 outline, 3 motion
+    // (against prevMask), times amount; and the hand trail lines.
+    struct BodyPaint {
+        static constexpr int kMaxSegments = 4;
+        MTL::Texture* mask = nullptr;
+        MTL::Texture* prevMask = nullptr;
+        float scale[2] = {1, 1}, offset[2] = {0, 0};
+        bool mirror = false;
+        int mode = 0;
+        float amount = 0;
+        float aspect = 0;  // the output's width / height (0: the canvas's)
+        int segments = 0;
+        // ax, ay, bx, by in output uv (y down), radius as a fraction of the output height, pen 0..1
+        std::array<std::array<float, 6>, kMaxSegments> seg{};
+    };
+    // Paints `b` into the current feedback image, mixed towards `color` by its coverage. The app passes the body to
+    // encode() instead, which paints it after the warp (so it lines up with the camera) and lets later frames carry it.
+    void paintBody(MTL::CommandBuffer* cmd, const BodyPaint& b, const std::array<float, 3>& color);
 
     // One frame (see above). `output`: BGRA8 (any size), written whole. `shaders` may be null (fixed-function).
+    // `body`: the tracked body painted into this frame's picture after the warp and draws, before the composite.
     void encode(MTL::CommandBuffer* cmd, const milk::FrameOut& frame, MTL::Texture* output,
-                const MilkShaders* shaders = nullptr);
+                const MilkShaders* shaders = nullptr, const BodyPaint* body = nullptr,
+                const std::array<float, 3>& bodyColor = {1, 1, 1});
 
     // The feedback image after the last encode() (before the composite).
     MTL::Texture* image() const { return feed_[cur_]; }
@@ -157,6 +178,8 @@ public:
     struct Values;  // one frame's uniform values (MilkPipeline.cpp)
 
 private:
+    void paintBodyInto(MTL::CommandBuffer* cmd, MTL::Texture* target, const BodyPaint& b,
+                       const std::array<float, 3>& color);
     void uploadNoise(int i);
     void clearBlurs(MTL::CommandBuffer* cmd);
     void blur(MTL::CommandBuffer* cmd, MTL::Texture* src, const Values& v, float edgeDarken, int level);
@@ -173,6 +196,7 @@ private:
     MTL::RenderPipelineState* drawPso_[2][2] = {};  // [additive][textured]
     MTL::RenderPipelineState* compPso_ = nullptr;
     MTL::RenderPipelineState* mixInPso_ = nullptr;
+    MTL::RenderPipelineState* bodyPso_ = nullptr;
     MTL::RenderPipelineState* copyPso_ = nullptr;
     MTL::RenderPipelineState* blurPso_[2] = {};     // horizontal, vertical
     MTL::Function* shaderVs_ = nullptr;             // vertex function for the preset's shaders

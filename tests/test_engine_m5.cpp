@@ -677,4 +677,27 @@ TEST_CASE("milkdrop commands parse and validate") {
     CHECK(save.entries().begin()->second.key == "reforce.MilkDrop.HalfPixel");
     CHECK(save.entries().begin()->second.value == "1");
     CHECK(slideshowSaveEntries(*parseCommand("milkdrop:next", &err)).entries().empty());  // picks are not settings
+    // Over the camera: the key (saved), the body painted in (saved), one preset kept solid (keying.json, not a setting)
+    CHECK(parseCommand("milkdrop:sync:4bars", &err));
+    CHECK(parseCommand("milkdrop:sync:8BARS", &err));
+    CHECK_FALSE(parseCommand("milkdrop:sync:2bars", &err));
+    CHECK(parseCommand("milkdrop:key:off", &err));
+    CHECK_FALSE(parseCommand("milkdrop:key:maybe", &err));
+    CHECK(parseCommand("milkdrop:body:wave", &err));
+    CHECK(parseCommand("milkdrop:body:white", &err));
+    CHECK(parseCommand("milkdrop:body:OFF", &err));
+    CHECK_FALSE(parseCommand("milkdrop:body:red", &err));
+    c = parseCommand("milkdrop:keying:off:Geiss/Some Thing: 2", &err);
+    REQUIRE(c);
+    CHECK(c->arg == "off:Geiss/Some Thing: 2");  // the name keeps its case and its colons
+    CHECK_FALSE(parseCommand("milkdrop:keying:off", &err));
+    CHECK_FALSE(parseCommand("milkdrop:keying:maybe:x", &err));
+    CHECK(slideshowSaveEntries(*c).entries().empty());
+    const auto keySave = slideshowSaveEntries(*parseCommand("milkdrop:key:off", &err));
+    REQUIRE(keySave.entries().size() == 1);
+    CHECK(keySave.entries().begin()->second.key == "reforce.MilkDrop.Key");
+    const auto bodySave = slideshowSaveEntries(*parseCommand("milkdrop:body:wave", &err));
+    REQUIRE(bodySave.entries().size() == 1);
+    CHECK(bodySave.entries().begin()->second.key == "reforce.MilkDrop.Body");
+    CHECK(bodySave.entries().begin()->second.value == "wave");
 }

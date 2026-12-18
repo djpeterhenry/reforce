@@ -149,6 +149,7 @@ void Visualizer::stepBody(double t) {
     const double dt = bodyLastT_ < 0 ? 0 : std::clamp(t - bodyLastT_, 0.0, 0.25);
     bodyLastT_ = t;
     sayHead_ = {};  // found below while the pose runs
+    handLines_.clear();
     // Backdrop frames per second (shown next to the tracker's rate).
     if (bdSrc_) {
         const std::uint64_t dec = bdSrc_->stats().decoded;
@@ -230,7 +231,9 @@ void Visualizer::stepBody(double t) {
         for (int j : {engine::JLeftWrist, engine::JRightWrist}) {
             hands[std::size_t(i++)] = {scr[std::size_t(j)][0] * W, scr[std::size_t(j)][1] * H, pose_.joint(j).weight};
         }
+        const std::size_t from = segments_.size();
         trails_.step(hands, dt, body_.trails, body_.trailWidth, W, H, segments_);
+        handLines_.assign(segments_.begin() + std::ptrdiff_t(from), segments_.end());
     } else {
         trails_.reset();
     }

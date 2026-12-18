@@ -688,6 +688,7 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("audio", m.audio).field("code", m.code).field("decay", m.decay).field("mesh", m.mesh).field("edges", m.edges);
         w.field("waves", m.waves).field("colors", m.colors).field("vol", m.vol).field("clock", m.clock).field("waveModes", m.waveModes);
         w.field("sync", m.sync).field("manualSync", m.manualSync).field("fadeBeats", m.fadeBeats).field("onDrop", m.onDrop).field("transition", m.transition);
+        w.field("key", m.key).field("body", m.body).field("rel", m.rel).field("noKey", m.noKey);
         if (!stable) w.field("crossfade", m.crossfade).field("nextIn", m.nextIn).field("showNextIn", m.showNextIn).field("showEndsIn", m.showEndsIn);
         w.endObject();
     }

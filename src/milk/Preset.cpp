@@ -1223,6 +1223,7 @@ void Preset::frame(const FrameInput& in, FrameOut& out) {
                 wb /= mx;
             }
         }
+        out.waveColor = {std::clamp(wr, 0.0f, 1.0f), std::clamp(wg, 0.0f, 1.0f), std::clamp(wb, 0.0f, 1.0f)};
         if (!in.projectMColors && !in.fixedColors) {
             wr = d3dColor(wr);
             wg = d3dColor(wg);

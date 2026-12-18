@@ -213,7 +213,7 @@ Command Command::milkDrop(std::string op, std::string value) {
     if (c.text == "prev") c.text = "previous";
     if (c.text == "stop") c.text = "off";
     c.arg = std::move(value);  // a preset name keeps its case
-    if (c.text != "play" && c.text != "review" && c.text != "decide")
+    if (c.text != "play" && c.text != "review" && c.text != "decide" && c.text != "keying")
         for (char& ch : c.arg) ch = char(std::tolower(static_cast<unsigned char>(ch)));
     return c;
 }
@@ -231,6 +231,10 @@ std::string validateMilkDrop(const std::string& op, const std::string& value) {
                        (value.rfind("clear:", 0) == 0 && value.size() > 6)
                    ? ""
                    : "milkdrop decide: keep|reject|clear:PRESET";
+    if (op == "keying")
+        return (value.rfind("on:", 0) == 0 && value.size() > 3) || (value.rfind("off:", 0) == 0 && value.size() > 4)
+                   ? ""
+                   : "milkdrop keying: on|off:PRESET";
     if (op == "next" || op == "previous" || op == "random" || op == "off" || op == "rescan") return "";
     if (op == "opacity") return number(0, 1, v) ? "" : "milkdrop opacity: 0..1";
     if (op == "fade") return number(0, 60, v) ? "" : "milkdrop fade: 0..60 seconds";
@@ -248,9 +252,14 @@ std::string validateMilkDrop(const std::string& op, const std::string& value) {
     if (op == "wavealpha") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop wavealpha: milkdrop | projectm";
     if (op == "noisevol") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop noisevol: milkdrop | projectm";
     if (op == "vectors") return l == "fixed" || l == "milkdrop" || l == "projectm" ? "" : "milkdrop vectors: fixed | milkdrop | projectm";
-    if (op == "sync") return l == "time" || l == "beat" || l == "bar" || l == "phrase" ? "" : "milkdrop sync: time | beat | bar | phrase";
+    if (op == "sync")
+        return l == "time" || l == "beat" || l == "bar" || l == "4bars" || l == "8bars" || l == "phrase"
+                   ? ""
+                   : "milkdrop sync: time | beat | bar | 4bars | 8bars | phrase";
     if (op == "manualsync") return l == "now" || l == "beat" || l == "bar" ? "" : "milkdrop manualsync: now | beat | bar";
     if (op == "transition") return l == "melt" || l == "fade" ? "" : "milkdrop transition: melt | fade";
+    if (op == "key") return l == "on" || l == "off" ? "" : "milkdrop key: on | off";
+    if (op == "body") return l == "white" || l == "wave" || l == "off" ? "" : "milkdrop body: white | wave | off";
     if (op == "ondrop") return l == "none" || l == "switch" ? "" : "milkdrop ondrop: none | switch";
     if (op == "wavemodes") return l == "bright" || l == "dimmed" ? "" : "milkdrop wavemodes: bright (MilkDrop) | dimmed";
     if (op == "dots") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop dots: milkdrop | projectm";
@@ -691,6 +700,8 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "manualsync") t.set("reforce.MilkDrop.ManualSync", c.arg, true);
         if (c.text == "ondrop") t.set("reforce.MilkDrop.OnDrop", c.arg, true);
         if (c.text == "transition") t.set("reforce.MilkDrop.Transition", c.arg, true);
+        if (c.text == "key") t.set("reforce.MilkDrop.Key", c.arg, true);
+        if (c.text == "body") t.set("reforce.MilkDrop.Body", c.arg, true);
         if (c.text == "pick") t.set("reforce.MilkDrop.Pick", c.arg, true);
         if (c.text == "hue") t.set("reforce.MilkDrop.Hue", c.arg, true);
         if (c.text == "halfpixel") t.set("reforce.MilkDrop.HalfPixel", c.arg == "on" ? "1" : "0", false);

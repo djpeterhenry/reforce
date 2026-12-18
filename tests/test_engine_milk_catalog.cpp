@@ -67,6 +67,19 @@ TEST_CASE("milk catalog: scan joins the screening and the decisions; decisions r
     CHECK(setMilkDecision(dir, "b", "").empty());
     CHECK(readMilkDecisions(dir).count("b") == 0);
     CHECK_FALSE(fs::exists(dir / "screen" / "decisions.json.tmp"));
+
+    // Presets kept out of the camera key (keying.json), apart from the decisions.
+    CHECK(setMilkKeying(dir, "B/a", false).empty());
+    CHECK(readMilkKeying(dir).count("B/a") == 1);
+    list = scanMilkPresets(dir);
+    CHECK(list[1].noKey);
+    CHECK_FALSE(list[0].noKey);
+    CHECK(list[1].decision == "keep");  // untouched
+    CHECK(setMilkKeying(dir, "B/a", true).empty());
+    CHECK(readMilkKeying(dir).empty());
+    CHECK_FALSE(scanMilkPresets(dir)[1].noKey);
+    CHECK_FALSE(setMilkKeying(dir, "", false).empty());
+    CHECK_FALSE(fs::exists(dir / "screen" / "keying.json.tmp"));
     fs::remove_all(dir);
 }
 
