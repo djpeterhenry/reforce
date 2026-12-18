@@ -38,9 +38,14 @@ int main(int argc, char** argv) {
         }
         bool alphaMap = false;
         NSString* savePath = nil;
+        int count = 1;
+        double every = 0.25;
         for (int i = 1; i < argc; ++i) {
             if (!strcmp(argv[i], "--alpha")) alphaMap = true;
             if (!strcmp(argv[i], "--save") && i + 1 < argc) savePath = [NSString stringWithUTF8String:argv[i + 1]];
+            // A burst (--save with a %03d in the path): `count` frames, one every `every` seconds, one connection.
+            if (!strcmp(argv[i], "--count") && i + 1 < argc) count = std::max(1, atoi(argv[i + 1]));
+            if (!strcmp(argv[i], "--every") && i + 1 < argc) every = std::max(0.0, atof(argv[i + 1]));
         }
 
         // Directory discovery is asynchronous (distributed notifications).
@@ -75,7 +80,13 @@ int main(int argc, char** argv) {
         int n = frames->load();
         printf("client: %d frames in 1s; texture %lux%lu pixelFormat=%lu\n", n,
                (unsigned long)tex.width, (unsigned long)tex.height, (unsigned long)tex.pixelFormat);
-        if (tex && savePath) {
+        for (int shot = 0; tex && savePath && shot < count; ++shot) {
+            if (shot > 0) {
+                spin(every);
+                tex = [client newFrameImage];
+                if (!tex) break;
+            }
+            NSString* path = count > 1 ? [NSString stringWithFormat:savePath, shot] : savePath;
             const NSUInteger w = tex.width, h = tex.height;
             id<MTLBuffer> buf = [device newBufferWithLength:w * h * 4 options:MTLResourceStorageModeShared];
             id<MTLCommandQueue> q = [device newCommandQueue];
@@ -96,11 +107,11 @@ int main(int argc, char** argv) {
                                                      uint32_t(kCGBitmapByteOrder32Little) | uint32_t(kCGImageAlphaNoneSkipFirst));
             CGImageRef img = CGBitmapContextCreateImage(ctx);
             CGImageDestinationRef dst = CGImageDestinationCreateWithURL(
-                (__bridge CFURLRef)[NSURL fileURLWithPath:savePath], (__bridge CFStringRef)UTTypePNG.identifier, 1,
+                (__bridge CFURLRef)[NSURL fileURLWithPath:path], (__bridge CFStringRef)UTTypePNG.identifier, 1,
                 nullptr);
             if (dst) {
                 CGImageDestinationAddImage(dst, img, nullptr);
-                printf("saved %s: %s\n", savePath.UTF8String, CGImageDestinationFinalize(dst) ? "ok" : "FAILED");
+                printf("saved %s: %s\n", path.UTF8String, CGImageDestinationFinalize(dst) ? "ok" : "FAILED");
                 CFRelease(dst);
             }
             CGImageRelease(img);

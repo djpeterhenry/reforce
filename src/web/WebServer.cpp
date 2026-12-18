@@ -7,6 +7,7 @@
 #include <stdlib.h>  // arc4random_buf
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <atomic>
 #include <mutex>
@@ -22,6 +23,7 @@
 #include <httplib.h>
 
 #include "engine/MediaOptions.hpp"
+#include "engine/MilkCatalog.hpp"
 #include "engine/SceneLibrary.hpp"
 #include "json/Json.hpp"
 
@@ -294,6 +296,51 @@ struct WebServer::Impl {
             res.headers.erase("Cache-Control");
             res.set_header("Cache-Control", "private, max-age=600");  // the grid scrolls back and forth
             res.set_content(std::move(body), type);
+        });
+        // MilkDrop preset browser (MilkDrop card): the presets with the screening's verdicts and Peter's pass / fail,
+        // their screening thumbnails, and setting a pass / fail (screen/decisions.json, engine/MilkCatalog).
+        server.Get("/api/milkdrop/presets", [this](const httplib::Request&, httplib::Response& res) {
+            const std::filesystem::path dir = state().milk.dir;
+            res.set_content(engine::milkPresetsJson(dir, engine::scanMilkPresets(dir)), "application/json");
+        });
+        server.Get("/api/milkdrop/thumb", [this](const httplib::Request& req, httplib::Response& res) {
+            // Only a thumbnail file name as the screening writes them (hex + .png): never a path.
+            const std::string f = req.get_param_value("f");
+            bool good = f.size() > 4 && f.size() <= 64 && f.compare(f.size() - 4, 4, ".png") == 0;
+            for (std::size_t i = 0; good && i + 4 < f.size(); ++i) good = std::isxdigit(static_cast<unsigned char>(f[i])) != 0;
+            if (!good) {
+                jsonError(res, 400, "expected f=<hex>.png");
+                return;
+            }
+            std::ifstream in(engine::milkScreenDir(state().milk.dir) / "thumbs" / f, std::ios::binary);
+            if (!in) {
+                jsonError(res, 404, "no such thumbnail");
+                return;
+            }
+            std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            res.headers.erase("Cache-Control");
+            res.set_header("Cache-Control", "private, max-age=3600");
+            res.set_content(std::move(body), "image/png");
+        });
+        server.Post("/api/milkdrop/decision", [this](const httplib::Request& req, httplib::Response& res) {
+            if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
+                jsonError(res, 415, "Content-Type must be application/json");
+                return;
+            }
+            const auto v = json::parse(req.body);
+            const json::Value* rel = v ? v->get("rel") : nullptr;
+            const json::Value* d = v ? v->get("decision") : nullptr;
+            if (!rel || !rel->isString() || rel->str.empty() || rel->str.size() > 1024 || !d || !d->isString() ||
+                (d->str != "keep" && d->str != "reject" && !d->str.empty())) {
+                jsonError(res, 400, "expected {\"rel\":PRESET,\"decision\":\"keep\"|\"reject\"|\"\"}");
+                return;
+            }
+            if (const std::string err = engine::setMilkDecision(state().milk.dir, rel->str, d->str); !err.empty()) {
+                jsonError(res, 500, err);
+                return;
+            }
+            commands.push(engine::Command::milkDrop("decide", (d->str.empty() ? "clear" : d->str) + ":" + rel->str));
+            res.set_content("{\"ok\":true}", "application/json");
         });
         server.Get("/api/library", [this](const httplib::Request&, httplib::Response& res) {
             std::lock_guard<std::mutex> lock(libMutex);

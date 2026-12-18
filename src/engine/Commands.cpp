@@ -198,11 +198,72 @@ Command Command::beatSet(std::string key, std::string value) {
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
     if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
-        c.text == "danceheart" || c.text == "dancevip" || c.text == "dancebottle" || c.text == "say")
+        c.text == "danceheart" || c.text == "dancevip" || c.text == "dancebottle" || c.text == "danceride" ||
+        c.text == "say")
         c.arg = value;
     else
         for (char ch : value) c.arg.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     return c;
+}
+
+Command Command::milkDrop(std::string op, std::string value) {
+    Command c;
+    c.type = CommandType::MilkDrop;
+    for (char ch : op) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
+    if (c.text == "prev") c.text = "previous";
+    if (c.text == "stop") c.text = "off";
+    c.arg = std::move(value);  // a preset name keeps its case
+    if (c.text != "play" && c.text != "review" && c.text != "decide")
+        for (char& ch : c.arg) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return c;
+}
+
+std::string validateMilkDrop(const std::string& op, const std::string& value) {
+    auto number = [&](double lo, double hi, double& v) {
+        char* end = nullptr;
+        v = std::strtod(value.c_str(), &end);
+        return !value.empty() && end != value.c_str() && *end == '\0' && std::isfinite(v) && v >= lo && v <= hi;
+    };
+    double v = 0;
+    if (op == "play" || op == "review") return value.empty() ? "milkdrop " + op + " needs a preset name" : "";
+    if (op == "decide")
+        return (value.rfind("keep:", 0) == 0 && value.size() > 5) || (value.rfind("reject:", 0) == 0 && value.size() > 7) ||
+                       (value.rfind("clear:", 0) == 0 && value.size() > 6)
+                   ? ""
+                   : "milkdrop decide: keep|reject|clear:PRESET";
+    if (op == "next" || op == "previous" || op == "random" || op == "off" || op == "rescan") return "";
+    if (op == "opacity") return number(0, 1, v) ? "" : "milkdrop opacity: 0..1";
+    if (op == "fade") return number(0, 60, v) ? "" : "milkdrop fade: 0..60 seconds";
+    if (op == "auto") return number(0, 3600, v) ? "" : "milkdrop auto: 0..3600 seconds (0 = off)";
+    if (op == "every") return number(0, 7200, v) ? "" : "milkdrop every: 0..7200 seconds (0 = the slideshow never brings MilkDrop)";
+    if (op == "for") return number(10, 3600, v) ? "" : "milkdrop for: 10..3600 seconds";
+    if (op == "fadebeats") return number(0, 32, v) ? "" : "milkdrop fadebeats: 0..32 beats (0 = the fade seconds)";
+    std::string l;
+    for (char ch : value) l.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
+    if (op == "pick") return l == "mine" || l == "passed" || l == "all" ? "" : "milkdrop pick: mine | passed | all";
+    if (op == "hue") return l == "fshader" || l == "full" ? "" : "milkdrop hue: fshader (MilkDrop) | full (projectM)";
+    if (op == "halfpixel") return l == "on" || l == "off" ? "" : "milkdrop halfpixel: on (projectM) | off";
+    if (op == "blurrange") return l == "spread" || l == "flat" ? "" : "milkdrop blurrange: spread | flat (MilkDrop)";
+    if (op == "precision") return l == "8bit" || l == "16bit" ? "" : "milkdrop precision: 8bit (MilkDrop) | 16bit";
+    if (op == "wavealpha") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop wavealpha: milkdrop | projectm";
+    if (op == "noisevol") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop noisevol: milkdrop | projectm";
+    if (op == "vectors") return l == "fixed" || l == "milkdrop" || l == "projectm" ? "" : "milkdrop vectors: fixed | milkdrop | projectm";
+    if (op == "sync") return l == "time" || l == "beat" || l == "bar" || l == "phrase" ? "" : "milkdrop sync: time | beat | bar | phrase";
+    if (op == "manualsync") return l == "now" || l == "beat" || l == "bar" ? "" : "milkdrop manualsync: now | beat | bar";
+    if (op == "transition") return l == "melt" || l == "fade" ? "" : "milkdrop transition: melt | fade";
+    if (op == "ondrop") return l == "none" || l == "switch" ? "" : "milkdrop ondrop: none | switch";
+    if (op == "wavemodes") return l == "bright" || l == "dimmed" ? "" : "milkdrop wavemodes: bright (MilkDrop) | dimmed";
+    if (op == "dots") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop dots: milkdrop | projectm";
+    if (op == "wrap") return l == "milkdrop" || l == "projectm" ? "" : "milkdrop wrap: milkdrop | projectm";
+    if (op == "math") return l == "fast" || l == "exact" ? "" : "milkdrop math: fast | exact";
+    if (op == "clock") return l == "global" || l == "preset" ? "" : "milkdrop clock: global (MilkDrop) | preset";
+    if (op == "audio" || op == "decay" || op == "colors")
+        return l == "fixed" || l == "milkdrop" || l == "projectm" ? "" : "milkdrop " + op + ": fixed | milkdrop | projectm";
+    if (op == "code" || op == "mesh" || op == "edges" || op == "waves" || op == "vol")
+        return l == "milkdrop" || l == "projectm" ? "" : "milkdrop " + op + ": milkdrop | projectm";
+    return "unknown milkdrop op \"" + op +
+           "\" (play, review, decide, every, for, next, prev, random, off, opacity, fade, auto, rescan, pick, hue, halfpixel, blurrange, precision, "
+           "wavealpha, noisevol, wrap, dots, vectors, math, clock, audio, code, decay, mesh, edges, waves, colors, vol)";
 }
 
 std::string validateBeatSetting(const std::string& key, const std::string& value) {
@@ -335,6 +396,9 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
                    : std::string();
     if (key == "danceheart")
         return value.empty() ? "danceheart: a dancer's id, name or #N (on stage, 1 = first), or any" : std::string();
+    if (key == "danceride")
+        return value.empty() ? "danceride: a child's id, name or #N (on stage, 1 = first), or any" : std::string();
+    if (key == "dancefamily") return std::string();  // (any value: a test family comes on)
     if (key == "dancebottle") {  // WHO[=SPIRIT]: bottle service for a dancer in the VIP (engine/BottleService)
         const auto eq = value.rfind('=');
         if (value.empty() || eq == 0)
@@ -445,6 +509,7 @@ std::string describe(const Command& c) {
             return v;
         }
         case CommandType::SetSpriteHidden: return "hidden sprites \"" + c.text + "\"";
+        case CommandType::MilkDrop: return "milkdrop " + c.text + (c.arg.empty() ? std::string() : " " + c.arg);
         case CommandType::BeatSet: return "rhythm " + c.text + (c.arg.empty() ? std::string() : " = " + c.arg);
         case CommandType::Look:
             if (c.text == "ab") return "look A/B toggle";
@@ -510,6 +575,13 @@ std::optional<Command> parseCommand(const std::string& text, std::string* error)
         if (parts.size() < 2 || parts[1].empty()) return fail("beatset needs KEY[:VALUE]");
         Command c = Command::beatSet(parts[1], parts.size() > 2 ? parts[2] : std::string());
         if (auto e = validateBeatSetting(c.text, c.arg); !e.empty()) return fail(e);
+        return c;
+    }
+    if (action == "milkdrop" || action == "milk") {  // milkdrop:OP[:VALUE]
+        if (parts.size() < 2 || parts[1].empty()) return fail("milkdrop needs an op (next, random, play:NAME, ...)");
+        std::string value = parts.size() > 2 ? parts[2] : std::string();
+        Command c = Command::milkDrop(parts[1], value);
+        if (auto e = validateMilkDrop(c.text, c.arg); !e.empty()) return fail(e);
         return c;
     }
     if (action == "look") {
@@ -607,6 +679,41 @@ std::optional<Command> parseCommand(const std::string& text, std::string* error)
 
 PrefsTable slideshowSaveEntries(const Command& c) {
     PrefsTable t;
+    if (c.type == CommandType::MilkDrop) {  // the MilkDrop card's settings (not the preset picks)
+        if (!validateMilkDrop(c.text, c.arg).empty()) return t;
+        if (c.text == "opacity") t.set("reforce.MilkDrop.Opacity", c.arg, false);
+        if (c.text == "fade") t.set("reforce.MilkDrop.Fade", c.arg, false);
+        if (c.text == "auto") t.set("reforce.MilkDrop.Auto", c.arg, false);
+        if (c.text == "every") t.set("reforce.MilkDrop.Slideshow.Interval", c.arg, false);
+        if (c.text == "for") t.set("reforce.MilkDrop.Slideshow.Duration", c.arg, false);
+        if (c.text == "fadebeats") t.set("reforce.MilkDrop.FadeBeats", c.arg, false);
+        if (c.text == "sync") t.set("reforce.MilkDrop.Sync", c.arg, true);
+        if (c.text == "manualsync") t.set("reforce.MilkDrop.ManualSync", c.arg, true);
+        if (c.text == "ondrop") t.set("reforce.MilkDrop.OnDrop", c.arg, true);
+        if (c.text == "transition") t.set("reforce.MilkDrop.Transition", c.arg, true);
+        if (c.text == "pick") t.set("reforce.MilkDrop.Pick", c.arg, true);
+        if (c.text == "hue") t.set("reforce.MilkDrop.Hue", c.arg, true);
+        if (c.text == "halfpixel") t.set("reforce.MilkDrop.HalfPixel", c.arg == "on" ? "1" : "0", false);
+        if (c.text == "blurrange") t.set("reforce.MilkDrop.BlurRange", c.arg, true);
+        if (c.text == "precision") t.set("reforce.MilkDrop.Precision", c.arg, true);
+        if (c.text == "wavealpha") t.set("reforce.MilkDrop.WaveAlpha", c.arg, true);
+        if (c.text == "noisevol") t.set("reforce.MilkDrop.NoiseVolume", c.arg, true);
+        if (c.text == "wrap") t.set("reforce.MilkDrop.Wrap", c.arg, true);
+        if (c.text == "dots") t.set("reforce.MilkDrop.Dots", c.arg, true);
+        if (c.text == "vectors") t.set("reforce.MilkDrop.Vectors", c.arg, true);
+        if (c.text == "wavemodes") t.set("reforce.MilkDrop.WaveModes", c.arg, true);
+        if (c.text == "math") t.set("reforce.MilkDrop.Math", c.arg, true);
+        if (c.text == "clock") t.set("reforce.MilkDrop.Clock", c.arg, true);
+        if (c.text == "audio") t.set("reforce.MilkDrop.Audio", c.arg, true);
+        if (c.text == "code") t.set("reforce.MilkDrop.Code", c.arg, true);
+        if (c.text == "decay") t.set("reforce.MilkDrop.Decay", c.arg, true);
+        if (c.text == "mesh") t.set("reforce.MilkDrop.Mesh", c.arg, true);
+        if (c.text == "edges") t.set("reforce.MilkDrop.Edges", c.arg, true);
+        if (c.text == "waves") t.set("reforce.MilkDrop.Waves", c.arg, true);
+        if (c.text == "colors") t.set("reforce.MilkDrop.Colors", c.arg, true);
+        if (c.text == "vol") t.set("reforce.MilkDrop.Vol", c.arg, true);
+        return t;
+    }
     if (c.type == CommandType::BeatSet) {  // rhythm panel settings (actions like phrasenow are not saved)
         if (!validateBeatSetting(c.text, c.arg).empty()) return t;
         const std::string& v = c.arg;

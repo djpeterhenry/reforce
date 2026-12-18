@@ -43,6 +43,7 @@ namespace reforce::audio {
 class SpscRingBuffer;
 
 // G-Force pref defaults (docs/gforce-defaults.md).
+inline constexpr std::size_t kPcmSamples = 576;   // AudioFrame::pcm (MilkDrop's buffer)
 inline constexpr int kDefaultSampleBins = 255;  // Audio.PCM.NumBins  -> NUM_SAMPLE_BINS
 inline constexpr int kDefaultFftBins = 255;     // Audio.FFT.NumBins.vis -> NUM_FFT_BINS
 inline constexpr const char* kGForceFftParams =
@@ -203,6 +204,11 @@ struct AudioFrame {
     double linkQuantum = 4.0;
     float rms = 0.f;     // unsmoothed RMS of this frame's samples
     float peak = 0.f;    // max |sample| consumed this frame
+    std::vector<float> pcm;      // the newest kPcmSamples input samples as they came in (mono, oldest first): MilkDrop
+                                 // presets read raw samples (app/MilkLayer)
+    // The newest kPcmSamples stereo frames resampled to 44.1 kHz (MilkDrop's rate), interleaved L/R, oldest first;
+    // empty when the source has no stereo ring (app/MilkLayer then uses pcm).
+    std::vector<float> pcmStereo44;
     double sampleRate = 0.0;
     double timeSeconds = 0.0;     // sum of dt passed to analyze()
     uint64_t samplesConsumed = 0; // total samples taken in (ring + push)
@@ -223,6 +229,8 @@ public:
 
     // Drain everything available in ring into the analysis history.
     size_t consume(SpscRingBuffer& ring);
+    // Drain a source's stereo ring (interleaved L/R, AudioSource::stereoRing) for AudioFrame::pcmStereo44.
+    void consumeStereo(SpscRingBuffer& ring);
     // Feed samples directly (tests, or a source that isn't a ring).
     void pushSamples(const float* samples, size_t n);
 

@@ -123,11 +123,14 @@ bool Visualizer::startDancerSpec(engine::DancerSpec spec, double t, double hold)
     return true;
 }
 
+// A test family's member (bringTestFamily): a pretend guest, but Clear sends them off and they're never saved.
+static bool testFamilyMember(const engine::DancerRun& d) { return d.spec().guestId.rfind("test-family-", 0) == 0; }
+
 void Visualizer::killDancers(double t, double fade) {
     // The generated dancers only (Peter 2026-12-01: "confirm that clear for dancers only clears the generated
     // dancers, not the guest dancers"; it sent the stream guests off too): guests stay until their time is up, they
     // leave, or they are blocked.
-    auto generated = [](const std::unique_ptr<engine::DancerRun>& d) { return d->spec().guestId.empty(); };
+    auto generated = [](const std::unique_ptr<engine::DancerRun>& d) { return d->spec().guestId.empty() || testFamilyMember(*d); };
     const auto n = std::count_if(liveDancers_.begin(), liveDancers_.end(), generated);
     if (n == 0) return;
     perf::tag(perf::TagKill);
@@ -191,23 +194,235 @@ bool Visualizer::callGuest(const std::string& idOrLabel, double t) {
     if (!guestBook_) return false;
     const web::SavedGuest* g = guestBook_->find(idOrLabel);
     if (!g) return false;
-    if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), g->id) != guestsBlocked_.end()) return false;
-    const bool here = std::any_of(liveDancers_.begin(), liveDancers_.end(), [&](const auto& d) {
-        return !d->leaving() && d->spec().guestId == g->id;
-    });
-    if (here) {
-        rlog("[reforce] past guest \"%s\" is on stage already\n", g->name.c_str());
-        return true;
+    auto bringOn = [&](const web::SavedGuest& p) -> bool {
+        if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), p.id) != guestsBlocked_.end()) return false;
+        const bool here = std::any_of(liveDancers_.begin(), liveDancers_.end(), [&](const auto& d) {
+            return !d->leaving() && d->spec().guestId == p.id;
+        });
+        if (here) {
+            rlog("[reforce] past guest \"%s\" is on stage already\n", p.name.c_str());
+            return true;
+        }
+        const auto text = guestBook_->sceneText(p.id);
+        if (!text) return false;
+        const scene::CompiledConfig cfg = scene::compileConfig(scene::parseSceneText(*text), scene::SceneType::Dancer);
+        engine::DancerSpec spec = engine::dancerSpec(cfg, p.name);
+        spec.guestId = p.id;
+        spec.random = false;
+        guestNames_[p.id] = p.name;
+        rlog("[reforce] past guest \"%s\" brought on (stays until cleared)\n", p.name.c_str());
+        return startDancerSpec(std::move(spec), t, 0.0);
+    };
+    // A family member: the whole family comes (docs/guests.md "Families"), the one asked for first.
+    const std::string family = g->family;
+    const std::string id = g->id;
+    const bool ok = bringOn(*g);
+    if (!family.empty()) {
+        std::vector<std::string> others;
+        for (const auto& p : guestBook_->guests())
+            if (p.family == family && p.id != id) others.push_back(p.id);
+        for (const auto& o : others)
+            if (const web::SavedGuest* p = guestBook_->find(o)) bringOn(*p);
     }
-    const auto text = guestBook_->sceneText(g->id);
-    if (!text) return false;
-    const scene::CompiledConfig cfg = scene::compileConfig(scene::parseSceneText(*text), scene::SceneType::Dancer);
-    engine::DancerSpec spec = engine::dancerSpec(cfg, g->name);
-    spec.guestId = g->id;
-    spec.random = false;
-    guestNames_[g->id] = g->name;
-    rlog("[reforce] past guest \"%s\" brought on (stays until cleared)\n", g->name.c_str());
-    return startDancerSpec(std::move(spec), t, 0.0);
+    return ok;
+}
+
+// ---- shoulder rides (families; docs/dancers-design.md "Shoulder ride")
+
+namespace {
+bool isChild(const engine::DancerRun& d) { return d.spec().look.age > 0 && d.spec().look.age < 9; }
+bool isGrownUp(const engine::DancerRun& d) { return !(d.spec().look.age > 0); }
+}  // namespace
+
+// A shoulder ride's beats (Peter 2026-12-17: "get up and down more naturally"), from r.start: the grown-up crouches
+// (1 beat), the child climbs on (1), the grown-up stands up with them (1.5); from r.end: down into a crouch (1), the
+// child slides off behind (1), the grown-up stands (1).
+static float smooth01(double x) {
+    const float v = float(std::clamp(x, 0.0, 1.0));
+    return v * v * (3 - 2 * v);
+}
+static constexpr double kRideClimb = 3.5;  // beats from the start until they're up (crouch, climb on, stand up)
+static constexpr double kRideOff = 3.0;    // beats from the end until it's over (crouch, slide off, stand up)
+static constexpr float kRideClose = 0.24f;  // how close behind the grown-up the child climbs on and lands (stage units)
+static float rideOn(double start, double end, double beat) {  // the child up there: 0 on the floor .. 1 seated
+    return std::min(smooth01(beat - start - 1.0), 1 - smooth01(beat - end - 1.0));
+}
+static float rideCrouch(double start, double end, double beat) {  // the grown-up down for them: 0 .. 1
+    const float upOn = std::min(smooth01(beat - start), 1 - smooth01((beat - start - 2.0) / 1.5));
+    const float offOn = std::min(smooth01(beat - end), 1 - smooth01(beat - end - 2.0));
+    return std::max(upOn, offOn);
+}
+
+void Visualizer::bringTestFamily(double t) {
+    // Seeded from the run's dancer counter: a different family each press.
+    std::uint32_t h = std::uint32_t(opts_.seed * 2654435761ULL) ^ (std::uint32_t(++testFamilies_) * 0x85ebca6bU);
+    auto next = [&] { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return h; };
+    const std::string family = "test-family-" + std::to_string(testFamilies_);
+    const int kids = 1 + int(next() % 2);
+    for (int i = 0; i < 2 + kids; ++i) {
+        const auto style = engine::dance::Style(next() % engine::dance::kStyleCount);
+        engine::DancerSpec spec = engine::generateDancer(style, next());
+        if (i >= 2) {
+            spec.look.age = float(2 + next() % 7);  // 2..8: young enough to ride
+            spec.look.beard = engine::dance::Beard::None;
+            spec.name += " " + std::to_string(int(spec.look.age));
+        }
+        spec.family = family;
+        spec.tag = spec.name;
+        spec.guestId = family + "-" + std::to_string(i);  // (a pretend guest: a name tag, not in Max dancers)
+        spec.random = false;
+        startDancerSpec(std::move(spec), t, 0);
+    }
+    rlog("[reforce] A test family (%s): 2 grown-ups, %d %s\n", family.c_str(), kids, kids == 1 ? "child" : "children");
+}
+
+bool Visualizer::rideFor(std::uint32_t kid, std::uint32_t carrier, double beat, double t) {
+    engine::DancerRun *k = nullptr, *c = nullptr;
+    for (auto& d : liveDancers_) {
+        if (d->leaving()) continue;
+        if (d->seed() == kid) k = d.get();
+        if (d->seed() == carrier) c = d.get();
+    }
+    if (!k || !c || k == c) return false;
+    for (const DanceRide& r : rides_)
+        if (r.kid == kid || r.carrier == kid || r.kid == carrier || r.carrier == carrier) return false;
+    DanceRide r;
+    r.kid = kid;
+    r.carrier = carrier;
+    r.asked = t;  // (start 0: walking over first, stepRides)
+    r.gx = k->x();
+    r.gz = k->z();
+    r.cx = c->x();
+    r.cz = c->z();
+    rides_.push_back(r);
+    if (!k->spec().family.empty()) rideLast_[k->spec().family] = t;
+    rlog("[reforce] Dancer \"%s\" climbs up on \"%s\"\n", k->name().c_str(), c->name().c_str());
+    return true;
+}
+
+std::string Visualizer::startRide(const std::string& who, double beat, double t) {
+    engine::DancerRun* kid = nullptr;
+    int n = 0;
+    for (auto& d : liveDancers_) {
+        if (d->leaving()) continue;
+        ++n;
+        if (who == "any") {
+            if (isChild(*d) && (!kid || d->size() < kid->size())) kid = d.get();
+        } else if (std::to_string(d->seed()) == who || d->name() == who || "#" + std::to_string(n) == who) {
+            kid = d.get();
+            break;
+        }
+    }
+    if (!kid) return who == "any" ? "danceride: no child (Age 1-8) on stage" : "danceride: no dancer \"" + who + "\" on stage";
+    if (!isChild(*kid)) return "danceride: \"" + kid->name() + "\" isn't a child (Age 1-8)";
+    // The nearest grown-up of their family, else the nearest grown-up.
+    engine::DancerRun* best = nullptr;
+    float bestD = 1e9f;
+    for (auto& d : liveDancers_) {
+        if (d->leaving() || !isGrownUp(*d)) continue;
+        const bool kin = !kid->spec().family.empty() && d->spec().family == kid->spec().family;
+        const float dist = std::hypot(d->x() - kid->x(), d->z() - kid->z()) - (kin ? 100.0f : 0.0f);
+        if (dist < bestD) bestD = dist, best = d.get();
+    }
+    if (!best) return "danceride: no grown-up on stage to ride on";
+    if (!rideFor(kid->seed(), best->seed(), beat, t)) return "danceride: \"" + kid->name() + "\" is busy";
+    return {};
+}
+
+void Visualizer::stepRides(const engine::dance::MusicState& m, double t) {
+    // A drop: in each family on stage a child (the youngest, 1-8) up on a grown-up of theirs standing near (the one
+    // who signed up first), at most once every 2 minutes per family.
+    if (m.drop > 0.9 && rideDropLevel_ < 0.5) {
+        std::map<std::string, std::pair<engine::DancerRun*, engine::DancerRun*>> pick;  // family -> kid, carrier
+        auto free = [&](const engine::DancerRun& d) {
+            return !d.leaving() && !d.inBustMove(m.beat) && d.poseNow().ground < 0.1f &&
+                   std::none_of(rides_.begin(), rides_.end(),
+                                [&](const DanceRide& r) { return r.kid == d.seed() || r.carrier == d.seed(); });
+        };
+        for (auto& d : liveDancers_) {
+            const std::string& fam = d->spec().family;
+            if (fam.empty() || !isChild(*d) || !free(*d)) continue;
+            if (auto l = rideLast_.find(fam); l != rideLast_.end() && t - l->second < 120) continue;
+            auto& [kid, carrier] = pick[fam];
+            if (!kid || d->size() < kid->size()) kid = d.get();
+        }
+        for (auto& [fam, kc] : pick) {
+            engine::DancerRun* kid = kc.first;
+            for (auto& d : liveDancers_) {
+                if (d->spec().family != fam || !isGrownUp(*d) || !free(*d)) continue;
+                if (dancerVipState(*d) != dancerVipState(*kid)) continue;
+                if (std::hypot(d->x() - kid->x(), d->z() - kid->z()) > 1.5f) continue;
+                const bool owner = d->spec().guestId == fam;
+                if (!kc.second || owner) kc.second = d.get();
+                if (owner) break;
+            }
+            if (kc.second) rideFor(kid->seed(), kc.second->seed(), m.beat, t);
+        }
+    }
+    rideDropLevel_ = m.drop;
+    // Each ride: the child's hop up and down, and their seat on the grown-up's head as it bounces.
+    for (std::size_t i = 0; i < rides_.size();) {
+        DanceRide& r = rides_[i];
+        engine::DancerRun *k = nullptr, *c = nullptr;
+        for (auto& d : liveDancers_) {
+            if (d->seed() == r.kid) k = d.get();
+            if (d->seed() == r.carrier) c = d.get();
+        }
+        if (!k) {  // (gone)
+            rides_.erase(rides_.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        // Walking over first: behind the grown-up (just outside keepApart's spacing); the ride starts once there, on
+        // the next beat. (The grown-up waits where they are, facing the audience.)
+        const float yaw = c ? c->facing() : k->facing();
+        if (r.start == 0) {
+            const bool gone = !c || c->leaving() || k->leaving();
+            if (gone || t - r.asked > 10) {
+                rides_.erase(rides_.begin() + std::ptrdiff_t(i));
+                continue;
+            }
+            // (Behind wherever the grown-up is now: the crowd may have nudged them. They wait there from the start.)
+            r.cx = c->x();
+            r.cz = c->z();
+            const float d = engine::kMinApart + 0.04f;
+            r.gx = r.cx - d * std::sin(yaw);
+            r.gz = r.cz - d * std::cos(yaw);
+            // (And the grown-up on their feet: a floor move or a bust finishes first; no new ones meanwhile.)
+            if (std::hypot(k->x() - r.gx, k->z() - r.gz) < 0.15f && c->poseNow().ground < 0.1f &&
+                !c->inBustMove(m.beat)) {
+                r.start = std::ceil(m.beat + 0.25);
+                r.end = r.start + kRideClimb + 32;  // 8 bars up there
+            }
+            ++i;
+            continue;
+        }
+        // Up close behind them while they crouch (the child is out of the crowd from now: rideClose).
+        r.gx = r.cx - kRideClose * std::sin(yaw);
+        r.gz = r.cz - kRideClose * std::cos(yaw);
+        // Either one leaving, or the grown-up gone: down from now.
+        if ((k->leaving() || !c || c->leaving()) && r.end > m.beat) r.end = std::max(r.start + kRideClimb, m.beat);
+        if (c && !c->leaving()) {
+            r.seat = engine::rideSeat(c->headWorld(), c->headRadiusWorld(), yaw);
+            r.seatSet = true;
+        }
+        if (m.beat >= r.end + kRideOff || !r.seatSet) {
+            k->setRide({});
+            rides_.erase(rides_.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        if (!r.landSet && m.beat >= r.start + 1.0) {
+            r.lx = k->x();
+            r.lz = k->z();
+            r.landSet = true;
+        }
+        engine::DancerRun::Ride ride;
+        ride.on = r.landSet ? rideOn(r.start, r.end, m.beat) : 0.0f;
+        ride.seat = r.seat;
+        ride.ground = {r.lx, 0, r.lz};
+        ride.yaw = yaw;
+        k->setRide(ride);
+        ++i;
+    }
 }
 
 namespace {
@@ -225,7 +440,7 @@ void Visualizer::saveFloor(double t) {
     std::string key;
     std::vector<std::pair<std::string, double>> on;  // id, leavesAt (scene time; < 0: until cleared)
     for (const auto& d : liveDancers_) {
-        if (d->leaving() || d->spec().guestId.empty()) continue;
+        if (d->leaving() || d->spec().guestId.empty() || testFamilyMember(*d)) continue;
         on.push_back({d->spec().guestId, d->leavesAt()});
         key += d->spec().guestId + ":" + std::to_string(std::lround(d->leavesAt() * 10)) + ",";
     }
@@ -440,7 +655,11 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     startGuests(t);
     if (!dancerTestsPending_.empty()) {
         int i = 0;
-        for (const auto& s0 : dancerTestsPending_) {
+        for (const auto& s1 : dancerTestsPending_) {
+            // "...~FAMILY" (pop~a,pop+6~a): in that family (DancerSpec::family), like guests checked in as a family.
+            const auto tilde = s1.find('~');
+            const std::string s0 = s1.substr(0, tilde);
+            const std::string family = tilde == std::string::npos ? std::string() : s1.substr(tilde + 1);
             // "random" / "random:STYLE": a generated character.
             const bool random = s0.rfind("random", 0) == 0;
             const std::string s = random ? (s0.size() > 7 ? s0.substr(7) : std::string()) : s0;
@@ -450,6 +669,7 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
                 spec.name = "random";
                 spec.random = true;
                 spec.style = st.value_or(engine::dance::Style(i % engine::dance::kStyleCount));
+                spec.family = family;
                 startDancerSpec(std::move(spec), t, 0);
                 ++i;
                 continue;
@@ -460,7 +680,13 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             const auto at = s.find('@');
             const auto at2 = at == std::string::npos ? std::string::npos : s.find('@', at + 1);
             // "STYLE#SEED..." (house#12@short): that generated character instead of the list position's.
-            const std::string head0 = s.substr(0, at);
+            std::string head0 = s.substr(0, at);
+            // "STYLE+AGE..." (pop+6, pop#3+6@bob): a child of that age (Look::age).
+            float age = 0;
+            if (const auto plus = head0.find('+'); plus != std::string::npos) {
+                age = float(std::atof(head0.c_str() + plus + 1));
+                head0.erase(plus);
+            }
             const auto hash = head0.find('#');
             const std::uint32_t seed = hash == std::string::npos ? std::uint32_t(i)
                                                                  : std::uint32_t(std::strtoul(head0.c_str() + hash + 1, nullptr, 10));
@@ -488,6 +714,12 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
                     }
                 }
             }
+            if (age > 0) {
+                spec.look.age = std::clamp(age, 1.0f, 17.0f);
+                if (age < 13) spec.look.beard = engine::dance::Beard::None;
+                spec.name += " " + std::to_string(int(spec.look.age));  // (--name-tags shows it)
+            }
+            spec.family = family;
             startDancerSpec(std::move(spec), t, 0);
             ++i;
         }
@@ -608,19 +840,41 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         const auto& d = liveDancers_[std::size_t(k)];
         if (!d->spec().guestId.empty()) guestSeed[d->spec().guestId] = std::uint64_t(d->seed());
     }
+    // Families (docs/guests.md "Families"): everyone in a family on stage dances with its anchor, the one who signed
+    // up for them (the family's id is theirs) or, while they aren't on, the first grown-up to come on (else the first
+    // child), as a guest's `with` does. A pick of their own on the page comes first.
+    std::map<std::string, std::uint64_t> familyAnchor;  // family id -> mingle id
+    {
+        std::map<std::string, std::pair<int, std::uint64_t>> best;  // family -> (rank, id): lower rank wins
+        for (const int k : act) {
+            const auto& d = liveDancers_[std::size_t(k)];
+            const std::string& fam = d->spec().family;
+            if (fam.empty()) continue;
+            const int rank = d->spec().guestId == fam ? 0 : d->size() >= 0.999f ? 1 : 2;  // (act: oldest first)
+            auto b = best.find(fam);
+            if (b == best.end() || rank < b->second.first) best[fam] = {rank, std::uint64_t(d->seed())};
+        }
+        for (const auto& [fam, b] : best) familyAnchor[fam] = b.second;
+    }
     for (const int k : act) {
         const auto& d = liveDancers_[std::size_t(k)];
         // The id is the dancer's seed: unique within a run (startDancerSpec derives it from a counter, one-to-one)
         // and the same in every run, so --deterministic renders repeat (a memory address did not).
         engine::MinglePerson p{std::uint64_t(d->seed()), d->x(), d->z(), d->facing(), d->placed()};
+        for (const DanceRide& r : rides_)  // (up on someone: where they will come back down)
+            if (r.kid == d->seed()) p.x = r.gx, p.z = r.gz;
         p.bustMove = d->inBustMove(m.beat);
         p.style = int(d->spec().style);  // (partners copy only within a style)
         d->floorInfo(p, m.beat);
+        p.size = d->size();
         // A stream guest's choices on the guest page (Solo / Mingle / Crew, who to dance with).
         if (auto s = guestSocial_.find(d->spec().guestId); !d->spec().guestId.empty() && s != guestSocial_.end()) {
             p.vibe = engine::parseMingleVibe(s->second.vibe).value_or(engine::MingleVibe::Mingle);
             if (auto w = guestSeed.find(s->second.with); w != guestSeed.end()) p.with = w->second;
         }
+        // Their family, unless they picked someone (a family member dancing Solo stays near the anchor, watching).
+        if (auto f = familyAnchor.find(d->spec().family); !p.with && f != familyAnchor.end() && f->second != p.id)
+            p.with = f->second;
         people.push_back(p);
     }
     // The VIP section: those inside mingle in it, the rest on the main floor round it (each its own Mingle); those
@@ -695,9 +949,15 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
                 }
     }
     const float energy = m.locked ? 1.0f : 0.7f;  // unlocked: smaller, gentler moves
-    // Nobody walks through anybody (engine::avoidEachOther / keepApart): steer before the step, separate after.
+    stepRides(m, t);
+    // Nobody walks through anybody (engine::avoidEachOther / keepApart): steer before the step, separate after. (A
+    // child riding on someone is up off the floor: not in the crowd.)
     std::vector<engine::DancerRun*> crowd;
-    for (auto& d : liveDancers_) crowd.push_back(d.get());
+    for (auto& d : liveDancers_)
+        if (!d->riding() && std::none_of(rides_.begin(), rides_.end(), [&](const DanceRide& r) {
+                return r.kid == d->seed() && r.start > 0;  // (close behind the grown-up from the crouch on)
+            }))
+            crowd.push_back(d.get());
     if (vipBouncer_) crowd.push_back(vipBouncer_.get());
     for (auto& b : bottleServer_)
         if (b) crowd.push_back(b.get());
@@ -708,6 +968,28 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         const engine::StageSpot& sp = spots[a];
         run.setSlot(sp.x, sp.z);
         engine::DanceDirection dir;
+        // A shoulder ride: the child perched (until they start down), the grown-up holding still and bouncing.
+        if (auto rd = std::find_if(rides_.begin(), rides_.end(),
+                                   [&](const DanceRide& r) { return r.kid == run.seed() || r.carrier == run.seed(); });
+            rd != rides_.end()) {
+            const bool kid = rd->kid == run.seed();
+            run.setSlot(kid ? rd->gx : rd->cx, kid ? rd->gz : rd->cz);
+            if (rd->start > 0 && m.beat < (kid ? rd->end + 2.5 : rd->end + kRideOff)) {
+                const engine::dance::Skeleton sk = run.skeleton();
+                const double s0 = rd->start, e0 = rd->end;
+                dir.pose = kid ? std::function<engine::dance::DancePose(double)>(
+                                     [sk, s0, e0](double b) { return engine::perchPose(sk, b, rideOn(s0, e0, b)); })
+                               : [sk, s0, e0](double b) { return engine::carryPose(sk, b, rideCrouch(s0, e0, b)); };
+                dir.role = kid ? "on someone's shoulders" : "a shoulder ride";
+            }
+            dir.floorRoom = -1.0f;
+            run.setHuman(float(danceHuman_));
+            run.setHairMotion(float(danceHair_));
+            run.setLongHair(danceLongHair_);
+            run.choreographer().setMocap(float(danceMocap_));
+            run.step(t, dt, m, energy, dir);
+            continue;
+        }
         if (sp.leader >= 0 && sp.leader != int(a))
             dir.leader = &liveDancers_[std::size_t(act[std::size_t(sp.leader)])]->choreographer();
         dir.mirror = sp.mirror;
@@ -885,6 +1167,14 @@ void Visualizer::stepNameTags(double dt) {
             g.bubble = bub != guestBubbles_.end() ? bub->text : std::string();
             g.bubbleAge = bub != guestBubbles_.end() ? now - bub->start : 0.0;
             g.scale = d.scale();
+            g.fade = 1;
+            // Carrying a child on their head: their tag gives way to the child's (it would sit on the child).
+            for (const DanceRide& r : rides_)
+                if (r.carrier == d.seed() && r.start > 0) {
+                    const float up = float(std::clamp((stage_.beat - r.start) / 1.5, 0.0, 1.0));
+                    const float down = float(std::clamp((stage_.beat - r.end) / 1.5, 0.0, 1.0));
+                    g.fade = 1 - std::min(up, 1 - down);
+                }
             const engine::dance::BodyOut& body = stage_.bodies[k];
             // Not built this step (size 0: the first step of the entrance, the last of the exit): the slot still holds
             // whoever used it before, so its head says nothing about this dancer (Peter 2026-11-27: a guest's tag
@@ -963,8 +1253,8 @@ void Visualizer::encodeNameTags(MTL::CommandBuffer* cmd, MTL::Texture* output) {
         d.x = p.x * W - w / 2;
         d.y = std::max(4 * s, p.y * H - h);
         d.scale = std::clamp(double(g.scale), 0.0, 1.2);
-        d.opacity = std::clamp(double(g.scale) * 1.5, 0.0, 1.0) * stage_.opacity;
-        draws.push_back(d);
+        d.opacity = std::clamp(double(g.scale) * 1.5, 0.0, 1.0) * std::clamp(double(g.fade), 0.0, 1.0) * stage_.opacity;
+        if (d.opacity > 0.004) draws.push_back(d);
         topOf[i] = d.y;
     }
     // Always a soft dark shadow behind the white letters (strongest over bright pictures).

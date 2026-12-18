@@ -208,6 +208,9 @@ include(cmake/ReforceExpr.cmake)
 # Engine (prefs, FlowField builder, lines, palettes), GPU scene passes, app wiring (M3/M4b).
 include(cmake/ReforceEngine.cmake)
 
+# MilkDrop presets, native (reforce_milk, reforce_milk_tests, reforce-milk): docs/milkdrop-design.md.
+include(cmake/ReforceMilk.cmake)
+
 # Built-in web control UI (reforce_web, reforce_web_tests): M5b.
 include(cmake/ReforceWeb.cmake)
 

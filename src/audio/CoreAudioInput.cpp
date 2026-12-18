@@ -146,6 +146,8 @@ struct CoreAudioInput::Rt {
     std::vector<uint8_t> ablStorage;         // AudioBufferList with numChannels buffers
     std::vector<int> selected;               // channels to average
     std::vector<float> mono;                 // kMaxFrames
+    SpscRingBuffer* stereo = nullptr;        // interleaved left/right (the first two selected channels)
+    std::vector<float> lr;                   // 2 * kMaxFrames
     float mixScale = 1.f;
     std::atomic<uint64_t> callbacks{0};
     std::atomic<uint64_t> renderErrors{0};
@@ -174,6 +176,16 @@ static OSStatus inputProc(void* refCon, AudioUnitRenderActionFlags* flags, const
     }
     float* mono = rt->mono.data();
     const float* first = rt->channelData.data() + static_cast<size_t>(rt->selected[0]) * kMaxFrames;
+    if (rt->stereo) {
+        const float* second =
+            rt->selected.size() > 1 ? rt->channelData.data() + static_cast<size_t>(rt->selected[1]) * kMaxFrames : first;
+        float* lr = rt->lr.data();
+        for (UInt32 i = 0; i < frames; ++i) {
+            lr[2 * i] = first[i];
+            lr[2 * i + 1] = second[i];
+        }
+        rt->stereo->writeAll(lr, static_cast<size_t>(frames) * 2);
+    }
     if (rt->selected.size() == 1) {
         rt->ring->write(first, frames);
         return noErr;
@@ -236,6 +248,7 @@ bool CoreAudioInput::open(const InputOptions& opts) {
     close();
     opts_ = opts;
     ring_ = std::make_unique<SpscRingBuffer>(opts.ringCapacity);
+    stereo_ = std::make_unique<SpscRingBuffer>(opts.ringCapacity * 2);
     opened_ = true;
     addSystemListeners();
     return start();
@@ -310,6 +323,8 @@ bool CoreAudioInput::start() {
 
     auto rt = std::make_unique<Rt>();
     rt->ring = ring_.get();
+    rt->stereo = stereo_.get();
+    rt->lr.assign(2 * kMaxFrames, 0.f);
     rt->device = dev_.id;
 
     AudioComponentDescription desc{kAudioUnitType_Output, kAudioUnitSubType_HALOutput,

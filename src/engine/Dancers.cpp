@@ -351,6 +351,40 @@ void Mingle::layout(Group& g) {
     if (order.size() == 2 && g.kind == Kind::Circle) g.kind = Kind::Facing;  // down to a pair
     g.members.clear();
     for (const auto& o : order) g.members.push_back(o.second);
+    // Children (smaller) at the front: round the horseshoe the ends are nearest the audience, the middle furthest
+    // back. Places from the front back go to the members from the smallest up; the rest keep their order.
+    const std::size_t n = g.members.size();
+    if (n >= 3) {
+        std::vector<std::size_t> small;  // indices into members, smaller than a grown-up
+        for (std::size_t j = 0; j < n; ++j)
+            if (const Agent* a = find(g.members[j]); a && a->size < 0.92f) small.push_back(j);
+        if (!small.empty() && small.size() < n) {
+            std::vector<std::size_t> slots(n);  // places, the front first
+            for (std::size_t j = 0; j < n; ++j) slots[j] = j;
+            auto front = [n](std::size_t j) {   // (layout's angle: -th .. th; the front where cos is smallest)
+                const float th = 1.85f, ang = -th + 2 * th * float(j) / float(n - 1);
+                return -std::cos(ang);
+            };
+            std::stable_sort(slots.begin(), slots.end(), [&](std::size_t a, std::size_t b) { return front(a) > front(b); });
+            std::stable_sort(small.begin(), small.end(), [&](std::size_t a, std::size_t b) {
+                return find(g.members[a])->size < find(g.members[b])->size;
+            });
+            std::vector<std::uint64_t> placed(n, 0);
+            std::vector<bool> used(n, false);
+            for (std::size_t k = 0; k < small.size(); ++k) {
+                placed[slots[k]] = g.members[small[k]];
+                used[small[k]] = true;
+            }
+            std::size_t next = 0;
+            for (std::size_t j = 0; j < n; ++j) {
+                if (placed[j]) continue;
+                while (used[next]) ++next;
+                placed[j] = g.members[next];
+                used[next] = true;
+            }
+            g.members = placed;
+        }
+    }
     if (g.members.size() == 2) {
         const Agent* a = find(g.members[0]);
         const Agent* b = find(g.members[1]);
@@ -680,6 +714,12 @@ std::vector<StageSpot> Mingle::plan(const std::vector<MinglePerson>& people, con
         a->with = p.with != p.id && !p.bustMove ? p.with : 0;
         a->bustMove = p.bustMove;
         a->style = p.style;
+        if (a->size != p.size && a->group)
+            if (Group* g = findGroup(a->group)) {
+                a->size = p.size;
+                layout(*g);
+            }
+        a->size = p.size;
         a->floor = p.bustMove ? std::max(1, p.floor) : p.floor;
         if (a->floor) a->reach = p.reach;
     }
@@ -1371,6 +1411,9 @@ DancerSpec dancerSpecFromKeys(const std::function<std::string(const char*)>& loo
     number("BELLY", 0.0f, 1.0f, s.look.belly);
     number("LIMBS", 0.75f, 1.35f, s.look.limbs);
     number("BLUSH", 0.0f, 1.0f, s.look.blush);
+    number("AGE", 0.0f, 99.0f, s.look.age);  // a child's age (makeSkeleton); 0 and 17 or more: a grown-up
+    if (s.look.age > 0 && s.look.age < 1) s.look.age = 1;
+    if (s.look.age >= 17) s.look.age = 0;
     auto named = [&](const char* key, auto parse, auto& out) {
         if (auto v = text(key); !v.empty()) {
             if (auto e = parse(v)) out = *e;
@@ -1386,6 +1429,7 @@ DancerSpec dancerSpecFromKeys(const std::function<std::string(const char*)>& loo
     named("BROWS", parseBrows, s.look.brows);
     named("MOUTH", parseMouth, s.look.mouth);
     named("BEARD", parseBeard, s.look.beard);
+    if (s.look.age > 0 && s.look.age < 13) s.look.beard = Beard::None;  // (no beards on children)
     color("INK", s.look.ink);
     if (auto v = text("LENS"); v == "clear" || v == "none") s.look.clearLens = true;  // ordinary glasses
     else color("LENS", s.look.lens);
@@ -1414,6 +1458,7 @@ DancerSpec dancerSpecFromKeys(const std::function<std::string(const char*)>& loo
         else s.warnings.push_back("Lips: not a color: " + v);
     }
     s.guestId = text("GUEST");  // a saved stream guest (web/GuestBook): their id
+    s.family = text("FAMILY");  // their family's id (docs/guests.md "Families")
     s.tag = text("NAME");
     if (s.tag.size() >= 2 && s.tag.front() == '"' && s.tag.back() == '"') s.tag = s.tag.substr(1, s.tag.size() - 2);
     if (auto v = text("STYLE"); !v.empty()) {
@@ -1875,7 +1920,8 @@ void DancerRun::restyle(DancerSpec spec) {
     spec_ = std::move(spec);
     sk_ = makeSkeleton(spec_.look);
     headExtSet_ = false;
-    legRatio_ = (sk_.thigh + sk_.shin) / (makeSkeleton(Look{}).thigh + makeSkeleton(Look{}).shin);
+    // (stage units: a child's body is drawn sk_.size smaller)
+    legRatio_ = sk_.size * (sk_.thigh + sk_.shin) / (makeSkeleton(Look{}).thigh + makeSkeleton(Look{}).shin);
     poseToFloats(restPose(sk_), rest_);
     if (newStyle) {
         ChoreoOptions o = choreo_.options();
@@ -1901,7 +1947,8 @@ DancerRun::DancerRun(DancerSpec spec, std::uint32_t seed, double t, double beat,
       start_(t),
       hold_(hold) {
     choreo_.hello(beat);
-    legRatio_ = (sk_.thigh + sk_.shin) / (makeSkeleton(Look{}).thigh + makeSkeleton(Look{}).shin);
+    // (stage units: a child's body is drawn sk_.size smaller)
+    legRatio_ = sk_.size * (sk_.thigh + sk_.shin) / (makeSkeleton(Look{}).thigh + makeSkeleton(Look{}).shin);
     pose_ = restPose(sk_);
     poseToFloats(pose_, rest_);
     // The personality: everyone dances the same routines a little differently.
@@ -1931,6 +1978,15 @@ DancerRun::DancerRun(DancerSpec spec, std::uint32_t seed, double t, double beat,
     pers_.armLagAsym = u(-0.008f, 0.008f) * tight;
     pers_.headLag = u(0.0f, 0.02f) * tight;
     pers_.punch = u(-0.15f, 0.15f);
+    // A child (Look::age): bigger hips, head and legs in everything, the younger the more, and little ones looser on
+    // the beat. (Drawn only for children, after everything else: grown-ups keep their personality.)
+    if (const float y = youth(spec_.look.age); y > 0) {
+        pers_.hipGain *= 1 + 0.25f * y;
+        pers_.headGain *= 1 + 0.3f * y;
+        pers_.legGain *= 1 + 0.15f * y;
+        pers_.lean += u(-0.05f, 0.05f) * y * y;
+        pers_.punch += u(0.0f, 0.15f) * y;
+    }
 }
 
 double DancerRun::humanBeat(double beat) const {
@@ -2281,9 +2337,20 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
     // (On the floor the turn is held: the stage gave it before they went down.)
     if (floorHold_ > 0) facing_ += (target - facing_) * (float(std::min(1.0, dt * 5.0)) * (1 - 0.85f * floorHold_));
     else facing_ += (target - facing_) * float(std::min(1.0, dt * 5.0));
+    // Riding (perched on a grown-up): turned as they are, the feet off the floor (no steps, nothing held there).
+    const float ride = std::clamp(ride_.on, 0.0f, 1.0f), rideE = ride * ride * (3 - 2 * ride);
+    if (ride > 0) facing_ += std::remainder(ride_.yaw - facing_, 6.2831853f) * rideE;
     pose_.bodyYaw += facing_;
     if (free) pose_.headYaw += dir.look;
-    stepFeet(m.beat, dt, moving);
+    if (ride > 0) {
+        vx_ = vz_ = 0;
+        walk_ = 0;
+        feetPlaced_ = false;
+        for (Pin& p : pins_) p = Pin{};
+        rootX_ = rootZ_ = 0;
+    } else {
+        stepFeet(m.beat, dt, moving);
+    }
     faceAccents(pose_, m.beat, t, seed_, energy);
     // Amplitude: blend towards rest when quiet (energy < 1 shrinks the moves).
     // (Not floor work: towards a standing rest pose would lift planted hands; faded with `ground`.)
@@ -2302,7 +2369,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
         headExtSet_ = true;
     }
     groundPose(sk_, pose_, &headExt_);
-    if (floorFixes.pins) pinContacts(dt);
+    if (floorFixes.pins && ride <= 0) pinContacts(dt);
     // The reach playing (the stage keeps neighbors out of it).
     if (pose_.ground > 0.05f) {
         const Routine* rr = usedLeader_ ? dir.leader->routineAt(mh.beat) : choreo_.routineAt(mh.beat);
@@ -2313,17 +2380,25 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
     }
     // Entrance: hop in with an overshooting pop. Exit: shrink in the last 0.35 s.
     const float in = float(age / 0.55);
-    scale_ = easeOutBack(in);
-    lift_ = 0.35f * std::pow(std::max(0.0f, 1.0f - in), 2.0f);
+    scale_ = easeOutBack(in) * sk_.size;
+    lift_ = 0.35f * sk_.size * std::pow(std::max(0.0f, 1.0f - in), 2.0f);
     // A bounce in the step while wandering (two hops a beat).
-    lift_ += 0.022f * moving * float(std::fabs(std::sin(3.14159265 * 2.0 * m.beat)));
+    lift_ += 0.022f * sk_.size * moving * float(std::fabs(std::sin(3.14159265 * 2.0 * m.beat)));
     if (leaving()) {
         const double left = exitStart_ + exitLen_ - t;
         if (left < 0.35) {
             const float k = float(std::max(0.0, left) / 0.35);
             scale_ *= k * k * (3 - 2 * k);
-            lift_ += 0.15f * (1 - k);
+            lift_ += 0.15f * sk_.size * (1 - k);
         }
+    }
+    // Riding: the placement eased from their spot on the floor up to the seat (the pelvis on it), over a hop.
+    if (ride > 0) {
+        const V3 pel = pelvisAt(sk_, pose_);
+        const V3 up{ride_.seat.x - scale_ * pel.x, ride_.seat.y - scale_ * pel.y, ride_.seat.z - scale_ * pel.z};
+        x_ = ride_.ground.x + (up.x - ride_.ground.x) * rideE;
+        z_ = ride_.ground.z + (up.z - ride_.ground.z) * rideE;
+        lift_ += (up.y - lift_) * rideE + 0.05f * sk_.size * std::sin(3.14159265f * rideE);  // (a little lift over)
     }
     // Where the body is (the pelvis over the floor), for the crowd: a move carries it up to about .3 from the spot.
     {
@@ -2750,7 +2825,7 @@ void DancerRun::stepFeet(double beat, double dt, float moving) {
     V3* foot[2] = {&pose_.footL, &pose_.footR};
     std::pair<float, float> home[2] = {toFloor(*foot[0]), toFloor(*foot[1])};
     // Walking when traveling (not while popping in or out); eased in and out.
-    const float want = (moving > 0.12f && scale_ > 0.6f && pose_.ground < 0.5f) ? 1.0f : 0.0f;  // (not on the floor)
+    const float want = (moving > 0.12f && scale_ > 0.6f * sk_.size && pose_.ground < 0.5f) ? 1.0f : 0.0f;  // (not on the floor)
     walk_ += (want - walk_) * float(std::min(1.0, dt * 4.0));
     const bool anySwing = feet_[0].swinging || feet_[1].swinging;
     if (!feetPlaced_ || (walk_ < 0.02f && !anySwing)) {
@@ -2791,7 +2866,7 @@ void DancerRun::stepFeet(double beat, double dt, float moving) {
         const float t = float(std::clamp(prog, 0.0, 1.0)), e = t * t * (3 - 2 * t);
         f.x = f.fromX + (aim[i].first - f.fromX) * e;
         f.z = f.fromZ + (aim[i].second - f.fromZ) * e;
-        f.lift = 0.06f * std::sin(3.14159265f * t);
+        f.lift = 0.06f * sk_.size * std::sin(3.14159265f * t);
         if (prog >= 1) {
             f.swinging = false;
             f.lift = 0;
@@ -3064,5 +3139,94 @@ void DancerRun::build(BodyOut& out) const {
 }
 
 std::string DancerRun::describe(double) const { return desc_; }
+
+}  // namespace reforce::engine
+
+namespace reforce::engine {
+
+DancePose perchPose(const Skeleton& sk, double beat, float seated) {
+    // Up there: the legs out to the sides round the grown-up's head (the thighs spread, the shins hanging, swinging);
+    // the arms up waving in turn on the beat, the head bobbing, mouth open on the beats (excited).
+    // Before (seated 0): standing behind the grown-up, up on their toes, the arms up to their shoulders.
+    const double ph = beat - std::floor(beat);
+    const float hit = float(std::exp(-ph * 6.0));            // 1 on the beat, falling off
+    const float sw = float(std::sin(3.14159265 * beat));      // a swing every two beats
+    const float reach = sk.upperArm + sk.forearm;
+    DancePose climb = restPose(sk);
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        (side == 0 ? climb.handL : climb.handR) = {sx * 0.8f * sk.shoulderHalf, sk.shoulderY + 0.75f * reach, 0.35f * reach};
+    }
+    climb.hip.y = 0.015f * sk.thigh * hit;
+    climb.chestPitch = -0.08f;
+    climb.headPitch = -0.25f;  // looking up at them
+    climb.fist = 0.6f;
+    climb.mouth = 0.3f;
+    if (seated <= 0) return climb;
+    DancePose p = restPose(sk);
+    const float hipY = sk.hipY, ank = sk.ankleY;
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f, kick = 0.18f * sk.shin * (side == 0 ? sw : -sw);
+        V3& f = side == 0 ? p.footL : p.footR;
+        f = {sx * (sk.hipHalf + 0.85f * sk.thigh), hipY - 0.2f * sk.thigh - 0.85f * sk.shin - ank, 0.1f * sk.thigh + kick};
+        (side == 0 ? p.kneeL : p.kneeR) = {sx, 0.25f, 0.35f};
+        (side == 0 ? p.footPitchL : p.footPitchR) = -0.4f;
+    }
+    p.hipPitch = -0.05f;
+    p.chestPitch = 0.05f;
+    p.hip.y = 0.012f * hit;
+    // Waving: one arm high and the other halfway, swapping every bar; a pump on each beat.
+    const bool leftUp = std::fmod(std::floor(beat / 4.0), 2.0) == 0;
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        const bool high = (side == 0) == leftUp;
+        // (Wide of the big head: a V, one arm higher.)
+        const float y = sk.shoulderY + (high ? 0.72f : 0.4f) * reach + 0.08f * reach * hit;
+        V3& h = side == 0 ? p.handL : p.handR;
+        h = {sx * (sk.shoulderHalf + (high ? 0.62f : 0.8f) * reach), y, 0.12f * reach};
+    }
+    p.fist = 0.4f;
+    p.mouth = 0.35f + 0.5f * hit;
+    p.headRoll = 0.08f * sw;
+    p.headPitch = -0.05f;
+    p.brow = 0.6f;
+    return seated >= 1 ? p : mix(climb, p, seated * seated * (3 - 2 * seated));
+}
+
+DancePose carryPose(const Skeleton& sk, double beat, float crouch) {
+    // Holding the child's legs either side of the head (the hands up and a little back), bouncing on the knees on each
+    // beat with a little sway every two beats. Crouching (crouch 1): down on bent knees, leaning forward a little,
+    // for the child to climb on or off.
+    DancePose p = restPose(sk);
+    const double ph = beat - std::floor(beat);
+    const float c = std::clamp(crouch, 0.0f, 1.0f), cs = c * c * (3 - 2 * c), stand = 1 - cs;
+    const float dip = float(0.5 - 0.5 * std::cos(6.283185307 * ph)) * stand;  // down between the beats, up on them
+    const float sw = float(std::sin(3.14159265 * beat)) * stand;
+    p.hip.y = -0.03f * dip - 0.42f * (sk.hipY - sk.ankleY) * cs;
+    p.hip.x = 0.012f * sw;
+    p.hip.z = -0.06f * cs;
+    p.hipRoll = 0.03f * sw;
+    p.hipPitch = 0.38f * cs;
+    p.chestRoll = -0.02f * sw;
+    p.chestPitch = 0.08f * cs;
+    const float reach = sk.upperArm + sk.forearm;
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        V3& h = side == 0 ? p.handL : p.handR;
+        h = {sx * (sk.shoulderHalf + 0.06f * reach), sk.shoulderY + 0.5f * reach, -0.62f * reach};
+    }
+    p.fist = 0.5f;
+    p.mouth = 0.4f * (1 - dip);
+    p.brow = 0.5f;
+    p.headPitch = -0.08f * stand - 0.25f * cs;  // looking up a little (someone's up there); crouched, still facing out
+    return p;
+}
+
+V3 rideSeat(V3 head, float headR, float facing) {
+    // On the shoulders, just behind the head (wider than the shoulders in the cartoon): the child's pelvis up by the
+    // back of the head, so the child's head, arms and chest come up over it.
+    const float back = 0.95f * headR;
+    return {head.x - back * std::sin(facing), head.y + 0.55f * headR, head.z - back * std::cos(facing)};
+}
 
 }  // namespace reforce::engine

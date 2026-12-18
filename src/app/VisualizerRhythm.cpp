@@ -105,10 +105,10 @@ void Visualizer::stepBeatClock(double t, const audio::AudioFrame* audio) {
     if (drop_.dropped() && drop_.byHand()) {
         // By hand: everything a heard drop does, but not a phrase hint (a tap is rarely on the line) and not in the
         // Rhythm card's list of detected drops (that is for calling the detector right or wrong).
-        dropPending_ = true;
+        dropPending_ = milkDropPending_ = true;
         rlog("[reforce] drop #%d by hand (beat %.1f)\n", drop_.state().drops, drop_.state().lastDropBeat);
     } else if (drop_.dropped()) {
-        dropPending_ = true;
+        dropPending_ = milkDropPending_ = true;
         phrase_.hint(drop_.state().lastDropBeat, 2.0);
         rlog("[reforce] drop #%d at %.1f s (beat %.1f)\n", drop_.state().drops, beatClockT_, drop_.state().lastDropBeat);
         // For the Rhythm card's list: the song and where in it.
@@ -399,6 +399,10 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         if (!who) return "dancebust: no dancer \"" + value + "\" on stage";
         rlog("[reforce] Dancer \"%s\": bust a move\n", who->name().c_str());
         who->bustMove();
+    } else if (key == "dancefamily") {
+        bringTestFamily(lastDanceT_);
+    } else if (key == "danceride") {  // ID, NAME, #N or "any": a child up on a grown-up's head (stepRides)
+        if (const std::string err = startRide(value, stage_.beat, lastDanceT_); !err.empty()) return err;
     } else if (key == "danceheart") {  // ID (the panel), NAME, #N or "any": a guest's heart floats up (stepGuestHearts;
                                        // a VIP's a diamond when the hearts are gems)
         const engine::DancerRun* who = nullptr;
@@ -807,13 +811,13 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
                     if (g.id == gid) tagged = double(g.seen);
         }
         r.danceRuns.push_back({d->seed(), d->name(), gid, d->leaving(), d->inBustMove(stage_.beat), tagged,
-                               dancerVipState(*d)});
+                               dancerVipState(*d), d->spec().look.age > 0});
     }
     r.guestBook.clear();
     if (guestBook_)
         for (const auto& g : guestBook_->guests())
             if (std::find(guestsBlocked_.begin(), guestsBlocked_.end(), g.id) == guestsBlocked_.end())
-                r.guestBook.push_back({g.id, g.label, g.style, double(g.seen)});
+                r.guestBook.push_back({g.id, g.label, g.style, double(g.seen), g.family});
     r.guestsBlocked.clear();
     for (const auto& id : guestsBlocked_) {
         auto it = guestNames_.find(id);

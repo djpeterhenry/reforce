@@ -241,9 +241,49 @@ std::optional<Beard> parseBeard(std::string_view s) {
     return parseNamed<Beard>(s, n);
 }
 
-Skeleton makeSkeleton(const Look& look) {
-    const float t = clampf(look.tall, 0.7f, 1.3f), b = clampf(look.build, 0.7f, 1.4f);
-    const float L = clampf(look.legs, 0.75f, 1.25f), T = clampf(look.torso, 0.8f, 1.2f);
+float childHeight(float age) {
+    if (!(age > 0) || age >= 17) return 1;
+    // cm at 1, 2, ... 17 years (the boys' and girls' 50th percentiles averaged), a grown-up 170.
+    static const float cm[17] = {75.5f,  86.5f,  95.0f,  102.5f, 109.5f, 115.5f, 121.5f, 127.5f, 133.0f,
+                                 138.5f, 144.0f, 150.0f, 156.5f, 162.0f, 166.0f, 168.5f, 170.0f};
+    const float a = clampf(age, 1.0f, 17.0f) - 1;
+    const int i = std::min(int(a), 15);
+    const float f = a - float(i);
+    return (cm[i] + (cm[i + 1] - cm[i]) * f) / 170.0f;
+}
+
+float youth(float age) {
+    if (!(age > 0)) return 0;
+    return clampf((17.0f - age) / 15.0f, 0.0f, 1.0f);
+}
+
+Proportions proportionsOf(const Look& look) {
+    Proportions p;
+    p.tall = clampf(look.tall, 0.7f, 1.3f);
+    p.build = clampf(look.build, 0.7f, 1.4f);
+    p.head = clampf(look.head, 0.75f, 1.35f);
+    p.legs = clampf(look.legs, 0.75f, 1.25f);
+    p.torso = clampf(look.torso, 0.8f, 1.2f);
+    p.shoulders = clampf(look.shoulders, 0.8f, 1.25f);
+    p.belly = clampf(look.belly, 0.0f, 1.0f);
+    p.limbs = clampf(look.limbs, 0.75f, 1.35f);
+    // A child: the head grows least (a toddler's is most of a grown-up's), legs and arms most; little ones round in
+    // the middle. The cartoon head is big already, so these are gentler than a real child's.
+    const float y = youth(look.age);
+    if (y > 0) {
+        p.head *= 1 + 0.45f * std::pow(y, 1.5f);
+        p.legs *= 1 - 0.14f * y;
+        p.arms *= 1 - 0.08f * y;
+        p.shoulders *= 1 - 0.12f * y;
+        p.belly = std::min(1.0f, p.belly + 0.4f * y * y * y);
+        p.limbs *= 1 + 0.06f * y * y * y;
+    }
+    return p;
+}
+
+namespace {
+Skeleton skeletonOf(const Proportions& P) {
+    const float t = P.tall, b = P.build, L = P.legs, T = P.torso;
     Skeleton s;
     s.ankleY = 0.05f * t;
     s.thigh = 0.17f * t * L;
@@ -253,12 +293,25 @@ Skeleton makeSkeleton(const Look& look) {
     const float reach = 0.965f * (s.thigh + s.shin), dx = s.footHalf - s.hipHalf;
     s.hipY = s.ankleY + std::sqrt(std::max(0.0f, reach * reach - dx * dx)) + 0.01f;
     s.spine = 0.20f * t * T;
-    s.shoulderHalf = 0.15f * b * clampf(look.shoulders, 0.8f, 1.25f);
+    s.shoulderHalf = 0.15f * b * P.shoulders;
     s.shoulderY = 0.02f * t;
-    s.upperArm = 0.12f * t;
-    s.forearm = 0.115f * t;
+    s.upperArm = 0.12f * t * P.arms;
+    s.forearm = 0.115f * t * P.arms;
     s.neck = 0.045f * t;
-    s.headR = 0.18f * (0.6f + 0.4f * t) * clampf(look.head, 0.75f, 1.35f);
+    s.headR = 0.18f * (0.6f + 0.4f * t) * P.head;
+    return s;
+}
+// The top of the head at rest (headOn: the head's center 0.9 R over the neck).
+float restTop(const Skeleton& s) { return s.hipY + s.spine + s.neck + 1.9f * s.headR; }
+}  // namespace
+
+Skeleton makeSkeleton(const Look& look) {
+    Skeleton s = skeletonOf(proportionsOf(look));
+    if (youth(look.age) > 0) {
+        Look grown = look;
+        grown.age = 0;
+        s.size = childHeight(look.age) * restTop(skeletonOf(proportionsOf(grown))) / restTop(s);
+    }
     return s;
 }
 
@@ -811,7 +864,7 @@ struct ArmSolve {
 };
 ArmSolve solveArm(const Look& look, const Skeleton& sk, const DancePose& pose, const Frame& chest, const Frame& head,
                   int side) {
-    const float limb = clampf(look.limbs, 0.75f, 1.35f);
+    const float limb = proportionsOf(look).limbs;
     const float R = sk.headR;
     const V3 headC = head.o;
     auto closestOn = [](V3 p, V3 a, V3 b) {
@@ -891,9 +944,8 @@ ArmSolve solveArm(const Look& look, const Skeleton& sk, const DancePose& pose, c
 }  // namespace
 
 void hairColliders(const Look& look, const Skeleton& sk, const DancePose& pose, HairCollider out[kHairColliders]) {
-    const float build = clampf(look.build, 0.7f, 1.4f);
-    const float limb = clampf(look.limbs, 0.75f, 1.35f);
-    const float belly = clampf(look.belly, 0.0f, 1.0f);
+    const Proportions P = proportionsOf(look);
+    const float build = P.build, limb = P.limbs, belly = P.belly;
     const Frame body = bodyOf(pose);
     const Frame pelvis = pelvisOf(body, sk, pose);
     const Frame chest = chestOf(pelvis, sk, pose);
@@ -971,10 +1023,9 @@ float colliderDepth(const HairCollider& c, V3 p, float r, V3* out) {
 void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, const Frame& placement, float scale,
                BodyOut& out, const HairState* hair) {
     Builder B{placement, scale, out.parts};
-    const float build = clampf(look.build, 0.7f, 1.4f);
-    const float limb = clampf(look.limbs, 0.75f, 1.35f);
-    const float belly = clampf(look.belly, 0.0f, 1.0f);
-    const float hs = clampf(look.head, 0.75f, 1.35f);  // head-relative offsets (hair, hats, glasses) scale with it
+    const Proportions P = proportionsOf(look);
+    const float build = P.build, limb = P.limbs, belly = P.belly;
+    const float hs = P.head;  // head-relative offsets (hair, hats, glasses) scale with it
 
     // ---- frames (character space)
     const Frame body = bodyOf(pose);

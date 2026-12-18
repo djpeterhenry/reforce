@@ -276,3 +276,30 @@ TEST_CASE("Analyzer: starvation decays outputs to zero") {
     CHECK(an.frame().level < 0.01f);
     CHECK(*std::max_element(an.frame().fft.begin(), an.frame().fft.end()) == 0.f);
 }
+
+TEST_CASE("analyzer: stereo frames for MilkDrop, resampled to 44.1 kHz") {
+    Analyzer a(AnalyzerConfig{}, 48000.0);
+    a.analyze(1.0 / 60.0);
+    CHECK(a.frame().pcmStereo44.empty());  // no stereo source: MilkLayer uses pcm
+    SpscRingBuffer ring(1u << 14);
+    std::vector<float> lr(2 * 2000);
+    for (std::size_t i = 0; i < 2000; ++i) {
+        lr[2 * i] = float(i) * 0.001f;        // left: a ramp, one step per input frame
+        lr[2 * i + 1] = -float(i) * 0.001f;  // right: its negative
+    }
+    REQUIRE(ring.writeAll(lr.data(), lr.size()));
+    a.consumeStereo(ring);
+    const auto& f = a.analyze(1.0 / 60.0);
+    REQUIRE(f.pcmStereo44.size() == 2 * kPcmSamples);
+    // The newest frame is the last one written; going back, 48000 / 44100 input frames per output frame.
+    CHECK(f.pcmStereo44[2 * kPcmSamples - 2] == doctest::Approx(1.999).epsilon(1e-4));
+    CHECK(f.pcmStereo44[2 * kPcmSamples - 1] == doctest::Approx(-1.999).epsilon(1e-4));
+    const double step = 48000.0 / 44100.0;
+    CHECK(f.pcmStereo44[0] == doctest::Approx((1999.0 - 575 * step) * 0.001).epsilon(1e-4));
+    // A ring that is too full takes nothing rather than half a frame.
+    SpscRingBuffer small(4);
+    const float three[3] = {1, 2, 3};
+    CHECK(small.writeAll(three, 3));
+    CHECK_FALSE(small.writeAll(three, 3));
+    CHECK(small.available() == 3);
+}

@@ -220,6 +220,7 @@ const audio::AudioFrame& AudioDriver::update(double dt) {
         if (src->sampleRate() > 0 && src->sampleRate() != analyzer_.sampleRate())
             analyzer_.setSampleRate(src->sampleRate());
         analyzer_.consume(src->ring());
+        if (audio::SpscRingBuffer* st = src->stereoRing()) analyzer_.consumeStereo(*st);
     }
     inUpdate_.store(false);
     return analyzer_.analyze(dt);
@@ -232,6 +233,7 @@ const audio::AudioFrame& AudioDriver::step(double fps) {
     carry_ -= double(n);
     file_->advance(n);
     analyzer_.consume(file_->ring());
+    if (audio::SpscRingBuffer* st = file_->stereoRing()) analyzer_.consumeStereo(*st);
     return analyzer_.analyze(double(n) / file_->sampleRate());
 }
 

@@ -1195,6 +1195,8 @@ expressions); unknown values keep the default and are logged.
 | `Build`, `Tall` | 1, 1 | width .75..1.3, height .8..1.2 |
 | `Head`, `Legs`, `Torso`, `Shoulders`, `Limbs` | 1 | proportions: head size .75..1.35 (big cartoon head > 1), leg length .75..1.25, torso length .8..1.2, shoulder width .8..1.25, arm and leg thickness .75..1.35 |
 | `Belly` | 0 | 0..1, a rounder middle |
+| `Age` | 0 | a child's age in years, 1..16 (0, or 17 and up: a grown-up): the whole dancer the height of a child that age next to a grown-up (average heights), with a child's proportions on top of the ones above (a bigger head, shorter legs and arms, narrower shoulders, a toddler's round middle); no beard under 13 |
+| `Family` | none | a stream guest's family id (docs/guests.md "Families"): family members on stage dance together, the children at the front; Bring on (Past guests) brings the whole family |
 | `TopPattern`, `BottomPattern` | `none` | print: `none`, `stripes`, `dots`, `plaid`, `gradient`, `zigzag` (a dress is the top) |
 | `Ink` | `#ffffff` | the print's color |
 | `TopFabric`, `BottomFabric` | `matte` | `matte`, `shiny` (lame: reflects the visuals), `sequins` (sparkle on the beat), `velvet` (sheen at the edges), `neon` (glows by itself, pulses on the beat) |

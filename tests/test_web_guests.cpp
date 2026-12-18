@@ -32,6 +32,22 @@ TEST_CASE("guests: check-ins become dancer scene files with a name tag") {
     CHECK((*got)[1].name == "Alex");
 }
 
+TEST_CASE("guests: a family member's check-in carries the family's id into the dancer (Family=)") {
+    const char* body = R"({"seq":9,"checkins":[
+        {"seq":8,"at":1,"id":"a1","name":"Mia","dancer":{"Style":"pop","Age":6,"Family":"evil"},"family":"0f0f"},
+        {"seq":9,"at":2,"id":"b2","name":"Bo","dancer":{"Style":"pop"},"family":"not hex\""}]})";
+    std::int64_t latest = 0;
+    const auto got = parseCheckins(body, &latest);
+    REQUIRE(got);
+    REQUIRE(got->size() == 2);
+    CHECK((*got)[0].family == "0f0f");
+    CHECK((*got)[0].sceneText.find("Family=\"0f0f\"\n") != std::string::npos);
+    CHECK((*got)[0].sceneText.find("evil") == std::string::npos);  // (only the check-in's family)
+    CHECK((*got)[0].sceneText.find("Age=\"6\"") != std::string::npos);
+    CHECK((*got)[1].family.empty());
+    CHECK((*got)[1].sceneText.find("Family=") == std::string::npos);
+}
+
 TEST_CASE("guests: not the expected JSON") {
     std::string err;
     CHECK_FALSE(parseCheckins("<html>", nullptr, &err));
@@ -199,6 +215,22 @@ TEST_CASE("guest book: each guest's latest dancer is kept, named after them, apa
     CHECK(again.find("id-robin")->seen == 5000);
     CHECK(again.find("id-sam2")->label == "Sam 2");
     CHECK(again.find("id-sam1")->name == "Samantha");
+    CHECK(again.find("id-sam1")->family.empty());
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("guest book: a family member's family is kept (Bring on brings the family)") {
+    using reforce::web::GuestBook;
+    const auto dir = freshDir("guestbook-family");
+    {
+        GuestBook book(dir);
+        CHECK(book.save("f1", "Dana", "Vers=100\nStyle=\"pop\"\nName=\"Dana\"\nFamily=\"f1\"\n", 1000).empty());
+        CHECK(book.save("k1", "Mia", "Vers=100\nAge=\"6\"\nName=\"Mia\"\nFamily=\"f1\"\n", 1000).empty());
+        CHECK(book.find("k1")->family == "f1");
+        CHECK(book.find("f1")->family == "f1");
+    }
+    GuestBook again(dir);
+    CHECK(again.find("k1")->family == "f1");
     std::filesystem::remove_all(dir);
 }
 

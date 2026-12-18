@@ -11,7 +11,7 @@ import re, sys
 from pathlib import Path
 import numpy as np
 import inspect_moves
-from build_moves import write
+from build_moves import write, FOOT_PINS
 from retarget import CHANNELS
 
 # AIST genre -> reforce dance style (engine/DanceClips kGenres).
@@ -60,7 +60,8 @@ def main():
     src, out = sys.argv[1], Path(sys.argv[2])
     names, moves = inspect_moves.read(src)
     ch = {n: i for i, n in enumerate(names)}
-    assert names == CHANNELS, 'the moves file has other channels than retarget.CHANNELS'
+    # (The same channels as build_moves writes: CHANNELS and, since 2026-12-03, the feet's planted weights.)
+    assert names == CHANNELS + FOOT_PINS, 'the moves file has other channels than build_moves writes'
     for m in moves:
         m['motion'] = motion(m, ch)
         m['ch'] = int(re.search(r'_ch(\d+)@', m['id']).group(1))
@@ -77,7 +78,7 @@ def main():
         stem, b0 = m['id'][len('aist:'):].rsplit('@', 1)
         rows.append(dict(info=dict(genre=m['genre'], bpm=m['bpm']), stem=stem, b0=int(b0), label=m['label'],
                          kind=m['kind'], beats=m['beats'], samples=m['v'], turns=m['turns']))
-    write(out, rows)
+    write(out, rows, names)
     print(f'{len(rows)} moves, {out.stat().st_size / 1e3:.0f} KB -> {out}')
 
 

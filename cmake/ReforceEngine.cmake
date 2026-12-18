@@ -12,6 +12,7 @@ add_library(reforce_engine STATIC
     src/engine/LineGeometry.cpp
     src/engine/Look.cpp
     src/engine/MediaOptions.cpp
+    src/engine/MilkCatalog.cpp
     src/engine/CameraMoves.cpp
     src/engine/FractalZoom.cpp
     src/engine/Meshes.cpp
@@ -138,6 +139,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_flowfield.cpp
         tests/test_engine_lines.cpp
         tests/test_engine_prefs.cpp
+        tests/test_engine_milk_catalog.cpp
         tests/test_engine_look.cpp
         tests/test_engine_palette.cpp
         tests/test_engine_m5.cpp

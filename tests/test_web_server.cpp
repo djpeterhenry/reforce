@@ -9,6 +9,7 @@
 #include <fstream>
 #include <mutex>
 #include <thread>
+#include <unistd.h>
 
 #include <httplib.h>
 
@@ -546,5 +547,66 @@ TEST_CASE("web server: a movie sprite's ColorKey (POST /api/movies/colorkey)") {
     CHECK_FALSE(fs::exists(dir / "Rose.reforce.txt"));
     CHECK(queue.drain().empty());
     server.stop();
+    fs::remove_all(dir);
+}
+
+TEST_CASE("web server: MilkDrop preset browser lists, serves thumbnails, saves pass / fail") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("reforce-milkbrowser-" + std::to_string(::getpid()));
+    fs::remove_all(dir);
+    fs::create_directories(dir / "A");
+    fs::create_directories(dir / "screen" / "thumbs");
+    std::ofstream(dir / "A" / "one.milk") << "[preset00]\n";
+    std::ofstream(dir / "two.milk") << "[preset00]\n";
+    std::ofstream(dir / "screen" / "screen.tsv") << "rel\tverdict\twarnings\tthumb\nA/one\tpass\tdark\tab12.png\ntwo\tblack\t\t\n";
+    std::ofstream(dir / "screen" / "thumbs" / "ab12.png", std::ios::binary) << "PNGDATA";
+    FakeEngine eng;
+    eng.s.milk.dir = dir.string();
+    engine::CommandQueue queue;
+    web::WebServer server(testOptions(), queue, [&] { return eng.snapshot(); }, fakeLibrary());
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    httplib::Client cli("127.0.0.1", server.port());
+    cli.set_read_timeout(5);
+
+    auto res = cli.Get("/api/milkdrop/presets");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    auto v = json::parse(res->body);
+    REQUIRE(v);
+    const json::Value* list = v->get("presets");
+    REQUIRE((list && list->array.size() == 2));
+    CHECK(list->array[0].array[0].str == "A/one");
+    CHECK(list->array[0].array[1].str == "pass");
+    CHECK(list->array[0].array[2].str == "dark");
+    CHECK(list->array[0].array[4].str == "ab12.png");
+    CHECK(list->array[1].array[1].str == "black");
+
+    res = cli.Get("/api/milkdrop/thumb?f=ab12.png");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    CHECK(res->body == "PNGDATA");
+    res = cli.Get("/api/milkdrop/thumb?f=..%2Fscreen.tsv");
+    REQUIRE(res);
+    CHECK(res->status == 400);
+
+    res = cli.Post("/api/milkdrop/decision", R"({"rel":"A/one","decision":"keep"})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    auto cmds = queue.drain();
+    REQUIRE(cmds.size() == 1);
+    CHECK(cmds[0].text == "decide");
+    CHECK(cmds[0].arg == "keep:A/one");
+    v = json::parse(cli.Get("/api/milkdrop/presets")->body);
+    CHECK(v->get("presets")->array[0].array[3].str == "keep");
+    res = cli.Post("/api/milkdrop/decision", R"({"rel":"A/one","decision":"maybe"})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 400);
+    res = cli.Post("/api/milkdrop/decision", R"({"rel":"A/one","decision":""})", "application/json");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    CHECK(queue.drain()[0].arg == "clear:A/one");
+    v = json::parse(cli.Get("/api/milkdrop/presets")->body);
+    CHECK(v->get("presets")->array[0].array[3].str.empty());
     fs::remove_all(dir);
 }

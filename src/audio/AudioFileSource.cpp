@@ -29,6 +29,7 @@ struct AudioFileSource::Monitor {
     AudioUnit unit = nullptr;
     SpscRingBuffer play{1u << 16};
     SpscRingBuffer* analysis = nullptr;
+    SpscRingBuffer* stereo = nullptr;
     std::vector<float> mono = std::vector<float>(kMaxOutFrames);
 };
 
@@ -43,6 +44,7 @@ static OSStatus monitorProc(void* refCon, AudioUnitRenderActionFlags*, const Aud
     const size_t n = std::min<size_t>(got / 2, kMaxOutFrames);
     for (size_t i = 0; i < n; ++i) m->mono[i] = 0.5f * (out[2 * i] + out[2 * i + 1]);
     if (n) m->analysis->write(m->mono.data(), n);
+    if (n && m->stereo) m->stereo->writeAll(out, n * 2);
     return noErr;
 }
 
@@ -96,6 +98,7 @@ bool AudioFileSource::open(const FileOptions& opts) {
     interleaved_.assign(kChunk * static_cast<size_t>(channels_), 0.f);
     mono_.assign(kChunk, 0.f);
     ring_ = std::make_unique<SpscRingBuffer>(opts.ringCapacity);
+    stereo_ = std::make_unique<SpscRingBuffer>(opts.ringCapacity * 2);
     position_ = 0;
     state_ = SourceState::Stopped;
     return true;
@@ -147,6 +150,18 @@ size_t AudioFileSource::decode(float* dst, size_t frames) {
     return done;
 }
 
+void AudioFileSource::writeStereo(size_t real, size_t n) {
+    if (!stereo_) return;
+    lr_.resize(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        const float l = i < real ? interleaved_[i * static_cast<size_t>(channels_)] : 0.f;
+        const float r = i < real && channels_ > 1 ? interleaved_[i * static_cast<size_t>(channels_) + 1] : l;
+        lr_[2 * i] = l;
+        lr_[2 * i + 1] = r;
+    }
+    stereo_->writeAll(lr_.data(), n * 2);
+}
+
 size_t AudioFileSource::advance(size_t frames) {
     if (!file_ || opts_.realtime) return 0;
     size_t real = 0;
@@ -161,6 +176,7 @@ size_t AudioFileSource::advance(size_t frames) {
             state_ = SourceState::Running;
         }
         ring_->write(mono_.data(), want);
+        writeStereo(n, want);
         frames -= want;
     }
     return real;
@@ -172,6 +188,7 @@ bool AudioFileSource::start() {
     if (opts_.monitor) {
         monitor_ = std::make_unique<Monitor>();
         monitor_->analysis = ring_.get();
+        monitor_->stereo = stereo_.get();
         AudioComponentDescription desc{kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput,
                                        kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
@@ -246,6 +263,7 @@ void AudioFileSource::feederLoop() {
                 const size_t n = decode(mono_.data(), static_cast<size_t>(std::min<int64_t>(kChunk, target - produced)));
                 if (n == 0) break;
                 ring_->write(mono_.data(), n);
+                writeStereo(n, n);
                 produced += static_cast<int64_t>(n);
             }
         }

@@ -90,6 +90,11 @@ struct Analyzer::Impl {
     size_t newSinceAnalyze = 0;
     float peakSinceAnalyze = 0.f;
     std::vector<float> chunk;   // consume() staging
+    // consumeStereo(): interleaved L/R history (power-of-two frames, circular) and staging.
+    std::vector<float> stereoHist = std::vector<float>(2 * 8192, 0.f);
+    uint64_t stereoWrite = 0;   // frames written
+    bool haveStereo = false;
+    std::vector<float> stereoChunk = std::vector<float>(2 * 2048);
     std::vector<float> zeros;   // starvation fill
     std::vector<float> recent;  // linear copy of recent samples (size hist)
 
@@ -295,6 +300,9 @@ void Analyzer::reset() {
     Impl& m = *impl_;
     std::fill(m.hist.begin(), m.hist.end(), 0.f);
     m.histWrite = 0;
+    std::fill(m.stereoHist.begin(), m.stereoHist.end(), 0.f);
+    m.stereoWrite = 0;
+    m.haveStereo = false;
     m.newSinceAnalyze = 0;
     m.peakSinceAnalyze = 0.f;
     const double init = std::max(cfg_.refInitial / std::max(1e-6, cfg_.initialVolume), cfg_.refMin);
@@ -357,6 +365,23 @@ size_t Analyzer::consume(SpscRingBuffer& ring) {
     return total;
 }
 
+void Analyzer::consumeStereo(SpscRingBuffer& ring) {
+    Impl& m = *impl_;
+    const size_t mask = m.stereoHist.size() / 2 - 1;
+    for (;;) {
+        size_t got = ring.read(m.stereoChunk.data(), m.stereoChunk.size());
+        got -= got % 2;  // the producer writes whole frames, so this is only a guard
+        if (got == 0) break;
+        for (size_t i = 0; i < got / 2; ++i) {
+            const size_t at = static_cast<size_t>(m.stereoWrite + i) & mask;
+            m.stereoHist[2 * at] = m.stereoChunk[2 * i];
+            m.stereoHist[2 * at + 1] = m.stereoChunk[2 * i + 1];
+        }
+        m.stereoWrite += got / 2;
+        m.haveStereo = true;
+    }
+}
+
 void Analyzer::copyRecent(float* dst, size_t n) const {
     const Impl& m = *impl_;
     const uint64_t start = m.histWrite - n;  // may "underflow" before enough data: hist is zero there
@@ -377,6 +402,33 @@ double Analyzer::binCenterHz(int i) const {
 const AudioFrame& Analyzer::analyze(double dt) {
     Impl& m = *impl_;
     if (!(dt > 0.0)) dt = 1.0 / 60.0;
+    frame_.pcm.resize(kPcmSamples);
+    copyRecent(frame_.pcm.data(), kPcmSamples);
+    if (m.haveStereo) {
+        // Linear resampling to 44.1 kHz, newest frame last (as MilkDrop's 576-sample buffer at 44.1 kHz).
+        const size_t mask = m.stereoHist.size() / 2 - 1;
+        const double step = sampleRate_ > 0 ? sampleRate_ / 44100.0 : 1.0;
+        const double newest = double(m.stereoWrite) - 1.0;
+        frame_.pcmStereo44.resize(2 * kPcmSamples);
+        for (size_t j = 0; j < kPcmSamples; ++j) {
+            const double at = newest - double(kPcmSamples - 1 - j) * step;
+            if (at < 0) {
+                frame_.pcmStereo44[2 * j] = frame_.pcmStereo44[2 * j + 1] = 0.f;
+                continue;
+            }
+            const auto i0 = static_cast<uint64_t>(at);
+            const float f = float(at - double(i0));
+            const size_t a = static_cast<size_t>(i0) & mask, b = static_cast<size_t>(i0 + 1) & mask;
+            const bool last = i0 + 1 >= m.stereoWrite;
+            for (int c = 0; c < 2; ++c) {
+                const float s0 = m.stereoHist[2 * a + size_t(c)];
+                const float s1 = last ? s0 : m.stereoHist[2 * b + size_t(c)];
+                frame_.pcmStereo44[2 * j + size_t(c)] = s0 + (s1 - s0) * f;
+            }
+        }
+    } else {
+        frame_.pcmStereo44.clear();
+    }
 
     // Starvation: feed silence so outputs decay when the source stops.
     if (m.newSinceAnalyze == 0) {

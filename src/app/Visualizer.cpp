@@ -515,6 +515,154 @@ void Visualizer::applyLook(unsigned changed, std::string& note) {
     }
 }
 
+MilkLayer::Options Visualizer::milkOptions() const {
+    const engine::Settings& p = opts_.prefs;
+    MilkLayer::Options o;
+    const char* home = std::getenv("HOME");
+    const std::filesystem::path base = std::filesystem::path(home ? home : "") / "reforce" / "milkdrop";
+    o.presetsDir = p.milkFolder.empty() ? base : std::filesystem::path(p.milkFolder);
+    o.texturesDir = o.presetsDir / "textures";
+    const int ss = std::max(1, opts_.supersample);
+    o.width = std::max(16u, opts_.width / std::uint32_t(ss));
+    o.height = std::max(16u, opts_.height / std::uint32_t(ss));
+    o.seed = opts_.seed;
+    o.opacity = p.milkOpacity;
+    o.fade = p.milkFade;
+    o.autoSeconds = p.milkAuto;
+    o.sync = p.milkSync;
+    o.manualSync = p.milkManualSync;
+    o.fadeBeats = p.milkFadeBeats;
+    o.dropSwitch = p.milkOnDrop == "switch";
+    o.melt = p.milkTransition == "melt";
+    o.pick = p.milkPick;
+    o.presetClock = p.milkClock == "preset";
+    o.fullHue = p.milkHue == "full";
+    o.halfPixel = p.milkHalfPixel;
+    o.flatBlur = p.milkBlurRange == "flat";
+    o.highPrecision = p.milkPrecision == "16bit";
+    o.projectMWaveAlpha = p.milkWaveAlpha == "projectm";
+    o.projectMNoise = p.milkNoiseVolume == "projectm";
+    o.projectMWrap = p.milkWrap == "projectm";
+    o.projectMDots = p.milkDots == "projectm";
+    o.projectMVectors = p.milkVectors == "projectm";
+    o.fixedVectors = p.milkVectors == "fixed";
+    o.dimmedWaveModes = p.milkWaveModes == "dimmed";
+    o.projectMAudio = p.milkAudio == "projectm";
+    o.fixedAudio = p.milkAudio == "fixed";
+    o.fixedDecay = p.milkDecay == "fixed";
+    o.fixedColors = p.milkColors == "fixed";
+    o.projectMCode = p.milkCode == "projectm";
+    o.projectMDecay = p.milkDecay == "projectm";
+    o.projectMMesh = p.milkMesh == "projectm";
+    o.projectMEdges = p.milkEdges == "projectm";
+    o.projectMWaves = p.milkWaves == "projectm";
+    o.projectMColors = p.milkColors == "projectm";
+    o.projectMVol = p.milkVol == "projectm";
+    o.exactMath = p.milkMath == "exact";
+    return o;
+}
+
+std::string Visualizer::handleMilkDrop(const engine::Command& c, double t) {
+    if (c.text == "precision" || c.text == "math") {  // the images' format or the shaders' math: the layer is made
+                                                     // again, the preset kept
+        MilkLayer::Options o = milk_ ? milk_->options() : milkOptions();
+        if (c.text == "precision") {
+            o.highPrecision = c.arg == "16bit";
+            opts_.prefs.milkPrecision = o.highPrecision ? "16bit" : "8bit";
+        } else {
+            o.exactMath = c.arg == "exact";
+            opts_.prefs.milkMath = o.exactMath ? "exact" : "fast";
+        }
+        if (!milk_ || (milk_->options().highPrecision == o.highPrecision && milk_->options().exactMath == o.exactMath))
+            return {};
+        const std::string shown = milk_->shownPreset();
+        const bool on = milk_->on();
+        milk_ = std::make_unique<MilkLayer>(pipeline_->device(), o);
+        if (on && !shown.empty()) milk_->command("play", shown, t);
+        return {};
+    }
+    if (!milk_) {
+        // Settings before the layer is made: kept for when it is (no Metal objects, no preset list yet).
+        engine::Settings& p = opts_.prefs;
+        const double v = std::strtod(c.arg.c_str(), nullptr);
+        if (c.text == "off" || c.text == "rescan" || c.text == "decide") return {};
+        if (c.text == "opacity") { p.milkOpacity = v; return {}; }
+        if (c.text == "fade") { p.milkFade = v; return {}; }
+        if (c.text == "auto") { p.milkAuto = v; return {}; }
+        if (c.text == "sync") { p.milkSync = c.arg; return {}; }
+        if (c.text == "manualsync") { p.milkManualSync = c.arg; return {}; }
+        if (c.text == "fadebeats") { p.milkFadeBeats = v; return {}; }
+        if (c.text == "ondrop") { p.milkOnDrop = c.arg; return {}; }
+        if (c.text == "transition") { p.milkTransition = c.arg; return {}; }
+        if (c.text == "pick") { p.milkPick = c.arg; return {}; }
+        if (c.text == "clock") { p.milkClock = c.arg; return {}; }
+        if (c.text == "hue") { p.milkHue = c.arg; return {}; }
+        if (c.text == "halfpixel") { p.milkHalfPixel = c.arg == "on"; return {}; }
+        if (c.text == "blurrange") { p.milkBlurRange = c.arg; return {}; }
+        if (c.text == "wavealpha") { p.milkWaveAlpha = c.arg; return {}; }
+        if (c.text == "noisevol") { p.milkNoiseVolume = c.arg; return {}; }
+        if (c.text == "wrap") { p.milkWrap = c.arg; return {}; }
+        if (c.text == "dots") { p.milkDots = c.arg; return {}; }
+        if (c.text == "vectors") { p.milkVectors = c.arg; return {}; }
+        if (c.text == "wavemodes") { p.milkWaveModes = c.arg; return {}; }
+        if (c.text == "audio") { p.milkAudio = c.arg; return {}; }
+        if (c.text == "code") { p.milkCode = c.arg; return {}; }
+        if (c.text == "decay") { p.milkDecay = c.arg; return {}; }
+        if (c.text == "mesh") { p.milkMesh = c.arg; return {}; }
+        if (c.text == "edges") { p.milkEdges = c.arg; return {}; }
+        if (c.text == "waves") { p.milkWaves = c.arg; return {}; }
+        if (c.text == "colors") { p.milkColors = c.arg; return {}; }
+        if (c.text == "vol") { p.milkVol = c.arg; return {}; }
+        milk_ = std::make_unique<MilkLayer>(pipeline_->device(), milkOptions());
+    }
+    const std::string note = milk_->command(c.text, c.arg, t);
+    return note.empty() ? std::string() : " (" + note + ")";
+}
+
+void Visualizer::milkPrepare() {
+    if (!milk_) milk_ = std::make_unique<MilkLayer>(pipeline_->device(), milkOptions());
+}
+
+void Visualizer::milkState(engine::MilkState& s, double t) const {
+    if (milk_) {
+        milk_->fillState(s, t);
+        return;
+    }
+    // Not made yet: the settings it will start with.
+    const MilkLayer::Options o = milkOptions();
+    s = engine::MilkState{};
+    s.opacity = o.opacity;
+    s.fade = o.fade;
+    s.autoSeconds = o.autoSeconds;
+    s.sync = o.sync;
+    s.manualSync = o.manualSync;
+    s.fadeBeats = o.fadeBeats;
+    s.onDrop = o.dropSwitch ? "switch" : "none";
+    s.transition = o.melt ? "melt" : "fade";
+    s.pick = o.pick;
+    s.clock = o.presetClock ? "preset" : "global";
+    s.hue = o.fullHue ? "full" : "fshader";
+    s.halfPixel = o.halfPixel;
+    s.blurRange = o.flatBlur ? "flat" : "spread";
+    s.precision = o.highPrecision ? "16bit" : "8bit";
+    s.waveAlpha = o.projectMWaveAlpha ? "projectm" : "milkdrop";
+    s.math = o.exactMath ? "exact" : "fast";
+    s.noiseVolume = o.projectMNoise ? "projectm" : "milkdrop";
+    s.wrap = o.projectMWrap ? "projectm" : "milkdrop";
+    s.dots = o.projectMDots ? "projectm" : "milkdrop";
+    s.vectors = o.projectMVectors ? "projectm" : o.fixedVectors ? "fixed" : "milkdrop";
+    s.waveModes = o.dimmedWaveModes ? "dimmed" : "bright";
+    s.audio = o.projectMAudio ? "projectm" : o.fixedAudio ? "fixed" : "milkdrop";
+    s.code = o.projectMCode ? "projectm" : "milkdrop";
+    s.decay = o.projectMDecay ? "projectm" : o.fixedDecay ? "fixed" : "milkdrop";
+    s.mesh = o.projectMMesh ? "projectm" : "milkdrop";
+    s.edges = o.projectMEdges ? "projectm" : "milkdrop";
+    s.waves = o.projectMWaves ? "projectm" : "milkdrop";
+    s.colors = o.projectMColors ? "projectm" : o.fixedColors ? "fixed" : "milkdrop";
+    s.vol = o.projectMVol ? "projectm" : "milkdrop";
+    s.dir = o.presetsDir.string();
+}
+
 std::string Visualizer::handleLook(const engine::Command& c) {
     if (auto e = engine::validateLook(c); !e.empty()) return ": " + e;
     std::string note;
@@ -685,6 +833,26 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
                                       int(body_.burn), float(body_.burnAmount));
     }
     holdFrames(cmd, stepFrames_);
+    if (milk_) {
+        {  // the beat grid: the beat clock (Link from rkbx_link, or the audio's) and the phrase clock
+            const sync::BeatClockState& bs = beatClock_.state();
+            const sync::PhraseState& ps = phrase_.state();
+            MilkLayer::Grid g;
+            g.on = bs.confident && bs.bpm > 0;
+            g.beat = bs.beat;
+            g.bpm = bs.bpm;
+            g.quantum = ps.quantum;
+            g.phraseOn = ps.on;
+            g.bar = ps.bar;
+            g.phrase = ps.phrase;
+            g.drop = std::exchange(milkDropPending_, false);
+            milk_->setGrid(g);
+        }
+        milk_->step(cmd, t, audio);
+        // The melt back: while MilkDrop fades out, its picture flows into the trail buffer the next step reads.
+        if (milk_->visible() && !milk_->on()) milk_->meltInto(cmd, pipeline_->previousIntensity(cmd));
+        for (const auto& m : milk_->takeLog()) rlog("[reforce] %s\n", m.c_str());
+    }
     stepVideoLayer(t);
     stepBackdrop(t);
     timings_.encodeMs = msSince(t0);
@@ -739,6 +907,8 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     pipeline_->encodeColorize(cmd, palette_, lut_, output, layer, colorQuads_.data(), colorQuads_.size(),
                               trackAlpha || backdrop, opaque->data(), opaque->size(),
                               colorSolids_.data(), colorSolids_.size());
+    // MilkDrop presets over the colorized frame (app/MilkLayer); the terrain, the kaleidoscope and the rest go on top.
+    if (milk_) milk_->composite(cmd, output, trackAlpha || backdrop);
     // The terrain's landscape over the visuals (or under them as its sky), before anything else goes on top
     // (docs/terrain-design.md).
     if (terrain_)

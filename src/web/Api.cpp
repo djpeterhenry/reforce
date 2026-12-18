@@ -588,7 +588,7 @@ void writeRhythmLive(json::Writer& w, const engine::RhythmState& r) {
     for (const auto& d : r.danceRuns)
         w.beginObject().field("id", static_cast<unsigned long long>(d.id)).field("name", d.name).field("guest", d.guest)
             .field("leaving", d.leaving).field("bustMove", d.bustMove).field("tagged", d.tagged)
-            .field("vip", d.vip).endObject();
+            .field("vip", d.vip).field("child", d.child).endObject();
     w.endArray();
 }
 // ... and the lists that change now and then (a drop, a verdict, a guest): full states only (a change sends one).
@@ -611,7 +611,8 @@ void writeRhythmLists(json::Writer& w, const engine::RhythmState& r) {
     w.endArray();
     w.key("guestBook").beginArray();
     for (const auto& g : r.guestBook)
-        w.beginObject().field("id", g.id).field("label", g.label).field("style", g.style).field("seen", g.seen).endObject();
+        w.beginObject().field("id", g.id).field("label", g.label).field("style", g.style).field("seen", g.seen)
+            .field("family", g.family).endObject();
     w.endArray();
     w.key("guestsBlocked").beginArray();
     for (const auto& [id, name] : r.guestsBlocked) w.beginObject().field("id", id).field("name", name).endObject();
@@ -642,6 +643,8 @@ std::string liveToJson(const engine::EngineState& s) {
     w.key("rhythm").beginObject();
     writeRhythmLive(w, s.rhythm);
     w.endObject();
+    w.key("milk").beginObject().field("crossfade", s.milk.crossfade).field("nextIn", s.milk.nextIn)
+        .field("cpuMs", s.milk.cpuMs).field("gpuMs", s.milk.gpuMs).endObject();
     w.endObject();
     return w.take();
 }
@@ -671,6 +674,22 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
             w.endObject();
         }
         if (s.audio.valid) writeAudio(w, s.audio);
+    }
+    {  // MilkDrop presets (stable fields; the crossfade and timings are live)
+        const engine::MilkState& m = s.milk;
+        w.key("milk").beginObject();
+        w.field("available", m.available).field("on", m.on).field("preset", m.preset).field("folder", m.folder).field("decision", m.decision);
+        w.field("loading", m.loading).field("problem", m.problem).field("opacity", m.opacity).field("fade", m.fade);
+        w.field("auto", m.autoSeconds).field("presets", m.presets).field("dir", m.dir);
+        w.field("pick", m.pick).field("hue", m.hue).field("halfPixel", m.halfPixel).field("blurRange", m.blurRange);
+        w.field("precision", m.precision).field("passed", m.passed).field("mine", m.mine);
+        w.field("every", m.every).field("for", m.forSeconds).field("directed", m.directed).field("showWaits", m.showWaits);
+        w.field("waveAlpha", m.waveAlpha).field("noiseVolume", m.noiseVolume).field("wrap", m.wrap).field("dots", m.dots).field("vectors", m.vectors).field("math", m.math);
+        w.field("audio", m.audio).field("code", m.code).field("decay", m.decay).field("mesh", m.mesh).field("edges", m.edges);
+        w.field("waves", m.waves).field("colors", m.colors).field("vol", m.vol).field("clock", m.clock).field("waveModes", m.waveModes);
+        w.field("sync", m.sync).field("manualSync", m.manualSync).field("fadeBeats", m.fadeBeats).field("onDrop", m.onDrop).field("transition", m.transition);
+        if (!stable) w.field("crossfade", m.crossfade).field("nextIn", m.nextIn).field("showNextIn", m.showNextIn).field("showEndsIn", m.showEndsIn);
+        w.endObject();
     }
     {
         // ... and the settings (stable: a change sends a full state).
@@ -925,6 +944,9 @@ std::string validateCommand(const Command& c, const Library* lib, int* status) {
             break;
         case CommandType::Look:
             if (auto e = engine::validateLook(c); !e.empty()) return bad(e);
+            break;
+        case CommandType::MilkDrop:
+            if (auto e = engine::validateMilkDrop(c.text, c.arg); !e.empty()) return bad(e);
             break;
         case CommandType::VideoSet: {
             // Keys the Visualizer handles itself (not color layer settings).

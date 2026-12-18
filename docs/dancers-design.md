@@ -2662,3 +2662,41 @@ the side in the VIP area? Maybe they can choose the type of alcohol and it chang
   (two VIPs ordering tequila then scotch: walk in, present, set down, burn out, walk off, the second served after).
 - Open (Peter): the durations (5 minutes on the table, 4 s presenting), the
   sparkler's size; a champagne bucket or glasses on the table; the guest's dancer turning to watch.
+
+## Children, families and shoulder rides (Peter 2026-12-17)
+
+Peter: "a way for guest dancers to add multiple family members from one login ... I'd like to explore child sized
+dancers as part of this", then "let them choose the child's age as a proxy for size".
+
+- **Age** (`Age`, years 1..16; Look::age): the dancer is built in character units like everyone, so every move fits,
+  and drawn smaller (Skeleton::size): the top of the head lands where a child that age would stand next to a
+  grown-up (children's average heights, the boys' and girls' 50th percentiles, childHeight; a grown-up 170 cm). On top
+  of the look's own proportions (proportionsOf) a child gets a bigger head (the cartoon head is big already, so up to
+  1.45x for a toddler rather than a real child's 1.7x), shorter legs (-14 %) and arms (-8 %), narrower shoulders, a
+  toddler's round middle, and a livelier personality: bigger hips, head and legs in every move, little ones looser
+  on the beat. Steps, hops and the entrance pop scale with the size; name tags sit on the child's head.
+  `scale()` stays the entrance pop alone; `size()` is the body's size.
+- **Families** (docs/guests.md "Families"): `Family=` in a guest's dancer. Each member follows the family's anchor (as a
+  guest's own `with`; a pick of their own comes first). Round a group of 3 or more the smaller dancers get the
+  horseshoe's front places (its ends, nearest the audience): Mingle's layout puts the smallest there and keeps the
+  others in their order. Bring on (Past guests) brings the family.
+- **Shoulder ride** (Peter 2026-12-17: "a shoulder ride rather than riding on the head, and they should get up and
+  down more naturally"): the cartoon grown-up's head is wider than their shoulders (head radius .18, shoulders .15 to
+  a side) and a small child's legs (about .17 on the stage) can't reach round it, so the child sits on the shoulders
+  just behind the head, the pelvis up by the back of it (rideSeat: .95 R behind, .55 R up), legs out to the sides,
+  head, arms (a V, waving in turn) and chest up over the grown-up's head (perchPose); the grown-up holds the child's
+  legs either side of the head and bounces on the beat (carryPose). From the front the legs are mostly hidden by the
+  head. The grown-up's name tag fades while the child is up (it would sit on them).
+  Getting up and down (beats): the child walks round behind the grown-up (who waits where they are, on their feet:
+  a floor move or bust finishes first; given up after 10 s), up on their toes, arms up; the grown-up crouches (1),
+  the child climbs on from close behind (1), the grown-up stands up with them (1.5); 8 bars up there; then the
+  grown-up crouches (1), the child slides off behind (1), the grown-up stands (1). From the crouch on the child is
+  out of the crowd's steering (keepApart, avoidEachOther), their feet not planted or stepped while up.
+  A drop starts one per family on stage (a child 1-8, the youngest, and a grown-up of theirs within 1.5, the one who
+  signed up first; at most every 2 minutes per family); `beatset danceride WHO|any` starts one by hand (for any
+  child, on the nearest grown-up of their family or else the nearest grown-up). The first version (the child on top
+  of the head) is in git history.
+- Tests: "children (Age) are smaller...", "a family dances together, the children at the front", "a shoulder ride".
+  Renders: `--dancer-test pop#4,pop#4+2,pop#4+7` (STYLE+AGE: a child), `--command 4=beatset:danceride:any`.
+- Open (Peter): the head and leg factors; whether 8 bars and every 2 minutes per family are right for rides; kid
+  outfits (overalls, tutu, dinosaur hoodie); holding hands walking on and off.

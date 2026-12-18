@@ -50,6 +50,7 @@ public:
     void stop();
 
     SpscRingBuffer& ring() override { return *ring_; }
+    SpscRingBuffer* stereoRing() override { return stereo_.get(); }
     double sampleRate() const override { return sampleRate_; }
     SourceState state() const override { return state_.load(); }
     std::string description() const override;
@@ -65,6 +66,8 @@ public:
 private:
     // Decode up to `frames` frames, downmixed to mono, into dst. Handles looping.
     size_t decode(float* dst, size_t frames);
+    // The last decode()'s first n frames (zeros after `real`) into stereo_.
+    void writeStereo(size_t real, size_t n);
     void feederLoop();
 
     FileOptions opts_;
@@ -74,6 +77,8 @@ private:
     int64_t lengthFrames_ = 0;
     std::atomic<int64_t> position_{0};
     std::unique_ptr<SpscRingBuffer> ring_;
+    std::unique_ptr<SpscRingBuffer> stereo_;  // interleaved L/R (the file's first two channels)
+    std::vector<float> lr_;                   // scratch
     std::atomic<SourceState> state_{SourceState::Stopped};
     std::string lastError_;
     std::vector<float> interleaved_;  // decode scratch

@@ -18,6 +18,8 @@ using engine::dance::V3;
 
 std::string Visualizer::orderBottleFor(const engine::DancerRun& d, vip::Spirit s) {
     if (d.leaving()) return "\"" + d.name() + "\" is leaving";
+    // (Peter 2026-12-17: "Children cannot order bottles".)
+    if (d.spec().look.age > 0) return "\"" + d.name() + "\" is a child: no bottles";
     // Inside, or going through the gate (the polls' &vip= already says "in" then: the page offers it).
     const auto w = vipWay_.find(d.seed());
     if (w == vipWay_.end() || (w->second.phase != VipPhase::Inside && w->second.phase != VipPhase::Entering))

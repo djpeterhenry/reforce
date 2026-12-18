@@ -8,8 +8,8 @@ Path="drift"
 Kin2="neon"
 Styl="PARAM"
 Sky="0"
-// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, one and a half drift cycles
-PBar="96"
+// about 2 minutes, whatever Object.Duration (Peter 2026-12-17, was 96 bars): 64 bars, one drift cycle
+PBar="64"
 // more lakes and forest along the way (as the river runs)
 Lake=".45"
 Tree="1.3"

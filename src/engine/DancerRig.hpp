@@ -129,6 +129,10 @@ struct Look {
     float shoulders = 1.0f;  // shoulder width, 0.85 .. 1.2
     float belly = 0.0f;      // 0 .. 1: a rounder middle
     float limbs = 1.0f;      // arm and leg thickness, 0.8 .. 1.3
+    // A child's age in years (1 .. 17; 0 = a grown-up, the default): the whole dancer smaller (children's average
+    // heights, childHeight) with a child's proportions on top of the ones above (proportionsOf: a bigger head, shorter
+    // legs and arms, narrower shoulders, a toddler's round middle). The moves are the grown-ups', the body scaled.
+    float age = 0;
     // Cloth: prints (in `ink`) and fabrics for the top and the bottom (a dress is the top).
     Pattern topPattern = Pattern::None, bottomPattern = Pattern::None;
     Fabric topFabric = Fabric::Matte, bottomFabric = Fabric::Matte;
@@ -157,6 +161,18 @@ struct Look {
     bool badge = false;
 };
 
+// A child's average height at `age` years (both sexes, CDC growth charts' medians) as a fraction of a grown-up's
+// (170 cm); 1 for age 0 (a grown-up) and from 17 on.
+float childHeight(float age);
+// How much of a child the look is: 1 for a toddler (2 and under) .. 0 for a grown-up (age 0, or 17 and older).
+float youth(float age);
+// The look's proportions, clamped to their ranges, with a child's (Look::age) folded in. Everything that sizes the
+// body reads these, never the raw Look fields.
+struct Proportions {
+    float tall = 1, build = 1, head = 1, legs = 1, torso = 1, shoulders = 1, belly = 0, limbs = 1, arms = 1;
+};
+Proportions proportionsOf(const Look& look);
+
 // ---- skeleton dimensions (character units) for a Look
 struct Skeleton {
     float ankleY;        // ankle height above the floor when the sole is flat
@@ -170,6 +186,10 @@ struct Skeleton {
     float neck;          // chest origin -> head base
     float headR;         // head radius
     float footHalf;      // rest stance: half the distance between the ankles
+    // The whole body's size on the stage (buildBody's scale times this; 1 for a grown-up): a child (Look::age) is
+    // built in character units like everyone (the moves fit) and drawn this much smaller, so the top of the head
+    // lands at childHeight of where the same look as a grown-up's would.
+    float size = 1;
 };
 Skeleton makeSkeleton(const Look& look);
 

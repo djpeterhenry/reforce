@@ -7,8 +7,8 @@ Path="drift"
 // a front from the horizon to the camera, the palette look beyond it
 Kin2="palette"
 Styl="PARAM"
-// about 3 minutes, whatever Object.Duration (Peter 2026-12-10): 96 bars, one and a half drift cycles
-PBar="96"
+// about 2 minutes, whatever Object.Duration (Peter 2026-12-17, was 96 bars): 64 bars, one drift cycle
+PBar="64"
 Tint=".5"
 // more lakes and forest along the way (as the river runs)
 Lake=".45"

@@ -623,7 +623,10 @@ and if there's no room yet it starts on the next 4- or 8-bar point; docs/dancers
 moves held still, room to go down"), **Bust a move** on each dancer in the list (from their next 8-bar point two
 whole break routines with floor work, 32 bars, whatever their style, then their own moves again; the ones they were
 dancing with make room and watch; `beatset dancebust ID|NAME|#N`; stream guests have the same button on the guest
-page; each row shows the dancer's name and style, a stream guest's how long ago they last tagged in from the guest
+page; **shoulder rides** for families: on a drop a child (Age 1-8) of a guest family on stage climbs onto the head of
+a grown-up of theirs for 8 bars, at most every 2 minutes per family, or by hand with `beatset danceride ID|NAME|#N|any`; to try it, the Dancers card's New dancer: Family (`beatset dancefamily`) brings a generated family (two grown-ups, one or two children of 2-8) as pretend guests;
+families dance together with the children in front, and Past guests' Bring on brings the whole family, docs/guests.md
+"Families"); each row shows the dancer's name and style, a stream guest's how long ago they last tagged in from the guest
 page (a check-in, a change of their dancer, stay, style or Solo / Mingle / Crew, a message, a heart, a bust), and what
 they are doing under it; stream guests can also leave the floor themselves from the page), **VIP** on each dancer in
 the list (into the VIP section or out again, over a guest's own choice on the page: a roped-off corner at the front
@@ -745,8 +748,8 @@ Duration slider (Peter 2026-12-10): set them in settings.json or a theme (Dance 
 
 **Characters** are scene files in `content/Packages/reforce.Dancer.package/` (a `Random <Style>` file per style, no named characters; keys in
 docs/scene-format.md §5.9): colors, `HairStyle`, `Outfit`, `Hat`, `Build`, `Tall`, `Style`, `Moves` (favorite
-moves), `Snap`. Test hook: `--dancer-test pop,hiphop,disco` (generated characters, the same each run, from the first frame; `pop@afro` forces a
-hairstyle, to look at one; `pop@bob@cap` a hairstyle and a hat); `--name-tags` puts a name tag over every dancer, generated
+moves), `Snap`, `Age` (a child of 1..16 years: their size and a child's proportions). Test hook: `--dancer-test pop,hiphop,disco` (generated characters, the same each run, from the first frame; `pop@afro` forces a
+hairstyle, to look at one; `pop@bob@cap` a hairstyle and a hat; `pop+6` a 6-year-old; `pop~a,pop+6~a` in family "a", together like a guest family, with rides on drops); `--name-tags` puts a name tag over every dancer, generated
 ones too (normally only guests have one), for trying things.
 
 ## Message to guests

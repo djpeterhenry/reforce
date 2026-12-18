@@ -50,6 +50,17 @@ public:
         return todo;
     }
 
+    // Producer side: all n samples or none (keeps interleaved frames whole when the ring is full).
+    bool writeAll(const float* src, size_t n) {
+        const uint64_t w = writePos_.load(std::memory_order_relaxed);
+        const uint64_t r = readPos_.load(std::memory_order_acquire);
+        if (capacity_ - static_cast<size_t>(w - r) < n) {
+            dropped_.fetch_add(n, std::memory_order_relaxed);
+            return false;
+        }
+        return write(src, n) == n;
+    }
+
     // Consumer side. Returns the number of samples copied into dst.
     size_t read(float* dst, size_t maxN) {
         const uint64_t r = readPos_.load(std::memory_order_relaxed);

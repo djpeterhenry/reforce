@@ -120,6 +120,9 @@ struct MinglePerson {
     // Their dance style (dance::Style; -1 unknown). A pair dancing as partners (one mirroring the other's routine)
     // only when both dance the same style; otherwise face to face, each their own moves (Peter, 2026-11-27).
     int style = -1;
+    // Their size (DancerRun::size: 1, a child less). Round a group of 3 or more the smaller ones get the places at
+    // the front (the horseshoe's ends), so a child isn't hidden behind a grown-up.
+    float size = 1;
 };
 class Mingle {
 public:
@@ -190,6 +193,7 @@ private:
         std::uint64_t with = 0;
         bool bustMove = false;
         int style = -1;      // (MinglePerson::style)
+        float size = 1;      // (MinglePerson::size)
         float nearSide = 0;  // dancing near a Solo dancer: the side they came from (+1 / -1), kept
         // Following their place in a group (or near someone) with their own lag, `react` seconds (Peter, 2026-11-27:
         // groups shifted in unison).
@@ -250,6 +254,10 @@ struct DancerSpec {
     std::string name;
     std::string tag;             // Name: the name tag shown over the dancer (a stream guest's name); "" = none
     std::string guestId;         // a stream guest (web/Guests.hpp): their id; "" = a character
+    // Family (a stream guest's family, docs/guests.md "Families"): the id the family shares (the guest who signed up
+    // and added the others); "" = none. Family members on stage dance together (Visualizer: each follows the family's
+    // anchor, as a guest's `with` does).
+    std::string family;
     dance::Look look;
     dance::Style style = dance::Style::Pop;
     float snap = -1;             // Snap (< 0: the style's)
@@ -292,6 +300,18 @@ struct FloorFixes {
     int feetMode = std::getenv("FEET_MODE") ? std::atoi(std::getenv("FEET_MODE")) : 0;  // PROTOTYPE: 0 the foot held (the leg takes it), 1 the body takes it, 2 paid in the air
 };
 inline FloorFixes floorFixes;
+
+// Shoulder rides (families, docs/dancers-design.md "Shoulder ride"; Peter 2026-12-17: "a shoulder ride rather than
+// riding on the head, and they should get up and down more naturally"). The child sits on the grown-up's shoulders
+// behind their head (the cartoon head is wider than the shoulders), legs out round it, waving over the top
+// (perchPose, `seated` 1); standing behind them before, reaching up to climb on (`seated` 0). The grown-up crouches
+// to let them on and off (carryPose's `crouch` 0..1), and holds the child's legs, bouncing on the beat. Both at a beat
+// of the dancer's clock.
+dance::DancePose perchPose(const dance::Skeleton& sk, double beat, float seated = 1);
+dance::DancePose carryPose(const dance::Skeleton& sk, double beat, float crouch = 0);
+// Where the child sits on the shoulders of a grown-up whose head is at `carrierHead` (stage units, world as built)
+// with radius `carrierHeadR`, facing `facing`: the child's pelvis origin, just behind the head.
+dance::V3 rideSeat(dance::V3 carrierHead, float carrierHeadR, float facing);
 
 // What the stage (engine::Mingle) asks of a dancer this step.
 struct DanceDirection {
@@ -339,7 +359,9 @@ public:
     const std::string& name() const { return spec_.name; }
     const DancerSpec& spec() const { return spec_; }
     // Size now: 0 .. 1 with the entrance pop's overshoot; shrinks to 0 as it leaves. Head radius (character units).
-    float scale() const { return scale_; }
+    float scale() const { return scale_ / sk_.size; }
+    // The body's size on the stage at full scale: 1, a child less (Look::age, Skeleton::size).
+    float size() const { return sk_.size; }
     float headRadius() const { return sk_.headR; }
     std::uint32_t seed() const { return seed_; }
     double startTime() const { return start_; }
@@ -349,6 +371,17 @@ public:
     // anyone meanwhile (MinglePerson::bustMove). inBustMove: asked or on at the music's `beat`.
     void bustMove() { choreo_.bustMove(32); }
     bool inBustMove(double beat) const { return choreo_.bustMoveAt(beat, true); }
+    // A ride on a grown-up (families, docs/dancers-design.md "Shoulder ride"): set by the stage before each step.
+    // `on` 0..1: 0 on their own feet, 1 perched on `seat` (stage units: where the pelvis sits), the hop between
+    // eased with an arc; `yaw` the body turn up there; `ground` where they stand on the floor before and after. The
+    // pose comes from the stage too (DanceDirection::pose: perchPose). on 0: nothing (as before).
+    struct Ride {
+        float on = 0;
+        dance::V3 seat, ground;
+        float yaw = 0;
+    };
+    void setRide(const Ride& r) { ride_ = r; }
+    bool riding() const { return ride_.on > 0; }
     // Where it stands at the music's `beat` (Choreographer::bustPhase, on this dancer's own beat; `beats` as there).
     dance::Choreographer::BustPhase bustPhase(double beat, double* beats = nullptr) const {
         return choreo_.bustPhase(danceBeat(beat), beats);
@@ -478,6 +511,7 @@ private:
     float legRatio_ = 1;
     void pinContacts(double dt);
     float walk_ = 0;  // 0 dancing in place .. 1 walking (feet planted / stepping)
+    Ride ride_;
     bool feetPlaced_ = false;
     double lastStepBeat_ = -1e9;
     int steps_ = 0;
@@ -583,10 +617,17 @@ public:
     const dance::HairChainDef& hairChain(int chain) const { return sim_.def[chain]; }
     // The head frame as last stepped (character space).
     dance::Frame headNow() const { return dance::headFrame(sk_, pose_); }
+    // The head's center and radius on the stage as last stepped (where buildBody puts them).
+    dance::V3 headWorld() const {
+        const dance::V3 h = headNow().o;
+        return {x_ + scale_ * h.x, lift_ + scale_ * h.y, z_ + scale_ * h.z};
+    }
+    float headRadiusWorld() const { return sk_.headR * scale_; }
+    const dance::Skeleton& skeleton() const { return sk_; }
     // Tests: step only the hair with this pose (full size, standing where the dancer stands).
     void stepHairWithPose(const dance::DancePose& p, double dt) {
         pose_ = p;
-        scale_ = 1;
+        scale_ = sk_.size;
         stepHair(dt);
         stepHairSim(dt);
     }

@@ -72,6 +72,7 @@
 #include "render/TerrainPipeline.hpp"
 #include "render/FractalPipeline.hpp"
 #include "app/ModelLoader.hpp"
+#include "app/MilkLayer.hpp"
 #include "render/VideoMips.hpp"
 #include "scene/Evaluate.hpp"
 #include "sync/BeatClock.hpp"
@@ -346,6 +347,19 @@ public:
     // intensity format, flow rounding, AA; FlowPrecision from the next field build).
     // Applies a CommandType::Look; returns "" or ": note" for the engine log.
     std::string handleLook(const engine::Command& c);
+    // MilkDrop presets (CommandType::MilkDrop; app/MilkLayer): the layer is made on the first command. Returns a note.
+    std::string handleMilkDrop(const engine::Command& c, double t);
+    void milkState(engine::MilkState& s, double t) const;
+    // For the Director's MilkDrop stretches (Director::runMilk). milkPrepare makes the layer (it reads the presets
+    // folder in the background); milkPasses is -1 until it has.
+    void milkPrepare();
+    int milkPasses() const { return milk_ ? milk_->passes() : -1; }
+    bool milkOn() const { return milk_ && milk_->on(); }
+    bool milkDirected() const { return milk_ && milk_->directed(); }
+    void milkDirect(bool on, double t) {
+        if (milk_) milk_->direct(on, t);
+    }
+    MilkLayer::Options milkOptions() const;  // from the settings (reforce.MilkDrop.*)
     void lookState(engine::LookState& out) const;
 
     LayerStatus status(engine::Layer layer, double t) const;
@@ -741,6 +755,8 @@ private:
     std::vector<ShatterDraw> shatterDraws_;
     // The kaleidoscope (Mesh="kaleido", docs/kaleidoscope.md): folds the colorized frame right after colorize.
     std::unique_ptr<render::KaleidoPipeline> kaleido_;
+    // MilkDrop presets over the colorized frame, before the kaleidoscope (app/MilkLayer).
+    std::unique_ptr<MilkLayer> milk_;
     struct KaleidoDraw {
         engine::kaleido::Frame frame;
         engine::kaleido::Look look;
@@ -920,6 +936,7 @@ private:
         float headY = 0;             // low-passed head-top height
         float standTop = 0;          // the highest head top seen (standing): floor work keeps the tag above half of it
         float scale = 0;             // the dancer's pop
+        float fade = 1;              // the tag alone (0: hidden while carrying a child on their head; the bubble stays)
         bool seen = false;
         std::string bubble;          // a guest's message showing over them ("" = none)
         double bubbleAge = 0;        // seconds since it arrived
@@ -963,6 +980,31 @@ private:
     // Social settings from the guest page (web::GuestSocial: Solo / Mingle / Crew, who to dance with), by guest id.
     std::map<std::string, web::GuestSocial> guestSocial_;
     bool guestSocialSeen_ = false;                  // a social list came in already (later ones' changes are taps)
+    // Shoulder rides (families; docs/dancers-design.md "Shoulder ride"): a child perched on a grown-up of their family
+    // for 8 bars from a drop (or beatset danceride). Dancers by seed; beats of the music's clock.
+    struct DanceRide {
+        std::uint32_t kid = 0, carrier = 0;
+        double start = 0, end = 0;  // up from `start` (kRideClimb beats), down from `end` (kRideOff); 0: walking over
+        double asked = 0;           // (scene time) when it was asked: walking over gives up after 10 s
+        float gx = 0, gz = 0;       // where the child stood (and comes back down to)
+        float cx = 0, cz = 0;       // where the grown-up stands meanwhile
+        float lx = 0, lz = 0;       // where the child climbs on from and lands (where they were when the climb began)
+        bool landSet = false;
+        engine::dance::V3 seat;     // the last seat (the grown-up gone: the child hops down from there)
+        bool seatSet = false;
+    };
+    std::vector<DanceRide> rides_;
+    std::map<std::string, double> rideLast_;  // family -> scene time of its last ride
+    double rideDropLevel_ = 0;
+    // beatset danceride WHO: the child (id, name or #N; "any": the youngest on stage) up on the nearest grown-up of
+    // their family (else the nearest grown-up). "" or what went wrong.
+    std::string startRide(const std::string& who, double beat, double t);
+    // beatset dancefamily (the Dancers card's New dancer: Family): a generated family as pretend guests (name tags, not
+    // counted in Max dancers, until sent off or Clear): two grown-ups and one or two children (2-8), to try families.
+    void bringTestFamily(double t);
+    int testFamilies_ = 0;
+    bool rideFor(std::uint32_t kid, std::uint32_t carrier, double beat, double t);
+    void stepRides(const engine::dance::MusicState& m, double t);
     // When each guest last did something from the page (Peter 2026-12-02: "how long ago each dancer actually 'tagged'
     // themselves in by any means or interaction"): a check-in, a message, a request (bust, heart, leave) or a change of
     // Solo / Mingle / Crew or who with; ms since 1970, this session (else their last check-in in the guest book).
@@ -1157,6 +1199,7 @@ private:
     std::vector<std::pair<double, sync::DeckCommit>> deckPending_;  // (apply at, commit): waits for Link to settle
     void stepDeckStarts(const sync::BeatClockState& s);
     bool dropPending_ = false;  // a drop the Director has not taken yet
+    bool milkDropPending_ = false;  // ... and the MilkDrop layer (MilkLayer::Grid::drop)
     void stepKick(const audio::AudioFrame* audio);
     double lastAudioTempo_ = 0, loggedAudioTempo_ = 0;  // TEMPO seen / last logged (changes > 3 % are logged)
     bool lastKick_ = true;

@@ -130,6 +130,12 @@ plus Syphon for OBS.
       picked a direction yet.
     - **Next when he's back:** his listen and pick; then the scene in reforce from a sidecar (offline), then live from
       the deck position, and a fallback for songs without analysis.
+32. **MilkDrop support: built natively (route B), merged 2026-12-16** (Peter: "start a re-implementation"). Details in
+    docs/milkdrop-design.md. Done: .milk presets in Metal (expression code, warp mesh, waves, shapes, HLSL shaders),
+    the MilkDrop layer and panel card (`milkdrop:` commands; off until first used), screening of 9,795 presets
+    (no flash rule, Peter 2026-12-17: 8,969 pass) with the keep/reject review page, stereo 44.1 kHz audio,
+    and a comparison against projectM (where they differ: choices in the panel, MilkDrop's way by default). Presets
+    stay local, never in the repo. Preset browser built 2026-12-17 (MilkDrop card: review, pass / fail; Pick from "my passes" by default). MilkDrop in the slideshow built 2026-12-17 (Slideshow every / for on the card, off by default).
 ---
 
 ## Ground rules

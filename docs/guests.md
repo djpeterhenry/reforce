@@ -84,6 +84,13 @@ same check-in twice. The service answers `200` with JSON:
 }
 ```
 
+- Families (2026-12-17): a check-in may carry `"family": "ID"` (lowercase hex, up to 32): the family the guest
+  belongs to, the id of the guest who signed up and added the others (their own check-ins carry it too). reforce
+  writes it into the dancer (`Family=`), so family members on stage dance together (each follows the family's anchor:
+  the one whose id it is, else the first grown-up on stage) with the children at the front of the group, Past guests'
+  Bring on brings the whole family, and on a drop a child (`Age` 1-8) may ride on a grown-up of theirs (at most every
+  2 minutes per family; docs/dancers-design.md "Shoulder ride"). A child's dancer has `Age` (years, 1..16) among its
+  keys.
 - `seq` / `msgSeq`: the newest sequence numbers the service has. If one is lower than what reforce has seen, the
   service was reset and reforce starts over.
 - `checkins`: check-ins with `seq > after`, oldest first. Return the recent ones only (the maintainer's service
@@ -159,6 +166,30 @@ treat reforce's polls as "the stream is live", as the maintainer's sign-up page 
   out (back through the gate). A guest arriving with it pops in inside. A `with` across the ropes is ignored. The
   maintainer's service takes it from a guest on the floor while live (`POST /api/vip {token, vip}`; the page's "Go VIP"
   button) and clears it when they leave the floor or check in fresh.
+
+## Families (the maintainer's service, 2026-12-17)
+
+Peter: "a way for guest dancers to add multiple family members from one login ... their wife and children".
+Each family member is an ordinary guest (own id, token, dancer, stay, social, hearts, Bust a move); the `family`
+table links them to the login that added them. The page keeps the login's token and gets the members' tokens from
+`GET /api/family?token=` (only the login's own token gets them); a chip per person picks who the page acts for, and
+"Bring everyone" checks them all in. `POST /api/family/add {token, name, dancer}` (at most 8 besides the login; while
+live and the family is on the floor the new member comes on too), `POST /api/family/remove {token, id}` (their dancer
+leaves). "Been here before?" lists a family's names and brings the members back with the login ("That's us").
+
+Age (the child's size) is only asked for a child (Peter 2026-12-17: "Age should only apply to children, no asking
+Adults to supply their age"): adding someone, the page asks grown-up or child, and only for a child how old (1 to 16).
+The editor shows Age only for a child, who can also be "all grown up". The photo look never sets it.
+
+A family goes in and out of the VIP together (Peter 2026-12-17): `/api/vip` sets the same for the family's others on
+the floor, and reforce's panel VIP toggle (`beatset dancevip`) moves everyone of theirs on stage. Children (`Age`) get
+no bottle service: the page hides it, `/api/bottle` refuses them (403), and reforce ignores a child's order.
+
+The family can take a break (Peter 2026-12-17: "go back to dancing alone while still preserving the family dancers
+for later"): a switch on the login's page, `POST /api/family/on {token, on}`, kept in the `family_off` table. Off: the
+members on the floor leave, their chips and "Bring everyone" are hidden, a member's check-in is refused, and nobody's
+check-in carries `family` (so reforce's Bring on brings only the one picked). The members stay saved. On again while
+the login is on the floor: the members come on too. Adding someone turns the family back on.
 
 ## Testing
 

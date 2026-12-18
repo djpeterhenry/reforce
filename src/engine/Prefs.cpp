@@ -343,6 +343,47 @@ void Settings::apply(const PrefsTable& t) {
     phraseFaderUp = std::clamp(t.number("reforce.Phrase.FaderUp", phraseFaderUp), 0.0, 1.0);
     phraseRkbxPort = std::clamp(int(t.number("reforce.Phrase.RkbxPort", phraseRkbxPort)), 1, 65535);
     phraseMidiDevice = t.string("reforce.Phrase.MidiDevice", phraseMidiDevice);
+    milkFolder = t.string("reforce.MilkDrop.Folder", milkFolder);
+    milkOpacity = std::clamp(t.number("reforce.MilkDrop.Opacity", milkOpacity), 0.0, 1.0);
+    milkFade = std::clamp(t.number("reforce.MilkDrop.Fade", milkFade), 0.0, 60.0);
+    milkAuto = std::clamp(t.number("reforce.MilkDrop.Auto", milkAuto), 0.0, 3600.0);
+    milkEvery = std::clamp(t.number("reforce.MilkDrop.Slideshow.Interval", milkEvery), 0.0, 7200.0);
+    milkFor = std::clamp(t.number("reforce.MilkDrop.Slideshow.Duration", milkFor), 10.0, 3600.0);
+    milkFadeBeats = std::clamp(t.number("reforce.MilkDrop.FadeBeats", milkFadeBeats), 0.0, 32.0);
+    {
+        auto oneOf = [&](const char* key, std::string def, std::initializer_list<const char*> allowed) {
+            std::string v = t.string(key, def);
+            for (char& c : v) c = char(std::tolower(static_cast<unsigned char>(c)));
+            for (const char* a : allowed)
+                if (v == a) return v;
+            return def;
+        };
+        milkPick = oneOf("reforce.MilkDrop.Pick", milkPick, {"mine", "passed", "all"});
+        milkHue = oneOf("reforce.MilkDrop.Hue", milkHue, {"fshader", "full"});
+        milkBlurRange = oneOf("reforce.MilkDrop.BlurRange", milkBlurRange, {"spread", "flat"});
+        milkPrecision = oneOf("reforce.MilkDrop.Precision", milkPrecision, {"8bit", "16bit"});
+        milkWaveAlpha = oneOf("reforce.MilkDrop.WaveAlpha", milkWaveAlpha, {"milkdrop", "projectm"});
+        milkNoiseVolume = oneOf("reforce.MilkDrop.NoiseVolume", milkNoiseVolume, {"milkdrop", "projectm"});
+        milkWrap = oneOf("reforce.MilkDrop.Wrap", milkWrap, {"milkdrop", "projectm"});
+        milkDots = oneOf("reforce.MilkDrop.Dots", milkDots, {"milkdrop", "projectm"});
+        milkVectors = oneOf("reforce.MilkDrop.Vectors", milkVectors, {"fixed", "milkdrop", "projectm"});
+        milkWaveModes = oneOf("reforce.MilkDrop.WaveModes", milkWaveModes, {"bright", "dimmed"});
+        milkSync = oneOf("reforce.MilkDrop.Sync", milkSync, {"time", "beat", "bar", "phrase"});
+        milkManualSync = oneOf("reforce.MilkDrop.ManualSync", milkManualSync, {"now", "beat", "bar"});
+        milkOnDrop = oneOf("reforce.MilkDrop.OnDrop", milkOnDrop, {"none", "switch"});
+        milkTransition = oneOf("reforce.MilkDrop.Transition", milkTransition, {"melt", "fade"});
+        milkMath = oneOf("reforce.MilkDrop.Math", milkMath, {"fast", "exact"});
+        milkClock = oneOf("reforce.MilkDrop.Clock", milkClock, {"global", "preset"});
+        milkAudio = oneOf("reforce.MilkDrop.Audio", milkAudio, {"fixed", "milkdrop", "projectm"});
+        milkCode = oneOf("reforce.MilkDrop.Code", milkCode, {"milkdrop", "projectm"});
+        milkDecay = oneOf("reforce.MilkDrop.Decay", milkDecay, {"fixed", "milkdrop", "projectm"});
+        milkMesh = oneOf("reforce.MilkDrop.Mesh", milkMesh, {"milkdrop", "projectm"});
+        milkEdges = oneOf("reforce.MilkDrop.Edges", milkEdges, {"milkdrop", "projectm"});
+        milkWaves = oneOf("reforce.MilkDrop.Waves", milkWaves, {"milkdrop", "projectm"});
+        milkColors = oneOf("reforce.MilkDrop.Colors", milkColors, {"fixed", "milkdrop", "projectm"});
+        milkVol = oneOf("reforce.MilkDrop.Vol", milkVol, {"milkdrop", "projectm"});
+    }
+    milkHalfPixel = t.flag("reforce.MilkDrop.HalfPixel", milkHalfPixel);
     kickZoom = std::clamp(t.number("reforce.Kick.Zoom", kickZoom), -0.1, 0.1);
     kickRotate = std::clamp(t.number("reforce.Kick.Rotate", kickRotate), -10.0, 10.0);
     kickDecayMs = std::clamp(t.number("reforce.Kick.DecayMs", kickDecayMs), 20.0, 2000.0);

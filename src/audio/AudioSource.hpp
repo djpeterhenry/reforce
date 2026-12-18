@@ -33,6 +33,9 @@ public:
     virtual double sampleRate() const = 0;   // of the samples in ring()
     virtual SourceState state() const = 0;
     virtual std::string description() const = 0;
+    // The first two selected channels as interleaved left/right pairs at sampleRate(), next to the mono ring()
+    // (MilkDrop presets draw them; app/MilkLayer). nullptr: this source has none.
+    virtual SpscRingBuffer* stereoRing() { return nullptr; }
     // Housekeeping (reconnects, restarts). Call from the owner thread, e.g.
     // once per frame; cheap when nothing changed.
     virtual void service() {}

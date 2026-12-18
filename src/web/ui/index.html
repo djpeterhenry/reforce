@@ -243,6 +243,136 @@
     </article>
    </details>
   </section>
+  <!-- MilkDrop: the fourth card of the top row (app.js init moves it into #layers; a tab on phones) -->
+  <article class="card milk-card" id="milkCard" data-key="milkdrop" aria-labelledby="mdTitle">
+      <header class="card-head">
+        <h2 id="mdTitle" title="MilkDrop presets (from ~/reforce/milkdrop) over the visuals: a preset crossfades into the next, and the first one takes over the G-Force picture as it fades in">MilkDrop</h2>
+        <span class="chip status" id="mdStatus">off</span>
+      </header>
+      <div class="now">
+        <div class="current" id="mdNow">–</div>
+        <div class="vmeta" id="mdMeta"></div>
+      </div>
+      <div class="row buttons md-rate">
+        <button id="mdNowPass" aria-pressed="false" title="Pass the preset showing now (whatever Random, Next or Auto brought); press again to clear. Saved with the browser's passes">✓ Pass</button>
+        <button id="mdNowFail" aria-pressed="false" title="Fail the preset showing now; press again to clear. It stays on screen: press Random or Next for another">✗ Fail</button>
+      </div>
+      <div class="progress" aria-hidden="true"><div class="fill" id="mdFade"></div></div>
+      <div class="row buttons">
+        <button id="mdPrev" title="The previous preset (in folder order)">◀ Prev</button>
+        <button class="primary" id="mdNext" title="The next preset (in folder order)">Next ▶</button>
+        <button id="mdRandom" title="A random preset">Random</button>
+        <button id="mdOff" title="Fade MilkDrop out">Off</button>
+      </div>
+      <div class="settings vsettings md-show">
+        <label class="field" title="The slideshow brings MilkDrop in about this often (give or take a quarter), on a phrase start, melting over G-Force; G-Force keeps running underneath. Only your passes play, and only once you have passed 10. It waits while an object or movie is up, and while MilkDrop is on the slideshow starts nothing but dancers. Off at the left end. Saved (reforce.MilkDrop.Slideshow.Interval)"><span>Slideshow every <em id="mdEveryVal"></em></span>
+          <input type="range" id="mdEvery" min="0" max="1200" step="30" aria-label="MilkDrop slideshow interval"></label>
+        <label class="field" title="How long MilkDrop stays when the slideshow brings it in (it goes off on the next phrase start after). A new preset every Auto seconds, or every 30 s with Auto off. Saved (reforce.MilkDrop.Slideshow.Duration)"><span>for <em id="mdForVal"></em></span>
+          <input type="range" id="mdFor" min="30" max="600" step="15" aria-label="MilkDrop slideshow duration"></label>
+      </div>
+      <div class="vmeta" id="mdShowMeta"></div>
+      <div class="row filters">
+        <input type="search" id="mdName" placeholder="Preset name (part of it)" aria-label="Preset name">
+        <button id="mdPlay" title="Play the first preset whose name or folder contains this">Play</button>
+      </div>
+      <details class="dn-more" id="mdBrowse">
+        <summary title="Go through the presets, see each one in reforce, and pass or fail it. With Pick from on 'my passes', Next, Random and Auto play only the presets you passed. Saved in the presets folder (screen/decisions.json)">Browse and review <span id="mdbCount"></span></summary>
+        <div class="row filters">
+          <select id="mdbShow" aria-label="Show">
+            <option value="todo">to review</option>
+            <option value="keep">my passes</option>
+            <option value="reject">my fails</option>
+            <option value="all">all presets</option>
+            <option value="screenfail">screening rejects</option>
+          </select>
+          <input type="search" id="mdbSearch" placeholder="Filter by name or folder" aria-label="Filter presets">
+        </div>
+        <div class="row filters">
+          <select id="mdbOrder" aria-label="Order" title="Folder order, or the presets others picked first: Ryan Geiss's (MilkDrop's author) favorites from this collection by his rating (4-3, then 2, then the rest of his picks), then butterchurn's curated sets, then everything else in folder order (screen/picks.tsv from tools/milk_review/picks.py)">
+            <option value="folder">folder order</option>
+            <option value="picks">picked by others first</option>
+          </select>
+        </div>
+        <img class="mdb-strip" id="mdbStrip" alt="" hidden>
+        <ul class="list mdb-list" id="mdbList" tabindex="0" aria-label="MilkDrop presets"></ul>
+        <div class="row buttons">
+          <button class="primary" id="mdbPass" title="Pass the selected preset and go to the next (key P)">✓ Pass</button>
+          <button id="mdbFail" title="Fail the selected preset and go to the next (key F)">✗ Fail</button>
+          <button id="mdbClear" title="Forget your pass or fail for the selected preset (key 0)">Clear</button>
+        </div>
+        <div class="row"><label class="beatsync" title="Selecting a preset shows it in reforce at once (a short crossfade, no wait for the beat)"><input type="checkbox" id="mdbAutoPlay" checked> Show in reforce</label></div>
+        <div class="vmeta" id="mdbHelp">In the list: ↑ ↓ (or J K) move, P pass, F fail, 0 clear, Enter show.</div>
+      </details>
+      <details class="dn-more" id="mdSettings">
+        <summary title="Opacity, crossfades, Auto, when switches land, what Next / Random / Auto pick from, and the MilkDrop vs projectM choices">Settings</summary>
+      <div class="settings vsettings">
+        <label class="field"><span>Opacity <em id="mdOpacityVal"></em></span>
+          <input type="range" id="mdOpacity" min="0" max="1" step="0.01" aria-label="Opacity"></label>
+        <label class="field" title="Crossfades between presets, and fading MilkDrop on and off, last this many beats when the beat clock is locked (Link from rkbx_link, or the audio's). At the left end, or without a beat: the Crossfade seconds below. Saved (reforce.MilkDrop.FadeBeats)"><span>Crossfade beats <em id="mdFadeBeatsVal"></em></span>
+          <input type="range" id="mdFadeBeats" min="0" max="16" step="1" aria-label="Crossfade beats"></label>
+        <label class="field" title="Crossfade length without a beat (or with Crossfade beats at 0)"><span>Crossfade <em id="mdFadeSecVal"></em></span>
+          <input type="range" id="mdFadeSec" min="0" max="10" step="0.1" aria-label="Crossfade seconds"></label>
+        <label class="field" title="A random preset every so often (off at the left end)"><span>Auto <em id="mdAutoVal"></em></span>
+          <input type="range" id="mdAuto" min="0" max="300" step="5" aria-label="Auto switch seconds"></label>
+        <label class="field" title="When Auto switches: once the Auto time has passed, on the next beat, bar or phrase start (phrases: the Rhythm card's phrase clock, rekordbox deck starts). The next preset is loaded ahead so it lands on the line. Without a beat: at once. Saved (reforce.MilkDrop.Sync)"><span>Auto lands on</span>
+          <select id="mdSync"><option value="phrase">phrase start</option><option value="bar">bar</option><option value="beat">beat</option><option value="time">any time</option></select></label>
+        <label class="field" title="Next, Prev, Random and Play wait for the next beat or bar (once the preset is loaded). Saved (reforce.MilkDrop.ManualSync)"><span>Picks by hand land on</span>
+          <select id="mdManualSync"><option value="beat">beat</option><option value="bar">bar</option><option value="now">at once</option></select></label>
+        <label class="field" title="With Auto on, a drop (the Rhythm card's, heard or tapped) switches to the next preset at once with a short crossfade. Saved (reforce.MilkDrop.OnDrop)"><span>On a drop</span>
+          <select id="mdOnDrop"><option value="switch">switch preset</option><option value="none">nothing</option></select></label>
+        <label class="field" title="Fading MilkDrop on and off over reforce. Melt: coming on, reforce's picture keeps flowing into the preset while it fades in, so the preset's motion takes reforce's picture over; going off, MilkDrop's shapes flow into reforce's trails and reforce's motion carries them away in its own colors. Fade: a plain crossfade. Saved (reforce.MilkDrop.Transition)"><span>On / off</span>
+          <select id="mdTransition"><option value="melt">melt</option><option value="fade">fade</option></select></label>
+        <label class="field" title="What Next, Prev, Random and Auto pick from. My passes: only the presets you passed in Browse and review (until you have passed one: as screened presets). Screened presets: the ones the screening passed, plus yours, less the ones you failed. All presets: every one. Play by name always finds any preset. Saved (reforce.MilkDrop.Pick)"><span>Pick from</span>
+          <select id="mdPick"><option value="mine">my passes</option><option value="passed">screened presets</option><option value="all">all presets</option></select></label>
+      </div>
+      <details class="dn-more" id="mdChoices">
+        <summary title="Where MilkDrop, projectM (the open-source MilkDrop) and reforce do things differently: pick the one that looks better. Saved (reforce.MilkDrop.*)">Choices: MilkDrop vs projectM</summary>
+        <div class="settings vsettings">
+          <label class="field" title="Presets without a composite shader tint the picture with slowly turning corner hues. MilkDrop mixes them in by the preset's fShader (none when it is 0); projectM always applies them in full"><span>Corner hues</span>
+            <select id="mdHue"><option value="fshader">by fShader (MilkDrop)</option><option value="full">always full (projectM)</option></select></label>
+          <label class="field" title="projectM samples the final picture half a pixel off (a Direct3D 9 compensation that OpenGL does not need): the picture is softer (a 1-pixel line becomes 2 pixels at half the brightness) and the opposite edge bleeds in at the borders. MilkDrop and reforce sample it exactly"><span>Final picture</span>
+            <select id="mdHalfPixel"><option value="off">sharp (MilkDrop)</option><option value="on">half-pixel soft (projectM)</option></select></label>
+          <label class="field" title="When a preset sets its blur levels' min and max closer than 0.1, MilkDrop and projectM collapse them to one value, so the blurred images read flat (a division by zero in their code). reforce pushes them 0.1 apart instead, so the blur still shows"><span>Close blur ranges</span>
+            <select id="mdBlurRange"><option value="spread">spread 0.1 (reforce)</option><option value="flat">flat (MilkDrop, projectM)</option></select></label>
+          <label class="field" title="The feedback picture's precision. 8-bit (MilkDrop, projectM): a slow fade stops at a gray floor (a decay of 0.98 stalls near 25/255) and leaves some banding. 16-bit (reforce, default): trails fade all the way to black, smoother gradients; still capped at white like 8-bit. Changing it restarts the preset"><span>Feedback</span>
+            <select id="mdPrecision"><option value="8bit">8-bit (MilkDrop, projectM)</option><option value="16bit">16-bit (reforce)</option></select></label>
+          <label class="field" title="How bright the preset's main waveform draws. MilkDrop: wave mode 1 a little brighter, mode 3 at its own faint level, and with 'modulate by volume' a loud moment can push it up to full. projectM: leaves out those three, and with 'modulate by volume' modes 2, 3 and 5 lose their faintness (up to 14 times brighter)"><span>Main wave brightness</span>
+            <select id="mdWaveAlpha"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="The 3D noise texture noisevol_hq that some shaders read. MilkDrop smooths it through the whole volume; projectM smooths it with the slices mixed up (a projectM bug), so it looks different"><span>3D noise</span>
+            <select id="mdNoiseVol"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="What the warp shader sees past the picture's edge, where a preset stretches or moves the picture. MilkDrop: what the shader's code asks for (most repeat the picture, sampler_fc_main stops at the edge). projectM: the preset's Wrap setting decides for every shader, so presets with Wrap off smear the edge instead of repeating it (about 3,100 presets)"><span>Picture edge</span>
+            <select id="mdWrap"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="How big the dots of dotted custom waves are (particle presets). MilkDrop: 1 pixel, 2 at 1080p, one more for thick waves. projectM on a computer: always 1 pixel, so particles look finer and dimmer"><span>Wave dots</span>
+            <select id="mdDots"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="The grid of short lines some presets draw to show the motion. MilkDrop draws the grid from the top and shows, at each spot, the motion of the spot mirrored top to bottom (how MilkDrop's code works out). projectM draws the same lines with the grid placed from the bottom, so it can sit a little higher or lower, and its lines are a little longer where nothing moves. Fixed (default): MilkDrop's grid, each line showing the motion at its own spot"><span>Motion vectors</span>
+            <select id="mdVectors"><option value="fixed">Fixed</option><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="How bright main wave modes 2, 3 and 5 draw. Bright (default): as MilkDrop draws them on its default canvas, the window size. Dimmed: as MilkDrop on a power-of-two canvas and projectM, faint and scaled by the picture size, mode 3 following the treble"><span>Wave modes 2, 3, 5</span>
+            <select id="mdWaveModes"><option value="bright">Bright (MilkDrop)</option><option value="dimmed">Dimmed (projectM)</option></select></label>
+          <label class="field" title="How the presets' shaders do their math. Fast: quicker, but where a shader divides 0 by 0 or similar the result can differ from MilkDrop and projectM (a stray dark or bright patch). Exact: as MilkDrop and projectM, at about 3 times the GPU time for the shaders (still around 1 ms a frame at 1080p for the heaviest). Changing it restarts the preset"><span>Shader math</span>
+            <select id="mdMath"><option value="fast">fast (reforce)</option><option value="exact">exact (MilkDrop, projectM)</option></select></label>
+          <label class="field" title="The time and frame count presets see. MilkDrop and projectM: a clock that starts when MilkDrop comes on and keeps running across presets, so a preset can come up at any point of its cycle. reforce (default): each preset starts from 0 (one frame in, so presets that divide by the time on their first frame don't go black)"><span>Preset clock</span>
+            <select id="mdClock"><option value="preset">from 0 each preset (reforce)</option><option value="global">running (MilkDrop, projectM)</option></select></label>
+          <label class="field" title="How bass, mid and treb (what presets react to) and the custom waves' spectrum are measured. MilkDrop: bass/mid/treb from the left channel only, after lining the wave up with the last frame's; the spectrum from all 576 samples. projectM: from both channels averaged, and the spectrum from 480 samples. Stereo music makes presets pulse a little differently. Fixed (default): MilkDrop's measure, but of both channels and before the lining up, which in MilkDrop makes bass jump from frame to frame on a steady sound"><span>Audio analysis</span>
+            <select id="mdAudio"><option value="fixed">Fixed</option><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="How the presets' own code (per-frame and per-pixel equations) does arithmetic. MilkDrop: single precision, dividing by zero gives infinity, -7 % 3 is 1. projectM: double precision, dividing by zero gives 0, -7 % 3 is -1. Most presets look the same; a few that divide by zero or count on tiny differences change"><span>Preset code math</span>
+            <select id="mdCode"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="How fast trails fade in presets without a warp shader. MilkDrop rounds the preset's decay down to 1/255 steps (0.98 fades like 0.976, a little faster) and a decay above 1 wraps around to nearly black; projectM uses the exact value, capped at 1 (and a warp shader's color fades a second time). Fixed (default): MilkDrop's 1/255 steps, capped at 1"><span>Trail fade (decay)</span>
+            <select id="mdDecay"><option value="fixed">Fixed</option><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="Details of the grid that moves the picture. MilkDrop: warp shaders see the angle counterclockwise, like the preset's equations, and each grid cell is split corner to corner the other way. projectM: warp shaders see the angle clockwise (a mirror image for shaders that use it) and cells split the other way (only visible with a coarse, strongly bent grid)"><span>Warp mesh</span>
+            <select id="mdMesh"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="What textured shapes and the video echo show past the picture's edge. MilkDrop: whatever the warp used (repeat the picture when the preset wraps, stop at the edge when it doesn't). projectM: textured shapes always repeat the picture and the echo always stops at the edge"><span>Shape and echo edges</span>
+            <select id="mdEdges"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="Which sound samples the presets' custom waveform lines show. MilkDrop: the middle of the waveform, one sample per point, with the preset's 'sep' moving the left and right channels apart. projectM: from the start, stretched to fit, 'sep' ignored"><span>Custom waves</span>
+            <select id="mdWaves"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="How colors from the presets' equations become pixels. MilkDrop: 8 bits, rounded down, and values past 1 or below 0 wrap around (a color of 1.2 comes out very dark); the main wave's color is capped at 1 first. projectM: shapes and custom waves wrap a little differently, borders and motion vectors are capped instead of wrapping. Fixed (default): every color capped to 0..1, so a color just past 1 stays bright"><span>Colors</span>
+            <select id="mdColors"><option value="fixed">Fixed</option><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+          <label class="field" title="The loudness value presets' shaders can read (vol). MilkDrop passes a third of the treble instead (a slip in MilkDrop's code), and presets were made with that. projectM (default) passes the real loudness (the average of bass, mid and treb)"><span>Shader vol</span>
+            <select id="mdVol"><option value="milkdrop">MilkDrop</option><option value="projectm">projectM</option></select></label>
+        </div>
+      </details>
+      </details>
+      <div class="hint" id="mdProblem" hidden></div>
+  </article>
   <section class="video" id="syphonCard" aria-labelledby="syTitle">
    <details class="fold" id="syphonWrap">
     <summary title="What OBS gets over Syphon: transparency in its alpha, and how dark the visuals must be to turn transparent (that is also where the Camera backdrop shows through)">

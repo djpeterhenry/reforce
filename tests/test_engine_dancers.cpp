@@ -333,6 +333,130 @@ TEST_CASE("dancers: stage camera puts the feet near the bottom and the heads bel
     }
 }
 
+TEST_CASE("dancers: children (Age) are smaller, with a child's proportions, standing on the floor") {
+    using namespace reforce::engine;
+    CHECK(childHeight(0) == 1);
+    CHECK(childHeight(17) == 1);
+    CHECK(childHeight(30) == 1);
+    CHECK(childHeight(2) == doctest::Approx(86.5f / 170).epsilon(1e-4));
+    CHECK(childHeight(2.5f) == doctest::Approx((86.5f + 95.0f) / 2 / 170).epsilon(1e-4));
+    for (float a = 1; a < 17; a += 0.5f) CHECK(childHeight(a) < childHeight(a + 0.5f));
+    CHECK(youth(0) == 0);
+    CHECK(youth(17) == 0);
+    CHECK(youth(2) == 1);
+    CHECK(youth(1) == 1);
+    // The top of the head at rest, as built at the skeleton's size.
+    auto top = [](const Look& look) {
+        const Skeleton sk = makeSkeleton(look);
+        BodyOut out;
+        buildBody(look, sk, restPose(sk), Frame{}, sk.size, out);
+        float lo = 1e9f;
+        for (const auto& p : out.parts) {
+            const V3 e0 = p.frame.o, e1 = p.frame.point({0, p.len, 0});
+            lo = std::min(lo, std::min(e0.y - p.r0 * sk.size, e1.y - p.r1 * sk.size));
+        }
+        CHECK(lo == doctest::Approx(0).epsilon(0.03));  // the soles on the floor at any size
+        return out.headCenter.y + sk.headR * sk.size;
+    };
+    Look grown;
+    CHECK(makeSkeleton(grown).size == 1);
+    const float h0 = top(grown);
+    float prevHead = 0;
+    for (float age : {2.0f, 5.0f, 9.0f, 13.0f}) {
+        Look kid = grown;
+        kid.age = age;
+        const Skeleton sk = makeSkeleton(kid), sg = makeSkeleton(grown);
+        CHECK(sk.size < 1);
+        // As tall as a child of that age next to a grown-up (the head ball's top: within a couple of percent).
+        CHECK(top(kid) / h0 == doctest::Approx(childHeight(age)).epsilon(0.03));
+        // The head a bigger part of the body than a grown-up's, the younger the more; legs shorter.
+        const float headShare = 2 * sk.headR / (sk.hipY + sk.spine + sk.neck + 2 * sk.headR);
+        const float grownShare = 2 * sg.headR / (sg.hipY + sg.spine + sg.neck + 2 * sg.headR);
+        CHECK(headShare > grownShare);
+        if (prevHead > 0) CHECK(headShare < prevHead);
+        prevHead = headShare;
+        CHECK(sk.thigh < sg.thigh);
+    }
+    // The dancer file key: a child's age; 17 and over, or 0, a grown-up; no beard under 13.
+    auto spec = [](std::map<std::string, std::string> keys) {
+        return dancerSpecFromKeys([&](const char* k) { return keys.count(k) ? keys[k] : std::string(); }, "Kid");
+    };
+    CHECK(spec({{"AGE", "6"}, {"BEARD", "full"}}).look.age == 6);
+    CHECK(spec({{"AGE", "6"}, {"BEARD", "full"}}).look.beard == Beard::None);
+    CHECK(spec({{"AGE", "15"}, {"BEARD", "stubble"}}).look.beard == Beard::Stubble);
+    CHECK(spec({{"AGE", "0.5"}}).look.age == 1);
+    CHECK(spec({{"AGE", "40"}}).look.age == 0);
+    CHECK(spec({}).look.age == 0);
+    // A running child: drawn at its size once in (scale() is the entrance pop alone).
+    DancerSpec ks = generateDancer(Style::Pop, std::uint32_t(0));
+    ks.look.age = 4;
+    DancerRun run(ks, 5, 0.0, 0.0, 0.0);
+    run.setSlot(0, 0);
+    for (double t = 0; t < 3; t += 1.0 / 60) run.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+    CHECK(run.scale() == doctest::Approx(1).epsilon(0.01));
+    CHECK(run.size() == doctest::Approx(makeSkeleton(ks.look).size));
+    CHECK(run.size() < 0.7f);
+}
+
+TEST_CASE("dancers: a shoulder ride: the child up on the grown-up's shoulders and back down where they stood") {
+    using namespace reforce::engine;
+    DancerSpec ks = generateDancer(Style::Pop, std::uint32_t(0));
+    ks.look.age = 4;
+    DancerRun kid(ks, 5, 0.0, 0.0, 0.0), big(generateDancer(Style::House, std::uint32_t(1)), 6, 0.0, 0.0, 0.0);
+    kid.setSlot(0.5f, 0.2f);
+    big.setSlot(0, 0);
+    const double dt = 1.0 / 60;
+    double t = 0;
+    for (; t < 3; t += dt) {
+        kid.step(t, dt, grooveAt(t * 2), 1.0f);
+        big.step(t, dt, grooveAt(t * 2), 1.0f);
+    }
+    const float gx = kid.x(), gz = kid.z();
+    const Skeleton ksk = kid.skeleton(), bsk = big.skeleton();
+    DanceDirection perch, carry;
+    perch.pose = [ksk](double b) { return perchPose(ksk, b, 1.0f); };
+    carry.pose = [bsk](double b) { return carryPose(bsk, b, 0.0f); };
+    float worstSeat = 0, minHeadAboveHead = 1e9f, minBehind = 1e9f;
+    for (int phase = 0; phase < 3; ++phase) {  // up, riding, down
+        for (double e = 0; e < 2; e += dt, t += dt) {
+            const double beat = t * 2;
+            big.step(t, dt, grooveAt(beat), 1.0f, carry);
+            DancerRun::Ride r;
+            r.on = phase == 0 ? float(std::min(1.0, e / 0.75)) : phase == 1 ? 1.0f : float(std::max(0.0, 1 - e / 0.75));
+            r.seat = rideSeat(big.headWorld(), big.headRadiusWorld(), big.facing());
+            r.ground = {gx, 0, gz};
+            r.yaw = big.facing();
+            kid.setRide(r);
+            kid.step(t, dt, grooveAt(beat), 1.0f, phase < 2 ? perch : DanceDirection{});
+            BodyOut kb, bb;
+            kid.build(kb);
+            big.build(bb);
+            for (const auto& p : kb.parts) REQUIRE(finite(p.frame.o));
+            for (const auto& p : bb.parts) REQUIRE(finite(p.frame.o));
+            if (phase == 1 && e > 0.3) {
+                // Up there: on the seat behind the grown-up's head, the child's head up over theirs.
+                const V3 kh = kid.headWorld(), bh = big.headWorld();
+                worstSeat = std::max(worstSeat, std::fabs(kid.x() - r.seat.x));
+                minHeadAboveHead = std::min(minHeadAboveHead, kh.y - bh.y);
+                const float f = big.facing();
+                minBehind = std::min(minBehind, -((r.seat.x - bh.x) * std::sin(f) + (r.seat.z - bh.z) * std::cos(f)));
+                CHECK(kid.riding());
+            }
+        }
+    }
+    CHECK(worstSeat < 0.05f);
+    CHECK(minHeadAboveHead > big.headRadiusWorld());        // the child's head up over the grown-up's
+    CHECK(minBehind > 0.8f * big.headRadiusWorld());         // sitting behind the head, not on it
+    // Down again where they stood, on their feet.
+    kid.setRide({});
+    kid.step(t, dt, grooveAt(t * 2), 1.0f);
+    CHECK_FALSE(kid.riding());
+    CHECK(std::hypot(kid.x() - gx, kid.z() - gz) < 0.05f);
+    BodyOut kb;
+    kid.build(kb);
+    CHECK(kb.feet[0].y < 0.1f);
+}
+
 TEST_CASE("dancers: a run says hello, dances, and leaves after its hold") {
     using namespace reforce::engine;
     DancerRun run(generateDancer(Style::Disco, std::uint32_t(0)), 7, 0.0, 0.0, 10.0);
@@ -1289,6 +1413,36 @@ TEST_CASE("dancers: no hair pokes out of a hat, every hairstyle under every hat,
             CHECK(worst < 0.015f * R);
         }
     }
+}
+
+TEST_CASE("dancers: mingle: a family dances together, the children at the front of the group") {
+    // Families (docs/guests.md "Families"): the Visualizer has each member dance `with` the family's anchor; round a
+    // group of 3 or more the smaller ones get the places nearest the audience (the horseshoe's ends).
+    using namespace reforce::engine;
+    const auto cam = stageCamera(16.0 / 9.0, 0.42);
+    const double dt = 1.0 / 60, bpm = 124;
+    MingleSim sim;
+    for (int i = 0; i < 6; ++i) sim.people.push_back({std::uint64_t(100 + i), 0, 0, 0, false});
+    // 100 the parent (anchor), 101 the other parent, 102 and 103 children; 104, 105 others on the floor.
+    sim.people[1].with = 100;
+    sim.people[2].with = 100;
+    sim.people[3].with = 100;
+    sim.people[2].size = 0.55f;
+    sim.people[3].size = 0.7f;
+    int frames = 0, together = 0, kidsFront = 0;
+    for (double t = 0; t < 90; t += dt) {
+        sim.step(cam, t * bpm / 60, dt);
+        if (t < 30) continue;
+        ++frames;
+        const bool all = sim.mingle.together(100, 101) && sim.mingle.together(100, 102) && sim.mingle.together(100, 103);
+        together += all;
+        if (!all) continue;
+        // The children's spots in front of (larger z than) both grown-ups'.
+        const float front = std::min(sim.spots[2].z, sim.spots[3].z), back = std::max(sim.spots[0].z, sim.spots[1].z);
+        kidsFront += front > back;
+    }
+    CHECK(together > frames * 8 / 10);
+    CHECK(kidsFront > together * 9 / 10);
 }
 
 TEST_CASE("dancers: mingle: busting a move, the group makes room and watches in an arc; the floor dancer stays put") {

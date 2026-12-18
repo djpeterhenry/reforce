@@ -632,3 +632,49 @@ TEST_CASE("wave morph: parallel shift search gives the serial answer (Phase 5D)"
         CHECK(outS[k].pen == outP[k].pen);
     }
 }
+
+TEST_CASE("milkdrop commands parse and validate") {
+    using reforce::engine::CommandType;
+    using reforce::engine::parseCommand;
+    std::string err;
+    auto c = parseCommand("milkdrop:next", &err);
+    REQUIRE(c);
+    CHECK(c->type == CommandType::MilkDrop);
+    CHECK(c->text == "next");
+    c = parseCommand("milkdrop:Play:Foggy Notion: part 2", &err);  // the name keeps its case and its colons
+    REQUIRE(c);
+    CHECK(c->text == "play");
+    CHECK(c->arg == "Foggy Notion: part 2");
+    c = parseCommand("milk:prev", &err);
+    REQUIRE(c);
+    CHECK(c->text == "previous");
+    CHECK(parseCommand("milkdrop:opacity:0.5", &err));
+    CHECK_FALSE(parseCommand("milkdrop:opacity:2", &err));
+    CHECK_FALSE(parseCommand("milkdrop:play", &err));
+    CHECK_FALSE(parseCommand("milkdrop:fly", &err));
+    CHECK(parseCommand("milkdrop:auto:0", &err));
+    CHECK(parseCommand("milkdrop:fade:4", &err));
+    // The choices where MilkDrop, projectM and reforce differ; values are case-insensitive and saved.
+    c = parseCommand("milkdrop:hue:FULL", &err);
+    REQUIRE(c);
+    CHECK(c->arg == "full");
+    CHECK(parseCommand("milkdrop:halfpixel:on", &err));
+    CHECK(parseCommand("milkdrop:blurrange:flat", &err));
+    CHECK(parseCommand("milkdrop:precision:16bit", &err));
+    CHECK(parseCommand("milkdrop:wavealpha:projectM", &err));
+    CHECK(parseCommand("milkdrop:noisevol:projectm", &err));
+    CHECK(parseCommand("milkdrop:wrap:projectm", &err));
+    CHECK_FALSE(parseCommand("milkdrop:wrap:clamp", &err));
+    CHECK(parseCommand("milkdrop:dots:projectm", &err));
+    CHECK(parseCommand("milkdrop:vectors:projectm", &err));
+    CHECK_FALSE(parseCommand("milkdrop:wavealpha:loud", &err));
+    CHECK(parseCommand("milkdrop:math:exact", &err));
+    CHECK(parseCommand("milkdrop:pick:all", &err));
+    CHECK_FALSE(parseCommand("milkdrop:precision:float", &err));
+    CHECK_FALSE(parseCommand("milkdrop:hue:blue", &err));
+    const auto save = slideshowSaveEntries(*parseCommand("milkdrop:halfpixel:on", &err));
+    REQUIRE(save.entries().size() == 1);
+    CHECK(save.entries().begin()->second.key == "reforce.MilkDrop.HalfPixel");
+    CHECK(save.entries().begin()->second.value == "1");
+    CHECK(slideshowSaveEntries(*parseCommand("milkdrop:next", &err)).entries().empty());  // picks are not settings
+}

@@ -264,6 +264,11 @@
     (cfg.id === ls.current || cfg.name === ls.current ||
      (!!ls.joined && ls.alive.some((n) => n === cfg.name || n.startsWith(cfg.name + ' ('))));
 
+  // Debounce: fn runs once calls have stopped for `ms`.
+  function debounce(fn, ms) {
+    let timer = 0;
+    return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+  }
   // Throttle: fn runs at most every `ms`, with a trailing call.
   function throttle(fn, ms) {
     let last = 0, timer = 0, pending = null;
@@ -1384,18 +1389,20 @@
   function setupTabs() {
     const tabs = $('#tabs');
     let active = store.get('reforce.tab');
-    if (!MAIN.includes(active)) active = MAIN[0];
+    const TABS = [...MAIN, 'milkdrop'];
+    const rootOf = (k) => (k === 'milkdrop' ? $('#milkCard') : views.get(k).root);
+    if (!TABS.includes(active)) active = MAIN[0];
     const activate = (key) => {
       store.set('reforce.tab', key);
       for (const b of tabs.children) b.setAttribute('aria-selected', b.dataset.key === key ? 'true' : 'false');
-      for (const k of MAIN) views.get(k).root.classList.toggle('active', k === key);
+      for (const k of TABS) rootOf(k).classList.toggle('active', k === key);
     };
-    for (const key of MAIN) {
+    for (const key of TABS) {
       const b = document.createElement('button');
       b.dataset.key = key;
       b.setAttribute('role', 'tab');
-      b.setAttribute('aria-controls', `panel-${key}`);
-      b.textContent = TITLES[key];
+      b.setAttribute('aria-controls', key === 'milkdrop' ? 'milkCard' : `panel-${key}`);
+      b.textContent = key === 'milkdrop' ? 'MilkDrop' : TITLES[key];
       b.addEventListener('click', () => activate(key));
       tabs.append(b);
     }
@@ -1563,6 +1570,195 @@
     }, { passive: false, capture: true });
   }
 
+  // MilkDrop preset browser (MilkDrop card, Browse and review): go through the presets, show each in reforce, pass or
+  // fail it (/api/milkdrop/decision -> screen/decisions.json; Pick from "my passes" plays only the passes).
+  function setupMilkBrowser(milk) {
+    const wrap = $('#mdBrowse'), listEl = $('#mdbList'), show = $('#mdbShow'), search = $('#mdbSearch'), order = $('#mdbOrder');
+    const strip = $('#mdbStrip'), autoPlay = $('#mdbAutoPlay');
+    const PAGE = 100;
+    let presets = [], view = [], limit = PAGE, selRel = '', loading = false;
+    show.value = store.get('reforce.mdbShow') || 'todo';
+    order.value = store.get('reforce.mdbOrder') || 'folder';
+    autoPlay.checked = store.get('reforce.mdbAutoPlay') !== 'off';
+    rememberOpen(wrap, 'reforce.mdbOpen');
+    if (store.get('reforce.mdbOpen') === null) wrap.open = true;  // open until closed once
+    const stem = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
+    const folder = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
+    const screenedIn = (p) => !p.verdict || p.verdict === 'pass';
+    const fits = {
+      todo: (p) => !p.decision && screenedIn(p),
+      keep: (p) => p.decision === 'keep',
+      reject: (p) => p.decision === 'reject',
+      all: () => true,
+      screenfail: (p) => !screenedIn(p),
+    };
+    function counts() {
+      let todo = 0, keep = 0, reject = 0;
+      for (const p of presets) {
+        if (p.decision === 'keep') keep++;
+        else if (p.decision === 'reject') reject++;
+        else if (screenedIn(p)) todo++;
+      }
+      setText($('#mdbCount'), presets.length ? `· ${keep} passed · ${reject} failed · ${todo} to review` : '');
+    }
+    function filtered() {
+      const fit = fits[show.value] || fits.todo;
+      const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const out = [];
+      presets.forEach((p, i) => {
+        if (!fit(p)) return;
+        const name = p.rel.toLowerCase();
+        if (words.every((w) => name.includes(w))) out.push(i);
+      });
+      // Picked by others first: by group, then Geiss's rating (4 before 3), then folder order.
+      const rating = (p) => parseFloat((p.source || '').split(' ')[1]) || 0;
+      if (order.value === 'picks')
+        out.sort((a, b) => (presets[a].tier || 99) - (presets[b].tier || 99) || rating(presets[b]) - rating(presets[a]) || a - b);
+      return out;
+    }
+    function row(i) {
+      const p = presets[i];
+      const li = document.createElement('li');
+      li.dataset.i = i;
+      const th = document.createElement('span');
+      th.className = 'th';
+      if (p.thumb) {
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.alt = '';
+        img.src = api(`/api/milkdrop/thumb?f=${encodeURIComponent(p.thumb)}`);
+        th.append(img);
+      }
+      const tx = document.createElement('span');
+      tx.className = 'tx';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = stem(p.rel);
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      const bits = [];
+      if (p.tier) bits.push(p.tier <= 2 ? `★ ${p.source}` : p.source);
+      bits.push(folder(p.rel) || '(top)');
+      if (p.verdict && p.verdict !== 'pass') bits.push(`screening: ${p.verdict}`);
+      if (p.warnings) bits.push(p.warnings.replace(/,/g, ', '));
+      sub.textContent = bits.join(' · ');
+      tx.append(nm, sub);
+      const mark = document.createElement('span');
+      mark.className = 'mark ' + (p.decision || '');
+      mark.textContent = p.decision === 'keep' ? '✓' : p.decision === 'reject' ? '✗' : '';
+      li.append(th, tx, mark);
+      if (p.rel === selRel) li.classList.add('sel');
+      return li;
+    }
+    function render() {
+      view = filtered();
+      counts();
+      const frag = document.createDocumentFragment();
+      for (const i of view.slice(0, limit)) frag.append(row(i));
+      if (view.length > limit) {
+        const more = document.createElement('li');
+        more.className = 'more';
+        more.textContent = `Show more (${view.length - limit} left)`;
+        frag.append(more);
+      }
+      if (!view.length) {
+        const none = document.createElement('li');
+        none.className = 'more';
+        none.textContent = !presets.length ? (loading ? 'Reading the presets…' : 'No presets found') : 'None here';
+        frag.append(none);
+      }
+      listEl.replaceChildren(frag);
+      updateStrip();
+    }
+    function updateStrip() {
+      const p = presets.find((x) => x.rel === selRel);
+      if (p && p.thumb) {
+        strip.src = api(`/api/milkdrop/thumb?f=${encodeURIComponent(p.thumb)}`);
+        strip.hidden = false;
+      } else strip.hidden = true;
+    }
+    async function load() {
+      if (loading) return;
+      loading = true;
+      render();
+      try {
+        const r = await fetch(api('/api/milkdrop/presets'));
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+        presets = (j.presets || []).map(([rel, verdict, warnings, decision, thumb, tier, source]) => ({ rel, verdict, warnings, decision, thumb, tier, source }));
+      } catch (e) { toast(`Presets: ${e.message || 'not connected to reforce'}`); }
+      loading = false;
+      render();
+    }
+    const showNow = debounce((rel) => milk('review', rel), 120);  // holding a key down shows where it stops
+    function select(pos, play = autoPlay.checked) {
+      if (!view.length) { selRel = ''; updateStrip(); return; }
+      pos = Math.max(0, Math.min(view.length - 1, pos));
+      if (pos >= limit) { limit = Math.ceil((pos + 1) / PAGE) * PAGE; render(); }
+      selRel = presets[view[pos]].rel;
+      for (const li of listEl.querySelectorAll('li.sel')) li.classList.remove('sel');
+      const li = listEl.children[pos];
+      if (li) { li.classList.add('sel'); li.scrollIntoView({ block: 'nearest' }); }
+      updateStrip();
+      if (play) showNow(selRel);
+    }
+    const selPos = () => view.findIndex((i) => presets[i].rel === selRel);
+    async function decide(decision) {
+      const pos = selPos();
+      if (pos < 0) { toast('Pick a preset in the list first'); return; }
+      const p = presets[view[pos]];
+      try {
+        const r = await fetch(api('/api/milkdrop/decision'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel: p.rel, decision }),
+        });
+        if (!r.ok) { let m = `HTTP ${r.status}`; try { m = (await r.json()).error || m; } catch { /* */ } toast(m); return; }
+      } catch { toast('Not connected to reforce'); return; }
+      p.decision = decision;
+      const stays = (fits[show.value] || fits.todo)(p);
+      render();
+      // On to the next: in a view the preset left, the next one moved up into its place.
+      select(stays && decision ? pos + 1 : pos);
+    }
+    listEl.addEventListener('click', (e) => {
+      const li = e.target.closest('li');
+      if (!li) return;
+      if (li.classList.contains('more')) { if (view.length > limit) { limit += PAGE; render(); } return; }
+      listEl.focus();
+      select(view.indexOf(Number(li.dataset.i)), true);
+    });
+    listEl.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const pos = selPos();
+      if (k === 'arrowdown' || k === 'j') select(pos < 0 ? 0 : pos + 1);
+      else if (k === 'arrowup' || k === 'k') select(pos < 0 ? 0 : pos - 1);
+      else if (k === 'p' || k === '1') decide('keep');
+      else if (k === 'f' || k === '3') decide('reject');
+      else if (k === '0' || k === 'backspace') decide('');
+      else if (k === 'enter' || k === ' ') { if (selRel) milk('review', selRel); }
+      else return;
+      e.preventDefault();
+    });
+    $('#mdbPass').addEventListener('click', () => decide('keep'));
+    $('#mdbFail').addEventListener('click', () => decide('reject'));
+    $('#mdbClear').addEventListener('click', () => decide(''));
+    show.addEventListener('change', () => { store.set('reforce.mdbShow', show.value); limit = PAGE; render(); });
+    order.addEventListener('change', () => { store.set('reforce.mdbOrder', order.value); limit = PAGE; render(); });
+    search.addEventListener('input', debounce(() => { limit = PAGE; render(); }, 150));
+    autoPlay.addEventListener('change', () => store.set('reforce.mdbAutoPlay', autoPlay.checked ? 'on' : 'off'));
+    wrap.addEventListener('toggle', () => { if (wrap.open) load(); });
+    // A pass / fail from the card's now-playing buttons: the list follows.
+    document.addEventListener('mdDecision', (e) => {
+      const p = presets.find((x) => x.rel === e.detail.rel);
+      if (!p) return;
+      p.decision = e.detail.decision;
+      render();
+    });
+    if (wrap.open) load();
+  }
+
   function setupVideo() {
     const sel = $('#vSource');
     sel.addEventListener('change', () => store.set('reforce.videoSource', sel.value));
@@ -1582,6 +1778,62 @@
     $('#vSpriteColor')?.addEventListener('change', (e) => vset('spritecolor', e.target.checked ? 'over' : 'off'));
     rememberOpen($('#vMore'), 'reforce.videoMoreOpen');
     rememberOpen($('#syphonWrap'), 'reforce.syphonOpen');
+    // MilkDrop presets (app/MilkLayer)
+    rememberOpen($('#mdSettings'), 'reforce.milkSettingsOpen');
+    const milk = (op, value) => post({ command: value === undefined ? `milkdrop:${op}` : `milkdrop:${op}:${value}` });
+    $('#mdPrev').addEventListener('click', () => milk('prev'));
+    $('#mdNext').addEventListener('click', () => milk('next'));
+    $('#mdRandom').addEventListener('click', () => milk('random'));
+    $('#mdOff').addEventListener('click', () => milk('off'));
+    const mdPlay = () => {
+      const name = $('#mdName').value.trim();
+      if (!name) { toast('Type part of a preset name first'); return; }
+      milk('play', name);
+    };
+    $('#mdPlay').addEventListener('click', mdPlay);
+    $('#mdName').addEventListener('keydown', (e) => { if (e.key === 'Enter') mdPlay(); });
+    setupMilkBrowser(milk);
+    // Pass / Fail the preset showing now (Peter 2026-12-17: "a way to pass or fail the milkdrop preset played by the
+    // random button"). Pressing the lit one clears it.
+    const nowRate = async (want) => {
+      const m = state && state.milk;
+      if (!m || !m.preset) { toast('No MilkDrop preset is showing'); return; }
+      const rel = m.folder ? `${m.folder}/${m.preset}` : m.preset;
+      const decision = m.decision === want ? '' : want;
+      try {
+        const r = await fetch(api('/api/milkdrop/decision'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel, decision }),
+        });
+        if (!r.ok) { let msg = `HTTP ${r.status}`; try { msg = (await r.json()).error || msg; } catch { /* */ } toast(msg); return; }
+      } catch { toast('Not connected to reforce'); return; }
+      document.dispatchEvent(new CustomEvent('mdDecision', { detail: { rel, decision } }));
+    };
+    $('#mdNowPass').addEventListener('click', () => nowRate('keep'));
+    $('#mdNowFail').addEventListener('click', () => nowRate('reject'));
+    const mdSlider = (id, op, fmt) => {
+      const input = $('#' + id);
+      const label = $('#' + id + 'Val');
+      const send = throttle(() => milk(op, Number(input.value)), 80);
+      input.addEventListener('input', () => { vEditing.add(input); if (label) label.textContent = fmt(Number(input.value)); send(); });
+      input.addEventListener('change', () => { vEditing.delete(input); milk(op, Number(input.value)); });
+    };
+    mdSlider('mdOpacity', 'opacity', pct);
+    mdSlider('mdFadeSec', 'fade', fmtSec);
+    mdSlider('mdAuto', 'auto', fmtSpan);
+    mdSlider('mdEvery', 'every', fmtSpan);
+    mdSlider('mdFor', 'for', fmtSpan);
+    const fmtBeats = (b) => (b > 0 ? `${b} beat${b === 1 ? '' : 's'}` : 'off (seconds)');
+    mdSlider('mdFadeBeats', 'fadebeats', fmtBeats);
+    rememberOpen($('#mdChoices'), 'reforce.milkChoicesOpen');
+    for (const [id, op] of [['mdPick', 'pick'], ['mdSync', 'sync'], ['mdManualSync', 'manualsync'], ['mdOnDrop', 'ondrop'], ['mdTransition', 'transition'], ['mdHue', 'hue'], ['mdHalfPixel', 'halfpixel'],
+                            ['mdBlurRange', 'blurrange'], ['mdPrecision', 'precision'], ['mdWaveAlpha', 'wavealpha'],
+                            ['mdNoiseVol', 'noisevol'], ['mdWrap', 'wrap'],
+                            ['mdDots', 'dots'], ['mdVectors', 'vectors'], ['mdWaveModes', 'wavemodes'], ['mdMath', 'math'], ['mdClock', 'clock'],
+                            ['mdAudio', 'audio'], ['mdCode', 'code'], ['mdDecay', 'decay'], ['mdMesh', 'mesh'],
+                            ['mdEdges', 'edges'], ['mdWaves', 'waves'], ['mdColors', 'colors'], ['mdVol', 'vol']])
+      $('#' + id).addEventListener('change', (e) => milk(op, e.target.value));
     $('#vSyphonAlpha').addEventListener('change', (e) => vset('syphonalpha', e.target.checked));
     const slider = (id, key, fmt) => {
       const input = $('#' + id);
@@ -1781,6 +2033,68 @@
     setVal('ltFloor', L.floor, pct);
     setVal('ltSmoothing', L.smoothing, fmtSec);
     drawLightsPreview(L);
+  }
+
+  function updateMilk(m) {
+    if (!m) return;
+    const status = !m.available ? 'unavailable' : m.loading ? 'loading…' : m.crossfade >= 0 ? 'crossfade' : m.on ? 'on' : 'off';
+    setText($('#mdStatus'), status);
+    $('#mdStatus').className = 'chip status' + (m.on ? ' on' : '');
+    setText($('#mdNow'), m.preset ? m.preset : m.loading ? `loading ${m.loading}…` : '–');
+    for (const [id, d] of [['mdNowPass', 'keep'], ['mdNowFail', 'reject']]) {
+      const b = $('#' + id);
+      b.disabled = !m.preset;
+      b.setAttribute('aria-pressed', m.preset && m.decision === d ? 'true' : 'false');
+    }
+    const meta = [];
+    if (m.folder) meta.push(m.folder);
+    if (m.loading && m.preset) meta.push(`next: ${m.loading}`);
+    meta.push(m.presets >= 0 ? `${m.presets} presets` : 'presets not read yet');
+    if (m.passed >= 0) meta.push(m.pick === 'mine' && m.mine > 0 ? `playing your ${m.mine} pass${m.mine === 1 ? '' : 'es'}` : m.pick === 'all' ? 'playing all' : `${m.passed} screened in`);
+    if (m.on && m.nextIn >= 0) meta.push(`auto in ${fmtSec(m.nextIn)}`);
+    setText($('#mdMeta'), meta.join(' · '));
+    setScale($('#mdFade'), 'X', m.crossfade >= 0 ? m.crossfade : 0);
+    setVal('mdOpacity', m.opacity, pct);
+    setVal('mdFadeSec', m.fade, fmtSec);
+    setVal('mdAuto', m.auto, fmtSpan);
+    if (m.every !== undefined) setVal('mdEvery', m.every, fmtSpan);
+    if (m.for !== undefined) setVal('mdFor', m.for, fmtSpan);
+    const show = !(m.every > 0) ? (m.directed ? `slideshow: on, ${fmtSpan(Math.max(1, Math.round(m.showEndsIn)))} left` : '')
+      : m.directed ? `slideshow: on, ${fmtSpan(Math.max(1, Math.round(m.showEndsIn)))} left`
+      : m.showWaits ? `slideshow: due, waiting (${m.showWaits === 'needs 10 passes' ? `pass 10 presets first, you have ${m.mine || 0}` : m.showWaits})`
+      : m.on ? 'slideshow: waits while MilkDrop is on by hand'
+      : m.showNextIn >= 0 ? `slideshow: next in ${fmtSpan(Math.max(1, Math.round(m.showNextIn)))}` : '';
+    setText($('#mdShowMeta'), show);
+    setVal('mdFadeBeats', m.fadeBeats, (b) => (b > 0 ? `${b} beat${b === 1 ? '' : 's'}` : 'off (seconds)'));
+    const pickVal = (id, v) => { const el = $('#' + id); if (document.activeElement !== el && v !== undefined) el.value = v; };
+    pickVal('mdPick', m.pick);
+    pickVal('mdSync', m.sync);
+    pickVal('mdManualSync', m.manualSync);
+    pickVal('mdOnDrop', m.onDrop);
+    pickVal('mdTransition', m.transition);
+    pickVal('mdHue', m.hue);
+    pickVal('mdHalfPixel', m.halfPixel ? 'on' : 'off');
+    pickVal('mdBlurRange', m.blurRange);
+    pickVal('mdPrecision', m.precision);
+    pickVal('mdWaveAlpha', m.waveAlpha);
+    pickVal('mdNoiseVol', m.noiseVolume);
+    pickVal('mdWrap', m.wrap);
+    pickVal('mdDots', m.dots);
+    pickVal('mdVectors', m.vectors);
+    pickVal('mdMath', m.math);
+    pickVal('mdClock', m.clock);
+    pickVal('mdWaveModes', m.waveModes);
+    pickVal('mdAudio', m.audio);
+    pickVal('mdCode', m.code);
+    pickVal('mdDecay', m.decay);
+    pickVal('mdMesh', m.mesh);
+    pickVal('mdEdges', m.edges);
+    pickVal('mdWaves', m.waves);
+    pickVal('mdColors', m.colors);
+    pickVal('mdVol', m.vol);
+    const prob = $('#mdProblem');
+    prob.hidden = !m.problem;
+    setText(prob, m.problem || '');
   }
 
   function updateVideo(v) {
@@ -2647,6 +2961,10 @@
       b.addEventListener('click', () => post({ command: `switch:dancer:${file}` }));
       newRow.append(b);
     }
+    // A test family (Peter 2026-12-17): two grown-ups and one or two children, together, as pretend guests.
+    newRow.append(Object.assign(document.createElement('button'), { textContent: 'Family 👨‍👩‍👧',
+      title: 'A test family: two grown-ups and one or two children (2-8) who dance together, kids in front, as pretend guests (name tags; not counted in Max dancers; Send off or Clear). Press Drop! and a child climbs up on a grown-up (beatset dancefamily)',
+      onclick: () => bset('dancefamily', 'on') }));
     // The look sliders stay folded away (Max dancers is the one used live).
     rememberOpen($('#dnNewFold', box), 'reforce.dancerNewOpen');
     rememberOpen($('#dnMore', box), 'reforce.dancerMoreOpen');
@@ -2749,7 +3067,7 @@
     // Shown when there is anyone to bring back or anyone blocked (blocked guests are listed inside it).
     box.hidden = !r.guestBook.length && !(r.guestsBlocked || []).length;
     const onStage = new Set((r.danceRuns || []).filter((d) => d.guest && !d.leaving).map((d) => d.guest));
-    const sig = r.guestBook.map((g) => `${g.id}=${g.label}:${g.style}:${g.seen}:${onStage.has(g.id) ? 1 : 0}`).join('|');
+    const sig = r.guestBook.map((g) => `${g.id}=${g.label}:${g.style}:${g.seen}:${g.family || ''}:${onStage.has(g.id) ? 1 : 0}`).join('|');
     if (list.dataset.sig === sig) return;
     list.dataset.sig = sig;
     setText($('#dnPastCount'), r.guestBook.length ? `(${r.guestBook.length})` : '');
@@ -2763,13 +3081,16 @@
       const li = document.createElement('li');
       li.className = 'dn-run';
       const style = OLD_STYLE[g.style] || g.style;
+      // A family (docs/guests.md "Families"): Bring on brings them all.
+      const kin = g.family ? r.guestBook.filter((o) => o.family === g.family && o.id !== g.id).map((o) => o.label) : [];
       li.append(Object.assign(document.createElement('span'), { className: 'dn-what',
-        textContent: `${g.label} (${STYLE_LABEL[style] || style || '?'}) · seen ${when(g.seen)}` }));
+        textContent: `${g.label} (${STYLE_LABEL[style] || style || '?'}) · seen ${when(g.seen)}` +
+          (kin.length ? ` · with ${kin.join(', ')}` : '') }));
       if (onStage.has(g.id)) {
         li.append(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'on stage' }));
       } else {
         const on = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Bring on',
-          title: `Put ${g.label} on stage, dancing until you send them off or Clear` });
+          title: `Put ${g.label} on stage${g.family ? ' with their family' : ''}, dancing until you send them off or Clear` });
         on.addEventListener('click', () => bset('guestcall', g.id));
         li.append(on);
       }
@@ -2819,14 +3140,15 @@
               title: 'Hearts float up from over them, as when a guest sends a heart from the page: gems or soap bubbles (Guests\' hearts above; a VIP\'s gems are diamonds; beatset danceheart)' });
             heart.addEventListener('click', () => bset('danceheart', String(d.id)));
             const vip = Object.assign(document.createElement('button'), { className: 'mini dn-vip', textContent: 'VIP',
-              title: 'Into the VIP section (front left, roped off, with a bouncer at the gate) or out of it again, over what a guest chose on the page; it comes up when someone wants in and goes when the last one leaves (beatset dancevip)' });
+              title: 'Into the VIP section (front left, roped off, with a bouncer at the gate) or out of it again, over what a guest chose on the page; it comes up when someone wants in and goes when the last one leaves; a family goes in and out together (beatset dancevip)' });
             vip.addEventListener('click', () => bset('dancevip', `${d.id}=${vip.getAttribute('aria-pressed') === 'true' ? 'off' : 'on'}`));
             // Bottle service (Peter 2026-12-09): for a dancer in the VIP, as when a guest orders one on the page.
             const bottle = Object.assign(document.createElement('select'), { className: 'mini dn-bottle',
               title: 'Bottle service (in the VIP only): two servers bring a bottle out, one holding it high, one with a sparkler, and set it on a table in the VIP\'s corner, where it stays 5 minutes (beatset dancebottle)' });
             bottle.append(new Option('Bottle\u2026', ''), new Option('Vodka', 'vodka'), new Option('Tequila', 'tequila'),
               new Option('Scotch', 'scotch'));
-            bottle.disabled = d.vip !== 'in';
+            bottle.disabled = d.vip !== 'in' || d.child;
+            if (d.child) bottle.title = 'No bottle service for children';
             bottle.addEventListener('change', () => {
               if (bottle.value) bset('dancebottle', `${d.id}=${bottle.value}`);
               bottle.value = '';
@@ -2863,7 +3185,7 @@
           vip.classList.toggle('dn-way', v === 'going in' || v === 'going out' || v === 'waiting');
         }
         const bottle = $('.dn-bottle', li);
-        if (bottle) bottle.disabled = (run.vip || '') !== 'in';
+        if (bottle) bottle.disabled = (run.vip || '') !== 'in' || !!run.child;
       });
     }
     if (r.guestsBlocked) {
@@ -2927,7 +3249,7 @@
         b.setAttribute('aria-pressed', String(b.dataset.flames === (r.danceDropFlames || 'off')));
     }
     // Max dancers 0: no new characters (stream guests only).
-    for (const b of document.querySelectorAll('#dnNew button')) {
+    for (const b of document.querySelectorAll('#dnNew button[data-style]')) {
       b.disabled = r.danceMax === 0;
       b.title = r.danceMax === 0 ? 'Max dancers is 0: stream guests only' : `A new ${b.textContent} dancer`;
     }
@@ -3085,6 +3407,7 @@
     stateAt = performance.now();
     updateGlobal(s);
     updateVideo(s.video);
+    updateMilk(s.milk);
     updateLook(s.look);
     updateRhythm(s.rhythm, true);
     for (const key of MAIN) updateLayer(views.get(key), stateLayer(key));
@@ -3121,6 +3444,10 @@
     for (const key of EXTRA) {
       const v = views.get(key);
       if (v) extraCountdown(v, stateLayer(layerOf(key)));
+    }
+    if (lv.milk && state.milk) {
+      Object.assign(state.milk, lv.milk);
+      setScale($('#mdFade'), 'X', lv.milk.crossfade >= 0 ? lv.milk.crossfade : 0);
     }
     const vf = state.video ? state.video.crossfade : -1;
     setScale($('#vFade'), 'X', vf >= 0 ? vf : 0);
@@ -3202,6 +3529,7 @@
 
     const layers = $('#layers');
     for (const key of MAIN) layers.append(buildLayer(key));
+    layers.append($('#milkCard'));  // MilkDrop: the fourth card of the row (a tab on phones)
     const extraGrid = $('#extraGrid');
     for (const key of EXTRA) {
       const cfgs = libLayer(layerOf(key)).configs;

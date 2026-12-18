@@ -58,7 +58,7 @@ std::string sceneText(const json::Value& dancer, const std::string& name) {
         // Keys are plain words (the dancer file keys); the service validated the values already.
         bool word = !k.empty() && k.size() < 32;
         for (char c : k) word = word && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
-        if (!word || k == "Name" || k == "Meta" || k == "Vers" || k == "Random") continue;
+        if (!word || k == "Name" || k == "Meta" || k == "Vers" || k == "Random" || k == "Family") continue;
         std::string val;
         if (v.isString()) val = clean(v.str);
         else if (v.isNumber()) {
@@ -117,6 +117,15 @@ std::optional<GuestPoll> parseGuestPoll(std::string_view text, std::string* erro
         a.id = clean(id->str);
         a.name = clean(name->str, 48);
         a.sceneText = sceneText(*dancer, a.name);
+        // A family member (docs/guests.md "Families"): the family's id, kept in the dancer (Family=) so the stage and
+        // the Past guests know who belongs together.
+        if (const json::Value* fam = c.get("family"); fam && fam->isString()) {
+            a.family = clean(fam->str);
+            bool ok = !a.family.empty() && a.family.size() <= 32;
+            for (char ch : a.family) ok = ok && ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'));
+            if (ok) a.sceneText += "Family=\"" + a.family + "\"\n";
+            else a.family.clear();
+        }
         if (const json::Value* mins = c.get("minutes"); mins && mins->isNumber() && mins->num > 0)
             a.minutes = std::min(mins->num, 24.0 * 60.0);
         if (const json::Value* ses = c.get("session"); ses && ses->isBool()) a.session = ses->b;

@@ -27,6 +27,7 @@ struct SavedGuest {
     std::string name;   // their name tag
     std::string label;  // the file's name: the name, numbered when names repeat ("Robin 2")
     std::string style;  // their dance style as saved (Style=)
+    std::string family; // their family's id as saved (Family=, docs/guests.md "Families"); "" = none
     std::int64_t seen = 0;  // ms since 1970 of the last check-in
 };
 

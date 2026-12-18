@@ -308,6 +308,42 @@ struct Settings {
     double phraseFaderUp = 1.0 / 3.0;         // reforce.Phrase.FaderUp: channel fader position that counts as "in"
     int phraseRkbxPort = 4470;                // reforce.Phrase.RkbxPort: UDP port of rkbx_link's reforce output
     std::string phraseMidiDevice;  // reforce.Phrase.MidiDevice: only MIDI sources whose name contains this ("" = any source a controller map matches, "none" = no MIDI)
+    // MilkDrop presets (app/MilkLayer, docs/milkdrop-design.md). Where MilkDrop, projectM and reforce differ, the
+    // choice is a setting ("Choices" there).
+    std::string milkFolder;              // reforce.MilkDrop.Folder: the presets ("" = ~/reforce/milkdrop)
+    double milkOpacity = 1.0;            // reforce.MilkDrop.Opacity
+    double milkFade = 2.5;               // reforce.MilkDrop.Fade: crossfade seconds
+    double milkAuto = 0.0;               // reforce.MilkDrop.Auto: a new preset every so many seconds (0 = off)
+    // The Director's MilkDrop stretches (Director::runMilk, Peter 2026-12-17): MilkDrop comes on about every
+    // Interval seconds (+-25%; 0 = never) for Duration seconds, on phrase starts, from Peter's passes only.
+    double milkEvery = 0.0;              // reforce.MilkDrop.Slideshow.Interval
+    double milkFor = 120.0;              // reforce.MilkDrop.Slideshow.Duration
+    std::string milkSync = "phrase";     // reforce.MilkDrop.Sync: auto switches land on the next time | beat | bar | phrase
+    std::string milkManualSync = "beat"; // reforce.MilkDrop.ManualSync: picks by hand wait for now | beat | bar
+    double milkFadeBeats = 4.0;          // reforce.MilkDrop.FadeBeats: crossfades in beats (0 = Fade seconds)
+    std::string milkOnDrop = "switch";   // reforce.MilkDrop.OnDrop: none | switch (with Auto on)
+    std::string milkTransition = "melt"; // reforce.MilkDrop.Transition: melt | fade (MilkDrop on and off over reforce)
+    std::string milkPick = "mine";       // reforce.MilkDrop.Pick: mine (Peter's passes) | passed (the screening's, less his fails) | all
+    std::string milkHue = "fshader";     // reforce.MilkDrop.Hue: fshader (MilkDrop) | full (projectM)
+    bool milkHalfPixel = false;          // reforce.MilkDrop.HalfPixel: projectM's half-pixel composite (softer)
+    std::string milkBlurRange = "spread";  // reforce.MilkDrop.BlurRange: spread (reforce) | flat (MilkDrop, projectM)
+    std::string milkPrecision = "16bit"; // reforce.MilkDrop.Precision: 8bit (MilkDrop, projectM) | 16bit (reforce: fades reach black)
+    std::string milkWaveAlpha = "milkdrop";    // reforce.MilkDrop.WaveAlpha: the main wave's alpha rules
+    std::string milkNoiseVolume = "milkdrop";  // reforce.MilkDrop.NoiseVolume: noisevol_hq smoothing
+    std::string milkVectors = "fixed";         // reforce.MilkDrop.Vectors: motion vector placement, direction and length
+    std::string milkWaveModes = "bright";      // reforce.MilkDrop.WaveModes: main wave modes 2/3/5: bright (MilkDrop's window canvas) | dimmed (by canvas size)
+    std::string milkDots = "milkdrop";         // reforce.MilkDrop.Dots: custom wave dot size
+    std::string milkWrap = "milkdrop";         // reforce.MilkDrop.Wrap: the warp shader's main image, wrap or clamp
+    std::string milkMath = "fast";             // reforce.MilkDrop.Math: fast | exact (preset shaders' NaN handling)
+    std::string milkClock = "preset";          // reforce.MilkDrop.Clock: global (MilkDrop, projectM) | preset (reforce)
+    std::string milkAudio = "fixed";           // reforce.MilkDrop.Audio: bass/mid/treb analysis and the custom-wave spectrum
+    std::string milkCode = "milkdrop";         // reforce.MilkDrop.Code: preset code arithmetic (precision, x/0, %)
+    std::string milkDecay = "fixed";           // reforce.MilkDrop.Decay: the fixed warp's decay: 8-bit or exact
+    std::string milkMesh = "milkdrop";         // reforce.MilkDrop.Mesh: warp mesh: shader ang direction, seam, cell diagonals
+    std::string milkEdges = "milkdrop";        // reforce.MilkDrop.Edges: textured shapes and video echo: the warp's edge mode
+    std::string milkWaves = "milkdrop";        // reforce.MilkDrop.Waves: custom waveform waves: which samples, sep
+    std::string milkColors = "fixed";          // reforce.MilkDrop.Colors: 8-bit color conversion
+    std::string milkVol = "projectm";          // reforce.MilkDrop.Vol: the shaders' vol: a third of treb or the real vol
     // Kick zoom (PLAN 5O.3): the FlowField pushes out (and turns) for a moment on every beat.
     double kickZoom = 0.0;                    // reforce.Kick.Zoom: peak zoom per frame (0 = off; .01 = 1 %)
     double kickRotate = 0.0;                  // reforce.Kick.Rotate: peak turn per frame, degrees (+ = anticlockwise)

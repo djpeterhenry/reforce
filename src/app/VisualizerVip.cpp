@@ -437,13 +437,16 @@ std::string Visualizer::setDancerVip(const std::string& value) {
         }
     }
     if (!run) return "dancevip: no dancer \"" + who + "\" on stage";
-    if (how == "auto") {
-        vipByHand_.erase(run->seed());
-    } else {
-        const bool in = how.empty() ? !vipWanted(*run) : (how == "on" || how == "1");
-        vipByHand_[run->seed()] = in;
+    // A family goes in and out together (Peter 2026-12-17: "Family members can enter and leave the VIP together"):
+    // everyone of theirs on stage gets the same.
+    const std::string& family = run->spec().family;
+    const bool in = how.empty() ? !vipWanted(*run) : (how == "on" || how == "1");
+    for (auto& d : liveDancers_) {
+        if (d->leaving() || (d.get() != run && (family.empty() || d->spec().family != family))) continue;
+        if (how == "auto") vipByHand_.erase(d->seed());
+        else vipByHand_[d->seed()] = in;
     }
-    rlog("[reforce] Dancer \"%s\": VIP %s\n", run->name().c_str(),
+    rlog("[reforce] Dancer \"%s\"%s: VIP %s\n", run->name().c_str(), family.empty() ? "" : " and family",
          how == "auto" ? "as they chose" : vipWanted(*run) ? "in" : "out");
     return "";
 }

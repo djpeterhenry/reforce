@@ -70,6 +70,7 @@ public:
     void close();
 
     SpscRingBuffer& ring() override { return *ring_; }
+    SpscRingBuffer* stereoRing() override { return stereo_.get(); }
     double sampleRate() const override { return sampleRate_.load(); }
     SourceState state() const override { return state_.load(); }
     std::string description() const override;
@@ -94,6 +95,7 @@ private:
     InputOptions opts_;
     InputDeviceInfo dev_;
     std::unique_ptr<SpscRingBuffer> ring_;
+    std::unique_ptr<SpscRingBuffer> stereo_;  // interleaved L/R: the first two selected channels
     std::unique_ptr<Rt> rt_;
     std::unique_ptr<SystemAudioTap> tap_;  // System Audio only
     std::atomic<double> sampleRate_{0.0};

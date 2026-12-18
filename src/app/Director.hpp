@@ -120,6 +120,12 @@ private:
     bool switchToTarget(LayerData& d, engine::SwitchTarget target, const std::string& name, bool quick, double t,
                         double seconds = -1);
     void runSlideshow(double t);
+    // MilkDrop in the slideshow (Peter 2026-12-17): about every reforce.MilkDrop.Slideshow.Interval seconds MilkDrop
+    // comes on for Duration seconds, on phrase starts, from Peter's passes only (once he has kMilkMinPasses). It waits
+    // while an object or movie sprite is up; while MilkDrop is on (the slideshow's or by hand) the slideshow starts
+    // nothing but dancers. MilkDrop on by hand stays until Off; Off during a stretch ends it.
+    void runMilk(double t);
+    static constexpr int kMilkMinPasses = 10;
     void preloadNextField(double t);
     void prefetchNext(LayerData& d, engine::SchedRng& rng);
     void prefetchNextSprite();
@@ -146,6 +152,11 @@ private:
     engine::Playlist moviePlaylist_;   // slideshow movie sprites (kept out of layers_[5].playlist)
     engine::LayerSlideshow movieTimer_;  // their spawn timer (follows the Sprite layer's on/held)
     bool unionDue_ = false;
+    engine::SchedRng milkRng_{0x6d696c6bULL};  // the stretches' intervals (keeps the other layers' sequences)
+    double milkNextAt_ = -1;                    // the next stretch is due (-1 = not armed)
+    double milkStartAt_ = -1;                   // this stretch started
+    double milkEndAt_ = -1;                     // this stretch ends (-1 = none running)
+    std::string milkWaits_;                     // why a due stretch waits (state)
     const engine::SceneEntry* forcedUnion_ = nullptr;  // the Union the next FlowField transition uses
     std::vector<std::string> unionBack_;                // earlier picks of Union Next, for Union Prev
     std::string preloadId_;

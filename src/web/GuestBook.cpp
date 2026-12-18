@@ -101,6 +101,7 @@ void GuestBook::load() {
         if (g.id.empty()) continue;  // not one of ours
         g.name = valueOf(*text, "Name");
         g.style = valueOf(*text, "Style");
+        g.family = valueOf(*text, "Family");
         g.label = e.path().stem().string();
         try {
             g.seen = std::stoll(valueOf(*text, "Seen"));
@@ -144,6 +145,7 @@ std::string GuestBook::save(const std::string& id, const std::string& name, cons
     g.id = id;
     g.name = name;
     g.style = valueOf(sceneText, "Style");
+    g.family = valueOf(sceneText, "Family");
     g.seen = std::max(seen, g.seen);
     // A new guest, or a new name: the file of their (free) name.
     if (oldLabel.empty() || guestFileStem(name) != guestFileStem(it->name)) g.label = freeLabel(name, id);

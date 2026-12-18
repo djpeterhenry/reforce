@@ -52,6 +52,18 @@ enum class CommandType {
     // Sprite: text = the hidden sprites (reforce.Sprite.Hidden, engine::parseIdList), the whole list.
     // Queued by the web server after the control panel's Review images saved it; not a text command.
     SetSpriteHidden,
+    // MilkDrop presets (app/MilkLayer, docs/milkdrop-design.md): text = op, arg = value. Ops (engine::validateMilkDrop):
+    //   play NAME (a preset by name: the first whose name contains NAME, case ignored), review NAME (as play, at once
+    //   with a short crossfade: the panel's preset browser), decide keep|reject|clear:NAME (Peter's pass / fail, already
+    //   saved to decisions.json by the web server: the layer's list follows), next, prev, random, off,
+    //   opacity 0..1, fade SECONDS (preset crossfades), auto SECONDS (a random preset every so often; 0 = off),
+    //   every SECONDS / for SECONDS (the Director brings MilkDrop about every so often, for so long; 0 = never),
+    //   rescan (read the presets folder again), pick mine|passed|all (Peter's passes, the screening's, every one),
+    //   and the choices where MilkDrop, projectM and reforce differ: hue fshader|full, halfpixel on|off,
+    //   blurrange spread|flat, precision 8bit|16bit, wavealpha milkdrop|projectm, noisevol milkdrop|projectm,
+    //   wrap milkdrop|projectm, dots milkdrop|projectm, vectors milkdrop|projectm, math fast|exact, clock global|preset,
+    //   audio, code, decay, mesh, edges, waves, colors, vol milkdrop|projectm (saved: reforce.MilkDrop.*).
+    MilkDrop,
 };
 
 enum class VideoTarget { Layer, Sprite };
@@ -97,6 +109,7 @@ struct Command {
     static Command videoStop(VideoTarget target);
     static Command videoSet(std::string key, std::string value);
     static Command beatSet(std::string key, std::string value);
+    static Command milkDrop(std::string op, std::string value = {});
     static Command videoHold();
     // The objects' parameter (PARAM): value 0..1 at once, or flag: sweep to the other end over `seconds`.
     static Command objectParam(double value, bool sweep, double seconds = -1);
@@ -113,6 +126,8 @@ std::string describe(const Command& c);
 PrefsTable slideshowSaveEntries(const Command& c);
 // Rhythm settings (CommandType::BeatSet): "" when `key` = `value` is valid, else why not.
 std::string validateBeatSetting(const std::string& key, const std::string& value);
+// MilkDrop (CommandType::MilkDrop): "" when `op` with `value` is valid, else why not.
+std::string validateMilkDrop(const std::string& op, const std::string& value);
 // "" when a Look command's key/value/operation is valid, else the error.
 std::string validateLook(const Command& c);
 
@@ -283,6 +298,36 @@ struct VideoState {
     std::string lastError;
 };
 
+// MilkDrop presets (app/MilkLayer) for the web UI.
+struct MilkState {
+    bool available = true;      // the layer could be made (Metal); false: `problem` says why
+    bool on = false;            // a preset shows (or fades)
+    std::string preset;         // the preset shown (the incoming one while a crossfade runs)
+    std::string folder;         // its folder below the presets folder ("Drawing/Trails")
+    std::string decision;       // Peter's pass (keep) / fail (reject) of it, "" = none
+    std::string loading;        // a preset being prepared on the worker ("" = none)
+    std::string problem;        // the last load's problem, shaders that stayed fixed-function, missing textures
+    double crossfade = -1;      // 0..1 while a crossfade runs, else -1
+    double opacity = 1, fade = 2.5, autoSeconds = 0, fadeBeats = 4;
+    std::string sync = "phrase", manualSync = "beat", onDrop = "switch", transition = "melt";
+    double nextIn = -1;         // seconds to the next auto switch (-1 = none)
+    int presets = -1;           // presets found (-1 = not scanned yet)
+    std::string dir;            // the presets folder
+    double cpuMs = 0, gpuMs = 0;  // last frame: preset code; Metal encode (CPU side)
+    std::string pick = "mine", hue = "fshader", blurRange = "spread", precision = "16bit";
+    std::string waveAlpha = "milkdrop", noiseVolume = "milkdrop", wrap = "milkdrop", dots = "milkdrop";
+    std::string vectors = "fixed", math = "fast", clock = "preset", waveModes = "bright";
+    std::string audio = "fixed", code = "milkdrop", decay = "fixed", mesh = "milkdrop", edges = "milkdrop", waves = "milkdrop", colors = "fixed", vol = "projectm";
+    bool halfPixel = false;
+    int passed = -1;              // presets Next / Random / Auto pick from (-1 = no screening file)
+    int mine = 0;                 // presets Peter passed in the browser (decisions.json "keep")
+    // The Director's stretches (Director::runMilk): every / for in seconds; directed: a stretch is on; showNextIn:
+    // seconds to the next one (-1 = none armed), showEndsIn: to the end of this one (-1 = none).
+    double every = 0, forSeconds = 120, showNextIn = -1, showEndsIn = -1;
+    bool directed = false;
+    std::string showWaits;        // why a due stretch waits ("" = it doesn't)
+};
+
 // Rhythm (PLAN 5O) for the web UI: phrases (sync/PhraseClock.hpp), quantize choices, kick zoom.
 struct RhythmState {
     bool phraseOn = false;              // the beat clock has a source
@@ -404,12 +449,14 @@ struct RhythmState {
         bool bustMove = false;  // busting a move (beatset dancebust), asked or on
         double tagged = 0;      // a guest's last tap on the page (check-in, message, request, social), ms since 1970; 0: none
         std::string vip;        // the VIP section (beatset dancevip): "in", "going in", "going out" or ""
+        bool child = false;     // a child (Age): no bottle service
     };
     std::vector<DanceRun> danceRuns;
     // Past stream guests (web/GuestBook) for the Dancers card, newest first, blocked ones left out.
     struct PastGuest {
         std::string id, label, style;
         double seen = 0;  // ms since 1970
+        std::string family;  // their family's id ("" = none): Bring on brings the whole family
     };
     std::vector<PastGuest> guestBook;
     // reforce.Guests.Blocked (beatset guestsblocked ID,ID,...): guests never put on stage; names where known.
@@ -449,6 +496,7 @@ struct EngineState {
     VideoState video;
     LookState look;
     RhythmState rhythm;
+    MilkState milk;
 };
 
 // Latest-snapshot holder shared between the sim thread and readers.

@@ -687,6 +687,22 @@ void Director::handle(const engine::Command& c, double t) {
         else vis_->setObjectParam(t, c.value);
         return;
     }
+    if (c.type == engine::CommandType::MilkDrop && (c.text == "every" || c.text == "for")) {  // the Director's stretches
+        const double v = std::strtod(c.arg.c_str(), nullptr);
+        if (c.text == "every") {
+            prefs_.milkEvery = std::clamp(v, 0.0, 7200.0);
+            milkNextAt_ = -1;  // a fresh interval from now
+        } else {
+            prefs_.milkFor = std::clamp(v, 10.0, 3600.0);
+            if (milkEndAt_ >= 0) milkEndAt_ = milkStartAt_ + prefs_.milkFor;  // this stretch too
+        }
+        log("command: " + engine::describe(c));
+        return;
+    }
+    if (c.type == engine::CommandType::MilkDrop) {  // MilkDrop presets (app/MilkLayer)
+        log("command: " + engine::describe(c) + vis_->handleMilkDrop(c, t));
+        return;
+    }
     if (c.type == engine::CommandType::Look) {  // rendering-quality A/B (engine/Look.hpp)
         log("command: " + engine::describe(c) + vis_->handleLook(c));
         return;
@@ -816,6 +832,7 @@ void Director::handle(const engine::Command& c, double t) {
         case engine::CommandType::VideoHold: break;  // handleVideo
         case engine::CommandType::ObjectParam: break;  // handled above
         case engine::CommandType::Look: break;     // handled above
+        case engine::CommandType::MilkDrop: break;  // handled above
         case engine::CommandType::BeatSet: break;  // handled above
         case engine::CommandType::SetSpriteHidden: break;  // handled above
     }
@@ -866,6 +883,11 @@ void Director::runSlideshow(double t) {
             if (const engine::SceneEntry* e = resolve(d, id)) switchTo(d, *e, false, t, "slideshow");
         }
     }
+    runMilk(t);
+    // While MilkDrop is on it covers what the slideshow starts under it (particles, sprites, objects drawn into the
+    // picture): nothing but dancers starts (Peter 2026-12-17: "Let's not let any object slideshow at the same time as
+    // milkdrop"). Their timers keep their time; a start by hand still goes.
+    const bool milkCovers = vis_->milkOn();
     // Particles / Sprites / Solids / Organics / Dancers: spawn on their own timers (spawn to spawn).
     // reforce.Slideshow.OneFeature: solids, organics and movie sprites take turns. While one is at full strength the
     // slideshow starts none of them (their timers still arm); when it begins fading out, the one due longest goes.
@@ -886,6 +908,7 @@ void Director::runSlideshow(double t) {
     };
     for (int i = 4; i < 8; ++i) {
         LayerData& d = layers_[std::size_t(i)];
+        if (milkCovers && d.layer != Layer::Dancer) continue;
         // A movie sprite looping until stopped keeps the screen: no new sprites meanwhile.
         if (d.layer == Layer::Sprite && vis_->videoSpritesHeld()) continue;
         // reforce.Quantize.Spawn: a due spawn waits for the next beat / bar / phrase line.
@@ -937,6 +960,53 @@ void Director::runSlideshow(double t) {
                 (forcedUnion_ ? " \"" + forcedUnion_->id + "\"" : std::string()));
         }
     }
+}
+
+void Director::runMilk(double t) {
+    const double every = prefs_.milkEvery;
+    milkWaits_.clear();
+    if (every > 0) vis_->milkPrepare();  // reads the presets folder (Peter's passes) in the background
+    auto arm = [&]() { milkNextAt_ = t + every * (0.75 + 0.5 * milkRng_.uniform()); };  // +-25%
+    if (milkEndAt_ >= 0) {  // a stretch is on
+        if (!vis_->milkDirected()) {  // Off (or a hand pick that stays) during it: the stretch is over
+            milkEndAt_ = -1;
+            log("MilkDrop slideshow: stretch ended by hand");
+            if (every > 0) arm();
+            return;
+        }
+        if (t >= milkEndAt_ && linkAllows("phrase")) {
+            vis_->milkDirect(false, t);
+            milkEndAt_ = -1;
+            log("MilkDrop slideshow: stretch over");
+            if (every > 0) arm();
+        }
+        return;
+    }
+    if (every <= 0) {
+        milkNextAt_ = -1;
+        return;
+    }
+    if (vis_->milkOn()) {  // on by hand: it stays; the next stretch counts from when it goes off
+        milkNextAt_ = -1;
+        return;
+    }
+    if (milkNextAt_ < 0) arm();
+    if (t < milkNextAt_) return;
+    const LayerData& ws = layers_[0];
+    const LayerData& cm = layers_[1];
+    const LayerData& ff = layers_[2];
+    const int passes = vis_->milkPasses();
+    if (ws.slideshow.held() && cm.slideshow.held() && ff.slideshow.held()) milkWaits_ = "held";
+    else if (passes < kMilkMinPasses)
+        milkWaits_ = passes < 0 ? "reading the presets" : "needs " + std::to_string(kMilkMinPasses) + " passes";
+    else if (vis_->featureActive(t)) milkWaits_ = "an object is up";
+    if (!milkWaits_.empty() || !linkAllows("phrase")) return;
+    vis_->milkDirect(true, t);
+    milkStartAt_ = t;
+    milkEndAt_ = t + prefs_.milkFor;
+    milkNextAt_ = -1;
+    log("MilkDrop slideshow: on for " + std::to_string(int(prefs_.milkFor)) + " s (" + std::to_string(passes) +
+        " passes)");
 }
 
 void Director::clearUnion(double t) {
@@ -1068,6 +1138,13 @@ void Director::publish(double t) {
     s.simRate = opts_.simRate;
     s.objectParam = vis_->objectParam();
     s.objectParamTarget = vis_->objectParamTarget();
+    vis_->milkState(s.milk, t);
+    s.milk.every = prefs_.milkEvery;
+    s.milk.forSeconds = prefs_.milkFor;
+    s.milk.directed = milkEndAt_ >= 0;
+    s.milk.showNextIn = milkNextAt_ >= 0 ? std::max(0.0, milkNextAt_ - t) : -1;
+    s.milk.showEndsIn = milkEndAt_ >= 0 ? std::max(0.0, milkEndAt_ - t) : -1;
+    s.milk.showWaits = milkWaits_;
     s.audio = audioState_;
     s.theme = theme_;
     s.themes.resize(themes_.themes().size());

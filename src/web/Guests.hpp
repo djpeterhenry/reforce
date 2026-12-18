@@ -28,6 +28,7 @@ struct GuestArrival {
     std::string sceneText;  // a reforce.Dancer.package scene file (Vers=100, Style=..., Name=...)
     double minutes = 0;     // how long they want to dance, picked on the guest page (0: reforce.Guests.Minutes)
     bool session = false;   // picked "until the end of the stream": stays until reforce quits or Clear
+    std::string family;     // their family's id (docs/guests.md "Families"; also Family= in sceneText); "" = none
 };
 
 // A message for a speech bubble over the guest's dancer (sent from the page; the service drops ones over 2 minutes old).
