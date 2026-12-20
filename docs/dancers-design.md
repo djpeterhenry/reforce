@@ -556,7 +556,8 @@ curls, buns, spikes, lifts, every close cut) did not move at all.
   in about a second) and held to 5 units/s (a pose that jumps flings the hair, it doesn't throw it over the head);
   each link pulled towards its rest direction (30 rad/s at the root, half at the tip, so a bend travels down the chain:
   whip and trail), below the first link partly carrying on its parent's direction; lengths kept root to tip; no joint
-  bends more than 30 degrees (a curve, not a fold); then out of the body, and once more tip to root.
+  bends more than 30 degrees (a curve, not a fold); then out of the body, and again tip to root, up to four times
+  until nothing is pushed (a point wedged between head and shoulder settles outwards; 2026-12-18).
 - **Collision** (`hairColliders`, character space, as buildBody builds them): the torso (flattened), the head, upper
   arms, forearms and hands. Each link where it comes closest to a collider, and its end point; the push removes the
   velocity into the body and some along it (it rests there). Each collider is shrunk, per chain, by how far the chain
@@ -2700,3 +2701,515 @@ dancers as part of this", then "let them choose the child's age as a proxy for s
   Renders: `--dancer-test pop#4,pop#4+2,pop#4+7` (STYLE+AGE: a child), `--command 4=beatset:danceride:any`.
 - Open (Peter): the head and leg factors; whether 8 bars and every 2 minutes per family are right for rides; kid
   outfits (overalls, tutu, dinosaur hoodie); holding hands walking on and off.
+
+## Toon style (2026-12-18 to 12-19, removed)
+
+A tenth dance style of hand-made cartoon moves after a 1960s TV cartoon's dance scene, with props (guitar, upright
+bass, toy piano, blanket, dust) as pose floats, and later an eleven-kid costumed "toon gang". Removed 2026-12-19
+(Peter: "completely forget about the use of toon dance moves for the 3D dancers, remove all that"): the cutouts
+below (Flat toons) took its place. The hair sim's repeated collision pass it led to (a pigtail wedged between head
+and shoulder) stays. In git history: 2522d07, 0a4da34, 001044e.
+
+## Flat toon dancers (Peter 2026-12-19, a prototype)
+
+"Try an alternative toon dance approach. Carefully mask out the characters from the actual source video so I can try
+them out directly as dancers. We might keep them 2D or then look for something that goes 2D to 3D... but I think the
+flat cartoon look always facing the camera might be neat." A second path beside the 3D toon style (that one is
+untouched): the cartoon's own drawings, cut out, standing on the dance floor as flat cards.
+
+- **Cutouts (local only, never in the repo)**: `tools/toon_cutouts` (README there) cuts each performer out of the
+  sharp upload's wide, still shot (frames 580-794: the camera holds within a pixel, so no registration is needed) with
+  SAM 2.1 video propagation, pixels two performers claim going to the stronger claim, the edge snapped to the ink line
+  against a background plate, occluded frames swapped for the same drawing from another cycle (cel animation reuses
+  its drawings exactly), levels stretched (the upload's white sits at about 155). Each loop's period is measured, not
+  assumed, and rotated so frame 0 falls on a downbeat of the source's music (160.9 BPM, first beat at frame 4.4).
+  Output in `~/reforce/toon_ref/cutouts/NAME/`: an atlas of the loop's distinct drawings, `NAME.json`
+  (engine/ToonFlats.hpp documents it), the frames and a contact sheet.
+- **What the loops turned out to be**: not all one bar. In this upload most kids repeat every 18-20 frames (about two
+  beats; 20 frames is 2.2 beats, so not every loop was timed to the music), the dog strums every 8 frames (a beat), and
+  his stood-guitar dance repeats every 22. Each clip says its frames and its beats (rounded to 1, 2, 4 or 8), and
+  reforce stretches it to that many beats.
+- **In reforce** (engine/ToonFlats, app/VisualizerToonFlats, render/DancerPipeline's flat pass): `beatset toonflats
+  on` (the Toons card's **All toons**; its folded **Each toon** has a toggle per cutout, `beatset toonflat NAME | -NAME`,
+  Peter 2026-12-19: "bring them all on, plus a collapsed set of controls that toggles each one") brings the gang out, each where it stood in the scene (x across the frame,
+  depth from the back row to the front: the bass player back left, the piano front left, the dog front middle ...),
+  popping in back row first; `toonflats NAME,NAME` some by name (an extra loop, `"gang": false`, only so:
+  `dogstand`); `off`. `toonflatsize` (0.3-3, the size), `toonflatlight` (0-1, how much the visuals tint them; 0.3).
+  The loop frame is `floor(frac(beats / clip.beats) * frames)` on the bar clock (frame 0 on every downbeat; no clock:
+  110 BPM). The cards stand upright on their feet, turned round the vertical to face the eye; alpha to coverage
+  (4x MSAA) writes depth, so they and the 3D dancers hide each other properly; a blob shadow each, and the floor
+  reflection (mirrored card). Sizes as drawn, one px-to-stage scale: a standing kid is 1 stage unit, as a 3D dancer.
+  They need no 3D dancers: the floor comes up with them. Not in the drone's view. Session only, off by default;
+  the cutouts folder is `reforce.Dancer.ToonFlatsDir` (default `~/reforce/toon_ref/cutouts`): missing or empty, the
+  command reports nothing there and nothing changes.
+- **Tests**: tests/test_engine_toonflats.cpp: the json parses (bad ones say why), the bar lock (frame 0 on every
+  downbeat at 120, 128 and 161 BPM at 30 fps, one wrap a bar, never skipping more than a beat's share; two-bar and
+  two-beat clips), the scene placement (back left / front left / front middle, on the floor and inside the frame), the
+  gang (staggered pops back to front, feet at y 0, shadows, an extra loop only by name, off), the pop.
+- **2D or 3D**: see "Flat toon dancers: 2D to 3D?" below.
+
+### Flat toon dancers: 2D to 3D? (an opinion, nothing built)
+
+- **Flat, facing the camera (built)**: the drawings as drawn, ink line and all; cheap (one card each); reads on any
+  visuals. Its limits: the camera never sees them from the side (the cards turn to face it; on the drone's orbit they
+  would spin, so they are left out of its view), and the visuals only tint them (no shading).
+- **Relief from the silhouette (cheap, the one worth trying)**: a normal map made from each drawing's mask (the
+  distance to its edge inflated into a pillow, Teddy / "Ink-and-Ray" style), used only for lighting: the visuals and
+  the rig's beams would light the cards with a soft rim and shading. A shader change and one more texture per atlas;
+  consistent from drawing to drawing because it comes from the mask. Risk: the drawings stop looking printed.
+- **A thin extrusion (cheap)**: the card given an edge (a cardboard cutout): it would hold up in the drone's view and
+  the close-up camera, a deliberate paper-doll look rather than a fake 3D.
+- **Monocular depth (Depth Anything and the like) as relief**: flat cel colors give it nothing to work with; depth
+  flickers from drawing to drawing (each is estimated on its own). Not worth it.
+- **Image-to-3D per drawing (TripoSR, Hunyuan3D, ...)**: a mesh per drawing that won't agree with the next one; the
+  1965 drawings cheat the anatomy view to view. (A 3D toon style was tried and removed: see above.)
+- **Recommendation**: stay flat (Peter's lean); if they look too pasted on, try the silhouette normals for light only.
+
+### Flat toons on the floor (Peter 2026-12-19)
+
+- **They bring the floor**: with toons out, the floor's effects work as with dancers (`stageUp` counts them: confetti,
+  balloons, the winter things, snow, fog...), and they go with the floor when the last dancer and toon have gone.
+- **Dancers walk round them** ("3D dancers should stay on and avoid walking through the toons"): `steerAround` (with
+  avoidEachOther: heading into one, a dancer steers round it, keeping right) and `pushOutOf` (after keepApart: a
+  spot inside one walks out at most 1.5 units/s, so a toon popping up on someone moves them off without a jump). The
+  things are all of `winterKeeps_`: the toons, and the tree, the snowman and the presents too. Tested: walking
+  straight at a toon passes .55 from its middle (its keep .3) and gets where it was going.
+- **Each toon's room is its drawing** (Peter: "make sure they each carve out the right amount of space so that the
+  3D dancers won't intersect them"): the first keep, a circle a third of the card wide, missed most of every drawing
+  (the toons reach .4 to .9 either side of their feet; the piano 1.65 across, the bass with its dust 1.45, the dog's
+  guitar .7 to one side). Now `toonflat::measureSolid` reads each atlas at load for the columns where any drawing of
+  the loop is solid, and the keep is a thin strip (a stadium: `Keep::hw`, `FloorThing::hw`) from the drawing's left
+  edge to its right, .2 in front and behind (the card is flat); the dancers' body radius goes on top. A dancer
+  headed somewhere behind a card walks along it to the nearer end and round (head on, the push only met the walk);
+  the mingle planner moves spots off the strip's nearest point. The VIP keep-out uses the drawing's left edge too.
+  Checked offline: all eleven toons and the dancers for 60 s, no body nearer a card than .06 past its radius
+  (median .21). Tested: a 1.6-wide card walked round, not through.
+- **The camera allows for their floor** (Peter: "The camera should allow for the floor taken by the toons"): the
+  crowd pull-back counts the main floor's dancers as if the floor left them were whole (as for the VIP and the drone);
+  the floor the toons' strips take (`engine::floorTaken`, within pushOutOf's reach) comes off that share too. All
+  eleven out with five dancers: 56 % of the floor taken, the camera at .65 instead of .72. (Each toon also still
+  counts as two in the crowd, for the gang's rows; they never count towards Max dancers or the stage's cap of 32.)
+- **Each toon's spot is fixed** (Peter: "When I add and remove Curly Girl the piano player moves ... I would think
+  that they each have a fixed spot independent of which ones are active"; and "Have you considered what happens
+  when VIP grows?"). Two things moved them: each toon out counted as two dancers in the crowd pull-back, so one
+  coming or going moved the camera, and the spots (sceneSpot) and the VIP corner were worked out on the camera now.
+  Now any toon out holds the camera at least at `kToonZoom` (.8, as the whole gang pulled it), the same however many,
+  and the spots and the VIP corner are worked out on that camera (`crowdCamera(aspect, kToonZoom)`): a crowd pulling
+  it back further moves neither (the frame's left edge, and the VIP corner with it, only go further left).
+  `Gang::spots` works every performer's spot out from all the clips, out or not: those outside the corner at their
+  scene spots; those in it, in clip order, to the nearest place right of the side rope or behind the back rope where
+  their drawing doesn't overlap another's by more than a third at about the same depth (the cartoon's own spots
+  overlap a little), or the least-overlapping. As the VIP grows the toons in the way step aside the same way (at
+  most 1 unit/s), and a toon stepping aside clears no snow on the way (`Flat::moving`): the marks on the piano
+  player's path were its feet carving the snow as it slid. Tested.
+- **Never in the VIP corner** ("never spawn the toons inside where the VIP area could be"): a toon whose scene spot
+  falls in the VIP area (its first size when the ropes are down, its size now when they are up), with its drawing's
+  left edge .3 clear, stands just right of the side rope or behind the back rope, whichever is nearer; as the VIP grows with
+  more guests, those in the way step aside at most 1 unit/s. Its biggest size (9 guests) covers more than half of
+  this shallow floor, so it isn't kept clear all the time. Tested.
+- **The drone** (Peter: "draw the toons in the drone camera too. It's fine if they appear flat and disappear from
+  the side"): drawn in the drone's view too, each card still facing the stage camera (`FlatU::face`), so from the
+  drone they are flat cutouts, thin as paper edge on, mirrored from behind; the picture in picture may cover toons on
+  the main view (Peter: fine).
+- **They clear the snow they stand on** (Peter: "Maybe the toons should clear out the snow that they're on?"):
+  `Snow::setStanding`, a strip at each card's foot pushed clear every step (to a rim, as round a dancer's foot).
+  Where: the drawing showing now's solid columns in its bottom 18 px (`Clip::footX0/X1` by cell, measureSolid), so
+  the patches follow the steps; the whole drawing's width first read as black bars under them.
+- **The bass player's cutout**: another performer crossed the bass in the shot and bit its lower right bout off in
+  16 of 36 frames; tools/toon_cutouts' `"rigid"` rebuilds it from the whole frames (picked from the contact sheet).
+
+## Winter and Christmas (Peter 2026-12-18, prototypes)
+
+Peter: "other winter and Christmas themed things we could do either with objects or with the dance floor. Go ahead and
+prototype several, then bring back for me to refine." (Snow falling and piling up on the floor, and circus tricks, are
+other agents' prototypes.) Six things, each off until turned on, session only (nothing saved), cleared with the floor
+when the last dancer leaves (dancewinter stays: the next dancers come dressed). The panel's Stage row has a **Winter**
+card: Tree, String lights, Presents, Open them, Snowman, Santa hats, Bulbs (Colors / Warm white). `engine/Winter` (pure, seeded; tests/test_engine_winter.cpp) keeps the state and builds the parts; drawn as
+the stage's props (the dancers' rounded parts: light from the visuals, outlines, the floor's reflection, blob shadows),
+the bulbs' glow as the streak pass's dots, a warm SparkLight from the tree; `app/VisualizerWinter.cpp` wires it.
+
+- **Christmas** (`beatset christmas on|off`; Peter 2026-12-19: "one switch"): the tree, the string lights, the
+  presents, the snowman, Santa hats and snow ("Snow on the dance floor", turned on for the session, not saved) on or off
+  at once. The card's **Christmas** button is lit while all six are on. Peter's other calls
+  (2026-12-19): presents open on every drop and Santa hats on everyone, as built.
+- **With the toons out** (2026-12-19, Peter: "Adjust the christmas options so that they work well with the toons
+  when they're out. Don't mess with the toons"): the tree and the snowman leave their corners (the bass player hid the
+  snowman, the tree stood over the girl in the blue dress) for the nearest place, on the toons' kToonZoom stage, where
+  they neither stand in a toon's room on the floor nor cover a toon in the picture (a toon in front covering a little
+  of them counts less; out of the VIP's corner). Worked out once from every toon's fixed spot
+  (toonflat::Gang::places, read only), so who is out never moves them; moving, each pops out and back in, and the
+  presents are wrapped anew beside them. The toons go: back to the corners. String lights and snow were fine as
+  they were. (Now: the tree at about (3.3, -.7), the snowman at (-2.6, -.7), between the bass player and the
+  blond kid.)
+- **Christmas tree** (`beatset xmastree on|off|multi|warm`): grows in (a cartoon pop, 1.3 s) in the back right corner
+  (z -1.3, x .72 of the frame's half width there; about twice a dancer's height, kTreeScale 1.6): a red velvet skirt
+  with a white snow trim, a trunk, four stacked cones (the capsule's bottom cap cut away; a zigzag print for the
+  boughs), 18 shiny ornaments, a garland of 64 bulbs spiraling up (5.5 turns) and a gold star that glows (brighter on
+  each bar). The bulbs chase the beat in one of four patterns (a comet running a gap a beat, alternate, twinkle, fill
+  up over a bar), a new one every 4 bars, never the same twice. Through a breakdown (SYNC_BUILD) they fill up the tree
+  from the bottom as the build rises, the top of the fill flickering in sixteenths; on the drop they all blaze white
+  and fade back over two beats, the star flashes and throws 150 sparks (gold, white and bulb colors), and a new pattern
+  starts. Multi (red, green, blue, amber, magenta) or warm white. Dancers plan no spots within its .58 (Mingle's spots
+  move off it, as off the VIP's line).
+- **String lights** (`beatset stringlights on|off|multi|warm`): four swags of big old-fashioned bulbs (11 a swag; a
+  socket and a pointed bulb, lit by themselves, a glow dot each) hung across the top of the frame at z -1 from posts
+  just under its top edge (lower at the ends, so they frame the picture), lowered on from above. The same chase
+  patterns along the whole string (left to right), the same build fill and drop blaze; each swag swings about its
+  posts (a damped pendulum, kicked the opposite way to its neighbor on a drop, a slow draft between).
+- **Presents** (`beatset gifts on|off|open`): six wrapped boxes, three under the tree and three by the snowman (where
+  they would be whether those are up or not): rounded boxes (Material::Box, below), paper in red, green, blue, white,
+  purple or gold, plain, dotted or striped, a shiny ribbon both ways round and over the lid, a bow (two loops and a
+  knot). A drop (or Open them: on the next beat) pops them in a quick ripple: the lid flies off spinning (away from
+  the tree or the snowman, towards the camera), bounces and lies on the floor right way up or upside down; the box is
+  open (its top cut away, the inside in shadow) with tissue paper puffed up in it; out bursts 140 pieces of confetti
+  (the ribbon's color and party colors, a third metallic) that flutter down and stay, 40 sparkles, and a warm flash.
+  16 bars later the opened boxes and the paper shrink away and new ones are wrapped (another look each).
+- **Snowman** (`beatset snowman on|off`): three glittery snowballs (the snow fabric) in the back left corner (z -1.25,
+  about a dancer's height, kSnowmanScale 1.55), coal eyes, smile and buttons, a carrot nose, a red striped scarf, stick
+  arms with twig fingers, a black top hat with a red band. He bops on every beat (squashed as he lands), sways over two
+  beats (more through a build), nods, waves his arms in turn (both up and shaking through a build); on the drop he jumps
+  (a beat), arms up, and his hat flies off spinning and lands back on his head.
+- ~~**Frost**~~: removed 2026-12-19 (Peter: "Let's remove the frost"). Frost creeping in from the floor's edges
+  through a breakdown and shattering on the drop, or the whole floor an ice rink. In git history before the merge
+  "remove the frost".
+- **Santa hats and scarves** (`beatset dancewinter on|off`; also `Hat="santa"` and `Scarf="#rrggbb"` in a dancer file):
+  everyone dancing gets a Santa hat (the beanie's cap in red, a fluffy white band of the coils' strands, a floppy tip
+  falling back to one side, a pom-pom; hair fits under it like the beanie's) and a knitted scarf (red, green, white,
+  blue or gold, striped or plain in their print color: a thick ring round the neck under the chin, an end down the
+  front), done with `restyle`; off gives each their own hat back. A guest who changes their look while it is on is
+  dressed again.
+
+New in the renderer: **Material::Box** (5): the capsule mesh drawn as a superellipsoid (|x|^6 + |y|^6 + |z|^6 = 1, its
+normal the gradient) sized by r0 (half the height) and scaleX / scaleZ; an open box's inside (back faces seen through
+its clip) is darkened. **Fabric 8, snow**: soft white, a cool blue in the shade, glitter twinkling on the half beats.
+
+Measured (1920x1080, 8 dancers, offline, gpu avg; with none of them 1.20 ms): tree +0.15, string lights +0.15,
+snowman +0.01, presents +0.45 (opened: about 840 confetti parts and the sparkles), Santa hats +0.07, frost / ice rink
++0.4 (since removed); all at once 2.72 ms (+1.5, with the frost). CPU about +0.06 ms a frame. Parts: tree
+about 100, string lights about 140, presents about 80 wrapped (+840 confetti opened), snowman about 30.
+
+Renders: `--dancer-test pop,hiphop,disco,house,pop --command 0.1=beatset:xmastree:on --command
+0.1=beatset:stringlights:on --command 0.1=beatset:snowman:on --command 0.1=beatset:gifts:on --command
+0.1=beatset:dancewinter:on --command 5=beatset:drop` (add `beatset:droplooks:none`,
+`laserdrops:off`, `prism:off` to see them alone on the drop).
+
+Open (Peter):
+- Which to keep; whether any should come with a theme (a "Christmas" theme turning on several at once) or be saved.
+- Placement: tree back right, snowman back left (behind the VIP's back rope when the VIP is up; the drone's picture
+  covers the bottom right corner, near the tree's presents). Sizes (tree about twice a dancer, snowman one).
+- The tree's bulbs: patterns, the drop's blaze and sparks; multi or warm by default; a topper other than a star.
+- String lights: across the top (now) or along the floor's back edge / the wall; how many swags.
+- Presents: what comes out (confetti and sparkles now; balloons from the party, a jack-in-the-box, a gem for a
+  guest?); every drop or by hand only; 16 bars before new ones; a guest sending one from the page.
+- Santa hats: everyone, or a share of the crowd; elf hats, reindeer antlers, ugly sweaters (a print) as more of the
+  wardrobe; on the guest page (the Worker repo's hat list).
+- Not prototyped from the list: a sleigh fly-by across the backdrop, an aurora / falling-star backdrop, ornament mirror
+  balls, candy-cane floor tiles (a floor vibe), a mistletoe moment pairing dancers, a fireplace glow.
+
+## Snow on the dance floor (Peter 2026-12-18, prototype)
+
+Peter: "I'm imagining something where snow falls on the dance floor and accumulates and the dancers clear paths
+through it." Off unless chosen: the Party card's **Snow** (a toggle), **Clear snow**, **Snowfall** (light | normal |
+heavy) and **Snow depth** (dusting | deep; below); `beatset snow on|off|clear|gust|fill|light|normal|heavy`, `beatset
+snowdepth dusting|deep`. On and off are saved (`reforce.Dancer.Snow`, off to start), so are the rate
+(`reforce.Dancer.SnowRate`, normal) and the depth (`reforce.Dancer.SnowDepth`, dusting). Snowfall is how hard it
+snows: light, normal and heavy are .5, 1 and 1.8 times the flakes in the air and how fast the floor fills (the layer's
+depth is the same: Snow depth sets that). Like the fog: on, it snows whenever someone is dancing
+(now, or from the next dancer); with the last dancer gone the snow stops and what lies is swept away with the floor.
+`clear` sweeps the floor now (it keeps snowing and settles again), `gust` blows a gust (as a drop does), `fill` snows
+the floor in at once (to look at it, or start a set snowed in).
+
+- **engine/Snow** (stage units, like engine/Party; seeded, deterministic; tests/test_engine_snow.cpp):
+  - **Flakes** (at most 2600) fall from just above the frame's top edge over the floor that shows (and a little in
+    front of it, nearer the camera), 1.4-3.6 cm across, at .2-.45 a second with a sway of their own, carried by a light
+    swirling wind (the curl of six drifting plane waves, eddies about a dancer across, and a slow drift across that
+    turns now and then). The music's loudness over a second against over half a minute (no audio: as usual) sets the
+    mood: quieter, heavier snowfall (up to 1.35x) with bigger, slower flakes; louder, lighter and more swirly.
+  - **A gust on every drop** (and `snow gust`): the wind sweeps across one way, up in a third of a second and dying away
+    over about three (2 stage units a second at its height, the swirls 3.5x), the flakes streaking with it, and
+    loose snow lifted off the top of the layer in streamers that settle again downwind.
+  - **The layer**: a height field over the floor (320 x 168 cells, about 1.5 cm each on a 16:9 frame, from the wall of
+    visuals to past the frame's bottom edge, a little wider than the opaque floor). It fills towards drifts of about
+    3.2 cm (`kDepth`; a third of a shoe's height), swelling a little across the floor, deeper against the wall of visuals
+    (x1.45) and at the sides: a dusting in 3 seconds, white in about 10, about two thirds full in 22 (`kFillSeconds`;
+    light half as fast, heavy 1.8x). Off, it melts away in about 8 seconds; `clear` sweeps it in about 2.
+  - **The dancers clear it**: every body part (each a tapered capsule, ellipsoids for shoes) whose underside reaches into
+    the layer cuts the snow in each cell under it down to the part's underside (a little lower: packed) along the
+    vertical line through the cell (solved exactly for the part's nearest sphere); 85 % of what it moved goes to a ring
+    of cells round it, 3.5 cm wide at a shoe's size, more ahead of a moving part and to its sides, none behind: a
+    planted shoe leaves a footprint with a rim, a dragged one a trail with ridges along it, floor work (hands, knees,
+    backs) wide patches, and the balloons roll tracks. Snow steeper than a slope of 1.4 slides down a fifth of the
+    excess a step (where it was moved in the last two steps only). Trodden cells (1, fading over about 25 s) fill only
+    8 % as fast, so the paths the dancers keep using stay open, and fill in again once they move on.
+  - **Kicked up**: a foot coming down fast (.55 a second or more) onto the floor throws a puff (6-46 grains, 1.2-2.8 cm, as
+    strong as the stomp and as deep as the snow it hit, out and up, falling back); a fast kick low through the snow
+    (over 1 a second) sprays grains ahead of it, each taking a little snow with it and leaving it where it lands.
+- **The fog thins while it snows** (Peter 2026-12-19): the low fog over the floor hid the trails. While snow lies
+  (`Snow::lying()`: the layer's mean height against a third of `kDepth`, 0..1), the fog's density eases (about 2.5 s)
+  towards a third of what it would be (x(1 - .67 lying)); as the snow melts or is cleared it comes back the same way.
+  Only the density: the fog's look, its drift and the drop's gust are as they were (stepSnow, after the fog's own step).
+- **The snow covers the whole floor as it is drawn** (Peter 2026-12-19: "I pulled back the camera with more dancers
+  and the snow doesn't cover the whole stage"; "also consider the stage as seen by the drone"): it was laid out once,
+  for the floor as wide as it was then (the crowd pull-back makes it up to twice as wide) and to just past the
+  frame's bottom edge. Now laid out once for the floor as wide as it gets (floor_fs draws it 1.56 x the half width;
+  `party::Stage::floorHalfWidthMax`, the camera pulled back all the way, `Visualizer::crowdCamera` at
+  `kCrowdZoomMin`), first grown with the camera; Peter: "Why dynamically size the snow with the camera moves at
+  all?", so one size from the start; `Snow::grow` is left only for a frame changing to a wider shape. From the wall to
+  where the floor has faded out in front (`kFloorFadeZ` 2.5: the drone sees that far). 640 x 240 cells, about 2 cm
+  at the widest (step: dusting about 0.35 ms, deep 0.5; GPU deep 1.5 ms at 1080p). With the drone up
+  (`party::Stage::wide`) the flakes fall over the whole floor, up to 2.5 x as many, the main view as dense as ever.
+- **Snow settles on the dancers and the balloons** (Peter 2026-12-19; **on the dancers no longer drawn**, Peter the same
+  day: "I don't like the snow collecting on the dancers, let's stop doing that"; **on the balloons no longer either**: "Stop collecting snow on balloons", Party::setSnow
+  given a melt, so any there goes; the coats are
+  still worked out, `Snow::coatParts`, just not drawn), building up while it falls (showing within a
+  few seconds, a full coat in about 30 s at normal, 17 heavy, 60 light; `Snow::settling()`), melting in about 8 s once
+  it stops:
+  - **Heads**: a cap on whatever is on top of the head, found among the head's parts (head, hair, hat; not hanging
+    hair, nothing under .3 of the head's radius such as a bobble or a pompom, nothing more than .6 of it off to the
+    side such as a bun or a ponytail, and nothing whose top its clip planes cut away such as a curtain of hair): a
+    slice of a sphere over that part's own end sphere, so it sits on an afro, a top hat's crown, a cap's crown or the
+    Santa hat's cone and does not float. It thickens (4 -> 26 % of the head's radius) and spreads (a half angle of 26
+    -> 52 degrees) as it builds up. It grows only on a head the right way up (fully past about 25 degrees from upright,
+    not at all past 60); a head turned past 60 degrees (a flip, a handstand, a stunt upside down) loses it in a few
+    tenths of a second, as grains.
+  - **Shoulders**: a flattened ellipsoid on each, along the chest's up, growing with the chest upright; an arm raised
+    past level sheds its shoulder's snow, and so does a chest tipped over.
+  - **Shaken off**: a jolt up of over 20 units a second squared (a hard landing, a stomp, a toss or a jump; the
+    dancing's own bounces reach 14-18) throws off 45-85 % of it at once; a spin over 9 radians a second (turning moves
+    reach 6-8) flings it off over a few tenths of a second. What comes off falls as grains (the stomp puff's), outward
+    and up from the head or the shoulder.
+  - Coats follow each dancer (the dancer's seed as the id, so the coat stays with them as they move between slots);
+    someone leaving loses theirs. Drawn as the snowman's snow fabric (soft white, a blue shade, glints; fabric 8), its
+    cut-open underside shaded as packed snow.
+  - **Balloons** lying still gather a cap too (with the egg's own vertical extent, thicker and wider as it builds up);
+    rolling, spinning or knocked about (over .35 a second at the surface) they lose it; it melts with the rest
+    (Party::setSnow).
+- **Drawn** (render/DancerPipeline): the layer goes to the floor shader each frame (an R16F texture, a ring like the
+  other per-frame buffers) and lies over the tiles, the reflections and the VIP's carpet, covering the grout: soft
+  white shaded by its slopes (footprints, ridges) from a key light up front on the left, a fine grain and soft swells
+  where it is deep, darker and bluer in hollows (lower than round about: inside a footprint, along a trail), lit by the
+  visuals as much as Lighting says (the wall of visuals behind it, much blurred) with a faint sheen of their
+  reflection at grazing angles, the lit tiles glowing through where it is thin, crystals glinting here and there
+  (twinkling on their own clocks, brighter in bright light), bright but easing towards white instead of clipping.
+  Where it was cleared the floor shows as always (tiles, reflections of the visuals and the dancers, shadows). The
+  flakes and grains are soft round sprites in the stage pass, behind and in front of the dancers by their depth,
+  stretched along their motion over a 60th of a second (streaks in a gust), white with a touch of the visuals' light,
+  tiny ones drawn bigger and fainter (no shimmer). The low fog, the CO2 smoke and the drone's view see all of it.
+- **Deep snow** (Snow depth: Deep; Peter 2026-12-19: "I really like this snow appearance, but I'd also like to try an
+  alternative where the snow piles up more"). The dusting above stays as it was and the default; deep is a second
+  look, chosen in the panel:
+  - **How deep**: `kDeepScale` (4.5) times a dusting, about 11-14 cm across the floor (over a dancer's ankles, up their
+    shins), banked against the wall of visuals (a steep face there, about 28 cm) and deepest in its corners (the
+    sides at the back), low swells and wind ripples (sastrugi: ridges across the wind a hand apart, wandering) across
+    the floor. It fills a little slower (1.4x the time), trodden snow refills slower (3 % as fast while packed, against
+    8 %), and the gust lifts more snow off it (2.4x the grains).
+  - **The wind shapes it**: a gust (every drop, `snow gust`) blows the loose top of each cell (over 70 % of its drift's
+    depth) downwind across the floor, a share a step, and leans the drifts that way (the drifts' depth +-60 % from one
+    side of the floor to the other, kept after the gust and filling towards it; the next gust may lean them back).
+  - **The dancers plow it**: the same carving as a dusting, with the snow thrown aside 2.2x as far (a ring about 8
+    cm wide at a shoe's size): deep footprints down to the floor with tall rims (about 1.4x the snow round them),
+    trenches with ridges along them (about 1.8x) where a foot drags through; their feet stand on the floor, sunk in it
+    to the shins.
+  - **Balloons rest on top** of it (Party::setGround with Snow::groundAt; their carving here only pushes aside what
+    reaches 2 cm into the snow, so they don't bore down to the floor); confetti that lands lies under it.
+  - **Drawn as a surface** (render/DancerPipeline snow_vs, snow_fs): the layer as a mesh over the floor, a vertex at
+    every other cell corner (160 x 84 quads, 3 cm; 0 along the area's edge, so it comes down to the floor there),
+    drawn with depth after the floor, before the dancers: their feet and legs are hidden where they are in the snow,
+    the drifts and the rims stand in front of what is behind them, and the bank against the wall makes the floor's
+    far edge a skyline of snow. Its color is the floor's own shading at the snow's height (floorShade: the same
+    function the floor uses; the floor itself leaves the snow's area to it), so where the snow is cleared the two are
+    the same floor. The surface's real slopes shade it (no exaggeration) and the bluish hollows are scaled to the
+    depth. The coats on the dancers, the fog thinning (`lying()` against a third of the deep depth) and the props
+    (the Christmas tree, the presents and the snowman standing in it, circus props) work as with a dusting.
+  - Cost: CPU, the step about .28 ms (the test: a full deep layer, the air full, five dancers, a gust; a dusting .19);
+    a tile map of the highest snow (8 x 8 cells) lets parts high over the snow skip the carving, which deep snow's
+    bank at the wall made everyone do. GPU about .2 ms more than a dusting at 1920x1080 (the render test: 1.30
+    against 1.09 ms, the stage without snow .98-1.15; quads of one cell, 1.5 cm, cost about twice that).
+  - Tests: test_engine_snow.cpp (several times deeper, banked at the wall and in its corners, lying(); a planted shoe
+    sinks to the floor with a rim, a dragged one plows a trench with ridges; gusts blow the drifts downwind; balloons
+    rest on top; the cost), test_render_dancers.cpp (a ball sunk in deep snow is hidden, one lying on it shows, a
+    dusting hides nothing; the cost), test_engine_m6.cpp (saved key).
+- Cost (measured 2026-12-18, M-series, offline at 1920x1080, five dancers, fog off, the floor snowed in and the air
+  full): CPU about .25 ms a frame (the app's sim: .15 -> .40 ms average; the step alone .2 ms in
+  tests/test_engine_snow.cpp: the layer, 2500 flakes, five dancers' shoes), GPU about .15-.4 ms (the render test: within
+  the run-to-run noise of the stage alone; the app: .76 -> .9-1.15 ms average). The snow on the dancers (2026-12-19):
+  three extra parts a dancer and one a balloon, within the noise (the same run: cpu .37 ms, gpu .88 ms average; the
+  step with five snow-capped heads .17 ms in the test).
+- Try it (the whole app offline, no window): `reforce --no-settings --no-ui --no-link --no-audio --deterministic --fps 30
+  --render-size 960x540 --render-frames 2400 --out DIR --save-every 30 --dancer-test disco,house,pop,robot,rave
+  --command 0.2=beatset:fog:off --command 0.5=beatset:snow:on --command 20=beatset:drop --command 50=beatset:snow:clear
+  --command 62=beatset:snow:off` (falling and settling, a gust on the drop with the drop looks, swept, settling again,
+  melting); `--command 1=beatset:snow:fill` starts it snowed in (footprints and trails show best on deep snow, at
+  1920x1080). Tests: tests/test_engine_snow.cpp (falls, fills, deeper at the wall, melts, cleared; a footprint with a
+  rim, a trail with ridges, a shoe in the air leaves it alone; a stomp's puff falls back, a gust lifts snow and dies
+  away; caps, junk time, determinism, the half floats; snow on heads and shoulders, none upside down or under a
+  raised arm, shaken off by a jolt or a spin, kept by id, melting, lying(); the cost), tests/test_engine_party.cpp
+  (snow on the balloons lying still, off one knocked rolling, melting), tests/test_render_dancers.cpp (white where it lies,
+  the floor where cleared, flakes where they are, none byte for byte as before; the cost), test_engine_m6.cpp (saved
+  keys).
+- What it looks like (honestly): at stream size the snowed-in floor reads as soft cartoon snow, white over dark
+  visuals and tinted by bright ones; the dancers' patches of trampled snow, with the floor's reflections showing
+  through, read well; single footprints show best when someone walks across untrodden snow (most dancing is in place,
+  so it becomes a trampled patch with a rim). The flakes look like a gentle snowfall (over black visuals a little
+  like a starfield); the gust's streaks read as wind. The kicked-up puffs are small and easy to miss.
+- Peter's calls (2026-12-19): the fog thins while it snows; the gust stays on every drop and the flakes stay as they
+  are; snow on the dancers and on the balloons: dropped; Deep liked; a deeper alternative (built 2026-12-19 as Snow depth: Deep, above,
+  the dusting the default). Still open: Deep's depth and drift sizes; bigger, more
+  visible stomp puffs; lit tiles melting the snow over them (a pattern melting through); snow on the dancers' arms or
+  on the props (the Christmas tree, the presents).
+
+## Circus tricks (Peter 2026-12-18, prototypes)
+
+Peter: "prototype ideas around various tricks dancers could do. I'm thinking juggling, acrobatics, trapeze, classic
+circus stuff. Also cirque du soleil inspired stuff." Eighteen tricks and a finale at first; eight tricks are left (below). Nothing happens unless asked for:
+`beatset circus TRICK[=WHO,WHO...]` (WHO: a seed, a name or `#N`; left out: the free dancers nearest the front
+middle), `beatset circus off` (each act winds down: finishes the throw, the crossing, the pass, the routine; aerials
+go back up), `beatset circus clear` (all gone at once), or the panel's Circus tricks fold in the Dancers card (below). The Cirque feel is only borrowed as a
+mood (sequined unitards, a follow spot, slow aerial holds); no show's choreography, characters or costumes are copied.
+
+How it works (engine/Circus.hpp, CircusAct.hpp; acts in CircusAcro.cpp, CircusProps.cpp,
+CircusAerial.cpp, CircusMore.cpp; the stage side in app/VisualizerCircus.cpp):
+
+- **Stunts** (DancerRun::Stunt): the whole body turned (pitch, roll, a spin about any world axis) about the pelvis and
+  placed by one point: `Floor` (the lowest of soles, toes, knees, hands, head with its hair and hat, pelvis on the
+  floor: a handspring never sinks in, a bun upside down neither), `Pelvis`, `Hands`, `Knees` or `Feet` at a given
+  spot. Walking, steps and planted contacts are off while a stunt is on; the hair sim follows the turned body.
+- **Acts** cue their performers each frame (a pose function on the beat, a stunt, a spot, a facing), humanising off
+  (Human 0) so hands meet props and partners exactly. The performers' real palms and ankles (BodyOut::palmsWorld,
+  feet) come back to the act after the build, so props follow the hands as drawn. Everyone else keeps out of an
+  act's room (KeepOut: a circle or a lane, pushed straight out of it).
+- **Timing**: everything starts on a bar line (the next one, a beat or more ahead); throws on the 8ths; landings,
+  catches and ta-das on bar lines; patterns change every 2 bars; a drop changes something (below).
+- **Cast**: the aerials bring their own performers (castSpec: a Ballet-generated look in a sequined or shiny unitard,
+  five show color schemes, ballet slippers, hair up). They come down from above the frame and go back up; a cast
+  member who ends on the floor waves and goes (Cue::leave).
+
+The tricks (`beatset circus ...`; times at 110 BPM):
+
+1.-4. ~~**juggle**, **clubs**, **led**, **pass**~~: dropped 2026-12-19 (Peter: "remove all the juggling ones"):
+   balls, clubs, LED balls and club passing, with the siteswap patterns and the juggling simulation (CircusJuggle.cpp).
+   In git history before the merge "drop the juggling, the close-up and the stilts".
+5. **tumble**: a tumbling pass across the front (z .2): salute, set, then three standing back saltos in a row (tuck,
+   pike, tuck), each landing straight into the next take-off, the last on a bar line, ta-da, bow; then back the other
+   way. The crowd steps back out of the lane. (2026-12-19: was a run, round-off, two back handsprings and a tuck; on
+   its hands the cartoon's big head went 17 to 23 cm into the floor with its short arms, so the hand elements went.)
+6. **poi**: LED poi, a turn a beat, a new pattern every 2 bars: wheels together, split time, butterfly, antispin
+   4-petal flowers, reels; a drop: flowers for 2 bars with trails 1.6 times as long (first faster, but that strobed into a polygon at 30 fps). Trails .6 beat, wide; lights.
+7. **fire**: the same with fire poi: a fat orange flame with a white-hot core, the wicks lighting the dancer warm.
+8. **unicycle**: rides the front back and forth (4 crossings of 4 bars: 3 bars riding, a bar rocking and turning at
+   the end), arms out forward and back for balance (side on, arms out to the sides would vanish), a wave every other
+   bar. The wheel turns with the distance; the feet ride the pedals.
+9. ~~**stilts**~~: dropped 2026-12-19 (Peter: "Remove the stilts trick"). Was a stilt walker striding along the
+   back, stepping round on the stilts' tips at the ends. In git history before the merge "drop the juggling, the
+   close-up and the stilts".
+10. ~~**tightrope**~~ and 11. ~~**pyramid**~~: dropped 2026-12-19 (Peter: "Remove tightrope", "Remove pyramid").
+    The wire walk with a parasol between brass posts, and two bases on all fours with the smallest standing on their
+    backs. In git history before the merge "drop the juggling, the close-up and the stilts".
+12. ~~**toss** (3, basket toss)~~: dropped 2026-12-19 (Peter: "drop the circus basket toss trick"; the flyer stood
+    into the cartoon bases' heads at the dips). In git history before the merge "drop the basket toss".
+13. **hoop**: a visiting aerialist comes down from above on an aerial hoop over the middle of the floor, a white
+    follow spot. Lengthened 2026-12-19 (Peter: "make the aerial hoop moves look more realistic", "longer routines with
+    more tricks"): 112 beats (28 bars), then up and out. Down hanging by the hands (legs straddling), a pullover
+    (tucked upside down under the bar, over into the seat), the mermaid (sideways, leaning back on the side, a leg up
+    the ring; spinning), standing up into the star, an arabesque on one foot (leaning from the hips), the star, down
+    to the seat, a back balance (lying back across the bar, no hands) rolling on back into the knee hang, one knee
+    with the other leg straight up, down to the hands, a second pullover, a spinning seat, a bow and wave.
+    How it moves: each hold names what is on the bar (hands, seat, feet, one foot, the small of the back, knees,
+    one knee) and the body is placed by that point, so a move turns the body about the bar (pitches add up: a
+    pullover is a whole turn back) instead of sliding through it; between two holds the point on the bar is out on
+    the body's surface (Key::side). The hoop hangs from a swivel and spins with momentum (each hold asks for a spin;
+    it winds up in about a second and runs down over three), sways on its rope as the body's weight moves (a damped
+    pendulum driven by the body's acceleration; up to .22), and bounces a little on the rope's stretch. Hands take
+    the ring where they can reach it (the cartoon's arms are short: in the star they reach for it). A drop: a push
+    that spins the hoop faster, and from a seat with two bars to spare, the fall back into the knee hang.
+14. ~~**trapeze**~~: dropped 2026-12-19 (Peter: "remove trapeze"). A flyer and a catcher on two swings, a
+    somersault and a half across, caught by the ankles. In git history as above.
+15. ~~**adagio**~~ (lift): dropped 2026-12-19 (Peter: "Remove adagio lift"). A press lift to a swan beside the
+    base's head, a fish dive and a star. In git history as above.
+16. **wheel** (1, aliases cyr, cyrwheel, germanwheel; 2026-12-19): a German wheel, not a cyr wheel. A cyr wheel is
+    one ring the performer stands in, hands and feet on it; the cartoon's arms reach .24 from the shoulder (.84 high
+    overhead) and the head's top is at .97, so any ring round the whole body is .13 or more out of the hands' reach at
+    the sides (measured). A German wheel has two rings (radius .55) joined by six bars, a padded foot board, and a
+    handle bar on brackets where the hands reach overhead. The wheel rolls in, the performer steps in, rolls across
+    the front head over heels (one turn), rocks, tips onto one ring for a spiral (two turns round, rolling a turn in
+    its own plane, a hand off waving), rolls back, steps out, ta-da, bows; the empty wheel rolls off.
+17. **silks** (an aerialist of its own): two long deep-red silks fall from above the frame to the floor left of the
+    middle. Lengthened 2026-12-19 (Peter: "longer routines with more tricks"): 92 beats (23 bars). Down upside down
+    in a split, rolled up to a foot lock leaning out, a straddle split up on the silks, a climb, a hip key over into
+    a straddle upside down (the fabric twisting and untwisting: it winds up and runs down like the hoop's swivel), back
+    up into an arabesque in the foot lock, a climb, the roll-down (three somersaults down the fabric at an even
+    pace), the angel (arched back, arms open), a climb, the star drop at 76 (a free fall of .5, caught upside down
+    with a little bounce, held 2 bars), a split, and up and out; the silks go up after. A drop in the music brings the
+    star drop forward when a hold has 7 beats to spare. The crowd keeps out from under (a .6 circle).
+18. **teeter** (2, aliases teeterboard, seesaw; 2026-12-19): a teeterboard (a red A-frame, a plank with red end pads)
+    between two towers. One stands on the low end; the other jumps from the far tower onto the high end on the bar
+    line, which throws the first up and over backwards (a back somersault) onto the tower behind them, landing two
+    beats later; then the other way round: four launches a bar apart (a tuck, a tuck with a full twist, a layout, a
+    double; a drop makes the next a double), then both jump down to the front, ta-da, bows. The flights go no higher
+    than the frame's top allows.
+19. ~~**finale**~~: dropped 2026-12-19 (Peter: "Remove finale"). Everything at once from the free dancers.
+
+**The panel** (2026-12-19): a Circus card in the Stage row, later a folded **Circus tricks** section in the Dancers
+card (Peter 2026-12-19: "Move the circus control panel card content somewhere within the dancer card"): a trick menu (with how many dancers each takes), Start
+and Off, and a line with what runs now (RhythmState danceCircus, Show::status) or why the last start failed
+(danceCircusError, e.g. "needs 2 dancers free on the floor"). Peter: no tricks on drops, nothing on the guest page.
+
+**The close-up camera** (2026-12-19): dropped the same day. Peter: "either make the camera move respect the
+background visuals the way the moving drone camera does, or eliminate the camera zooming for tricks entirely". The
+zoom narrowed the stage camera's lens on the act (trapeze, pass, tightrope, unicycle), but the visuals behind stayed
+full frame, so the dancers grew while the backdrop didn't. Respecting the visuals would have meant drawing the main
+view the drone's way, the visuals as a wall in the room, magnified and soft when zoomed in. Too much for a
+prototype, so the zoom went (Act::focus, Show::focus, engine::focusCamera, Visualizer::stepCircusFocus). The stage
+camera is the layout camera again (stageLayout_ kept as the floor's camera).
+
+**Physics** (Peter 2026-12-19: "the juggling balls and other items didn't seem to follow natural arcs. The tumbling
+looked very unnatural. The german wheel rolled right through the person. Go through the tricks one at a time"):
+
+- **One gravity**: kGravity 9.81/1.7 stage units/s² (a grown-up is about 1.7 m), times the performer's size (a child
+  falls the same in their own body heights); gravityPerBeat turns it into beats at the measured tempo (Ctx::spb).
+  ballisticAt flies a point from A to B in a given time: straight across, a parabola up and down. Everything in the
+  air uses it (the juggled balls and clubs did too, before they were dropped): the tumbler's center of mass, the teeterboard
+  flyers, the silks' star drop (a free fall of .5, as long as that takes).
+- **Turning in the air** at a steady rate about the center of mass, from take-off to landing; clubs a whole number
+  of turns. Nothing spins standing: the tumbler's feet stay flat and planted through the set and landings (the
+  turn starts in the air), the unicycle turns on its
+  wheel.
+- **Contacts stay put**: the tumbler's feet, the unicycle's tire (it turns by the
+  distance over its radius, the right way, the feet on the pedals it turns, rider and unicycle leaning together about
+  the contact), the German wheel's contact (rolled about it, no slip; the spiral tipped about where the lower ring
+  touches).
+- **Nothing through bodies**: no prop passes a head or chest (the clubs' handles cleared the face only once the
+  juggler leaned the chest back a little; the hoop's bar is held in front of the face, the body hanging
+  leaning back under them, because a cartoon's arms straight up don't reach past the top of its head; the silks'
+  strands are drawn round the head and chest; the hoop is sized for its
+  aerialist). The hoop's hips go round behind the bar. The German wheel: the performer steps in sideways through a ring, ducking under the
+  grips, and out the same way; the wheel rolls in and off on the far side.
+
+Measured (tests "circus: ..." and "circus physics: ..." in tests/test_engine_circus.cpp, and renders):
+
+- Flights fall at g within 0.005% (tumble, teeter, silks); the tumbler's feet slide
+  under 1 cm, its center of mass moves under 8 cm a frame; the German wheel's contact slips under 2 cm a beat (in
+  practice 0), the ring stays within 3 mm of the floor, nothing of it within 1 cm of the performer's trunk; the unicycle slips 0, the ankles stay on the pedals (under 2 cm, in
+  practice 0); no prop within 1 cm into a head or chest in
+  any trick with props.
+
+- Every trick plays through and ends (1 to 3 dancers on a small test stage), deterministic, nothing non-finite. The
+  performers' lowest point stays within 5 cm of the floor plane (rounded soles landing and squatting: about -1 cm); the hoop aerialist never comes below 1.04, the silks one .61.
+  The wheel and the teeterboard first sank half a body through the floor as their stunt eased off: a stunt eased off
+  turns by a share of its pitch, and theirs ended on whole turns (the spiral's, a double's 4 pi); now dropped to 0.
+- The floor anchor at any turn (0 to upside down): the lowest point -1.1 to +0.7 cm. It first let the shoe's toes
+  (5 cm, leaning forward) and a bun (7 cm, upside down) through; it now counts both.
+- Arm reach: the trick poses' hand targets are within reach. The tuck first had the hands on the shins (twice the
+  cartoon's arm reach away: the IK just stretched); now hands on the knees.
+- Renders (`--dancer-test jazz,house,pop --command 2=beatset:circus:TRICK`, 960x540 and 1920x1080): fire poi
+  and the hoop read best at stream size.
+
+Decided (Peter 2026-12-19): a panel menu (by hand only: not on drops, not on the guest page), a closer camera for
+the small acts (dropped later that day, above), and more tricks (adagio, since dropped; cyr wheel → German wheel, silks, teeterboard).
+
+Open (Peter):
+
+- Which to keep. Dropped so far (2026-12-19): the juggling (4), the stilts, the adagio lift, the tightrope, the
+  pyramid, the basket toss, the trapeze, the finale. Left: tumble, poi, fire, unicycle, wheel, teeter, hoop, silks.
+- More: a contortion hold on a pedestal, a human wheel.
+- The basket toss (2026-12-19): dropped (its flyer stood into the bases' heads at the dips).

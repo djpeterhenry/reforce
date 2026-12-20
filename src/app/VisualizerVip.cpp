@@ -49,7 +49,7 @@ void Visualizer::stepVipWays(double t, double dt) {
         vipWidth_ = vipWidth_ < want ? std::min(want, vipWidth_ + step) : std::max(want, vipWidth_ - step);
         if (!vipRopes_.active()) vipWidth_ = want;  // (comes up at its size)
     }
-    vipArea_ = vip::area(stage_.cam, vipWidth_);
+    vipArea_ = vip::area(stageLayout_, vipWidth_);
     const vip::GateSpots g = vip::gateSpots(vipArea_);
     for (const auto& dp : liveDancers_) {
         const engine::DancerRun& d = *dp;

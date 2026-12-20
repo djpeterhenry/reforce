@@ -881,6 +881,46 @@ TEST_CASE("slideshow settings from the panel map to settings.json keys") {
         d.apply(t);
         CHECK_FALSE(d.dancerFog);
     }
+    // Snow on the dance floor (2026-12-18, a prototype): on / off and the rate saved, off to start; clear, gust and fill
+    // not.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("snow", "on")), "reforce.Dancer.Snow") == "1");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("snow", "off")), "reforce.Dancer.Snow") == "0");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("snow", "heavy")), "reforce.Dancer.SnowRate") == "heavy");
+    CHECK(slideshowSaveEntries(Command::beatSet("snow", "clear")).entries().empty());
+    CHECK(slideshowSaveEntries(Command::beatSet("snow", "gust")).entries().empty());
+    CHECK(validateBeatSetting("snow", "blizzard") != "");
+    CHECK(validateBeatSetting("snow", "fill") == "");
+    {
+        Settings d;
+        CHECK_FALSE(d.dancerSnow);
+        CHECK(d.dancerSnowRate == "normal");
+        PrefsTable t;
+        t.set("reforce.Dancer.Snow", "1", false);
+        t.set("reforce.Dancer.SnowRate", "light", false);
+        d.apply(t);
+        CHECK(d.dancerSnow);
+        CHECK(d.dancerSnowRate == "light");
+        t.set("reforce.Dancer.SnowRate", "blizzard", false);
+        d.apply(t);
+        CHECK(d.dancerSnowRate == "light");
+    }
+    // Its depth (Peter 2026-12-19): dusting (the first look, to start) or deep, saved.
+    CHECK(one(slideshowSaveEntries(Command::beatSet("snowdepth", "deep")), "reforce.Dancer.SnowDepth") == "deep");
+    CHECK(one(slideshowSaveEntries(Command::beatSet("snowdepth", "dusting")), "reforce.Dancer.SnowDepth") == "dusting");
+    CHECK(slideshowSaveEntries(Command::beatSet("snowdepth", "knee")).entries().empty());
+    CHECK(validateBeatSetting("snowdepth", "deep") == "");
+    CHECK(validateBeatSetting("snowdepth", "knee") != "");
+    {
+        Settings d;
+        CHECK(d.dancerSnowDepth == "dusting");
+        PrefsTable t;
+        t.set("reforce.Dancer.SnowDepth", "deep", false);
+        d.apply(t);
+        CHECK(d.dancerSnowDepth == "deep");
+        t.set("reforce.Dancer.SnowDepth", "knee", false);
+        d.apply(t);
+        CHECK(d.dancerSnowDepth == "deep");
+    }
     // Flames on drops (Peter 2026-12-07): saved; not saved yet, sometimes when the saved looks have flames, else off.
     CHECK(one(slideshowSaveEntries(Command::beatSet("dropflames", "Sometimes")), "reforce.Dancer.DropFlames") == "sometimes");
     CHECK(one(slideshowSaveEntries(Command::beatSet("dropflames", "every")), "reforce.Dancer.DropFlames") == "every");

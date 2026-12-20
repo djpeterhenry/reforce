@@ -2666,6 +2666,72 @@
   const DANCE_STYLES = [['house', 'house', 'Random House'], ['pop', 'pop', 'Random Pop'], ['lock', 'lock', 'Random Lock'],
     ['break', 'break', 'Random Break'], ['disco', 'disco', 'Random Disco'], ['stomp', 'stomp', 'Random Stomp'],
     ['hiphop', 'hip-hop', 'Random Hip-Hop'], ['jazz', 'jazz', 'Random Jazz'], ['ballet', 'ballet', 'Random Ballet']];
+  // The Toons card's Each toon: one toggle per cutout (folder names; a few known ones get friendlier labels).
+  const TOON_LABELS = { dog: 'Dog', bungirl: 'Bun girl', greenkid: 'Green kid',
+    stiffkid: 'Stiff kid', twinA: 'Twin A', twinB: 'Twin B', bow: 'Bow girl', blanket: 'Blanket kid', curly: 'Curly girl',
+    piano: 'Pianist' };
+  const toonLabel = (n) => TOON_LABELS[n] || (n.charAt(0).toUpperCase() + n.slice(1).replace(/([a-z])([A-Z])/g, '$1 $2'));
+  // A performer with more than one loop (the dog: strumming, or the guitar stood on the floor) gets one toggle and a
+  // loop picker: either loop, never both.
+  const TOON_LOOPS = { dog: 'Strumming', dogstand: 'Guitar stood' };
+  const loopLabel = (n) => TOON_LOOPS[n] || toonLabel(n);
+  let toonEachKey = '';
+  function showToonEach(names, performers, on) {
+    const grid = $('#dnToonEach');
+    if (!grid) return;
+    const key = names.join(',') + '|' + performers.join(',');
+    const who = (i) => performers[i] || names[i];
+    if (key !== toonEachKey) {
+      toonEachKey = key;
+      grid.replaceChildren();
+      if (!names.length) grid.append(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'No cutouts found' }));
+      const groups = new Map();
+      names.forEach((n, i) => {
+        if (!groups.has(who(i))) groups.set(who(i), []);
+        groups.get(who(i)).push(n);
+      });
+      for (const [p, loops] of groups) {
+        // The performer's own loop first (the one the gang brings).
+        loops.sort((x, y) => (x === p ? -1 : y === p ? 1 : x.localeCompare(y)));
+        const b = Object.assign(document.createElement('button'), { className: 'toggle', textContent: toonLabel(p),
+          title: `Bring ${toonLabel(p)} on, or send them off (beatset toonflat ${loops[0]} | -${loops[0]})` });
+        b.dataset.toon = p;
+        b.setAttribute('aria-pressed', 'false');
+        let pick = null;
+        if (loops.length > 1) {
+          pick = document.createElement('select');
+          pick.className = 'toon-loop';
+          pick.title = `Which of ${toonLabel(p)}'s loops: the one shown swaps at once if they are out`;
+          for (const n of loops) pick.append(new Option(loopLabel(n), n));
+          pick.addEventListener('change', () => {
+            if (b.getAttribute('aria-pressed') === 'true') bset('toonflat', pick.value);
+          });
+        }
+        b.addEventListener('click', () => {
+          const out = b.getAttribute('aria-pressed') === 'true';
+          b.setAttribute('aria-pressed', String(!out));
+          const loop = pick ? pick.value : loops[0];
+          if (out) for (const n of loops) bset('toonflat', '-' + n);
+          else bset('toonflat', loop);
+        });
+        b._loops = loops;
+        b._pick = pick;
+        if (pick) {
+          const cell = document.createElement('div');
+          cell.className = 'toon-cell';
+          cell.append(b, pick);
+          grid.append(cell);
+        } else {
+          grid.append(b);
+        }
+      }
+    }
+    for (const b of grid.querySelectorAll('button[data-toon]')) {
+      const live = b._loops.find((n) => on.includes(n));
+      b.setAttribute('aria-pressed', String(!!live));
+      if (live && b._pick && document.activeElement !== b._pick) b._pick.value = live;
+    }
+  }
   function setupDancerControls(after) {
     const box = document.createElement('div');
     box.className = 'dance';
@@ -2750,6 +2816,22 @@
           <span class="dn-guest-status" id="dnTryNow"></span>
         </div>
       </details>
+      <details class="dn-more" id="dnCircusFold">
+        <summary title="Circus tricks by the dancers on the floor, or aerialists coming down from above (a prototype; beatset circus TRICK | off; not saved)">Circus tricks</summary>
+        <label class="field compact dn-pick" title="A prototype (Peter 2026-12-18): a circus trick, by dancers on the floor (the number in brackets: how many it takes) or by aerialists of its own coming down from above. Never on drops, never from the guest page (beatset circus TRICK; not saved)">
+          <span>Trick</span><select id="dnCircusTrick">
+            <option value="tumble">Tumbling (1)</option><option value="poi">Poi (1)</option>
+            <option value="fire">Fire poi (1)</option><option value="unicycle">Unicycle (1)</option>
+            <option value="wheel">German wheel (1)</option>
+            <option value="teeter">Teeterboard (2)</option>
+            <option value="hoop">Aerial hoop</option>
+            <option value="silks">Aerial silks</option></select></label>
+        <div class="dn-grid two">
+          <button id="dnCircusGo" title="Start the trick picked above (beatset circus TRICK); another can start while one runs, if there are dancers free">Start</button>
+          <button id="dnCircusOff" title="Everyone winds down: each act finishes its move and ends; the aerialists go back up (beatset circus off)">Off</button>
+        </div>
+        <p class="dn-note" id="dnCircusNow" aria-live="polite"></p>
+      </details>
       <details class="dn-more" id="dnPast" hidden>
         <summary title="Stream guests who have checked in before: bring one back on stage by hand, to dance until you send them off or Clear. Each guest's latest look is kept in Guests/ next to settings.json. Blocked guests are listed at the end (✕ unblocks).">Past guests <span id="dnPastCount"></span></summary>
         <ul class="dancing" id="dnPastList"></ul>
@@ -2789,6 +2871,38 @@
           <button class="toggle" id="dnBubbles" aria-pressed="false" title="Bubble machines just off both sides blow soap bubbles across the floor; they drift and sink, and pop when a dancer's hand, head or foot touches them or they reach the floor (beatset bubbles; not saved)">Bubbles</button>
           <button id="dnParty" title="Sweep the confetti away, pop the balloons and the bubbles (beatset partyclear)">Sweep up</button>
         </div>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnSnow" aria-pressed="false" title="Snow (a prototype): flakes fall over the stage and settle on the dance floor; the dancers leave footprints, clear paths with ridges along them and kick it up, the floor showing through where they walked. Heavier when the music is quiet; a gust on every drop. Off: it stops and what lies melts away. On with nobody dancing: it starts with the next dancer (beatset snow; saved, off to start)">Snow</button>
+          <button id="dnSnowClear" title="Sweep the snow off the floor now (it keeps snowing while Snow is on, and settles again) (beatset snow clear)">Clear snow</button>
+        </div>
+        <label class="field compact dn-pick" title="How hard it snows: light, normal or heavy (the flakes and how fast the floor fills). Saved to settings.json (reforce.Dancer.SnowRate; beatset snow light|normal|heavy).">
+          <span>Snowfall</span><select id="dnSnowRate"><option value="light">Light</option><option value="normal">Normal</option><option value="heavy">Heavy</option></select></label>
+        <label class="field compact dn-pick" title="How deep the snow lies: Dusting (a few centimeters, the first look) or Deep (piled up to the dancers' shins: drifts against the wall and in the corners that the gusts shift, trenches with tall ridges where the dancers walk, their feet sunk in it). Saved to settings.json (reforce.Dancer.SnowDepth; beatset snowdepth dusting|deep).">
+          <span>Snow depth</span><select id="dnSnowDepth"><option value="dusting">Dusting</option><option value="deep">Deep</option></select></label>
+      </article>
+      <article class="card extra stagecard">
+        <header class="card-head"><h3 class="lname">Winter</h3></header>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnChristmas" aria-pressed="false" title="Everything Christmas at once (Peter 2026-12-19): the tree, string lights, presents, the snowman, Santa hats and snow; lit while they all are on. Off: all of them off. Each keeps its own button below (beatset christmas; not saved)">Christmas</button>
+          <button class="toggle" id="dnTree" aria-pressed="false" title="A prototype (Peter 2026-12-18): a Christmas tree grows in the back right corner, a garland of bulbs chasing the beat (a new pattern every 4 bars), filling up the tree through a breakdown and blazing on the drop, the star throwing sparks (beatset xmastree; not saved)">Tree</button>
+          <button class="toggle" id="dnStringLights" aria-pressed="false" title="A prototype: swags of big old-fashioned bulbs across the top of the frame, chasing and pulsing with the music, swinging on drops (beatset stringlights; not saved)">String lights</button>
+          <button class="toggle" id="dnGifts" aria-pressed="false" title="A prototype: wrapped presents under the tree and by the snowman; a drop pops their lids off, out comes confetti and sparkles; 16 bars later new ones (beatset gifts; not saved)">Presents</button>
+          <button id="dnGiftsOpen" title="Open the presents on the next beat (beatset gifts open)">Open them</button>
+          <button class="toggle" id="dnSnowman" aria-pressed="false" title="A prototype: a snowman in the back left corner bopping along, waving his stick arms; on a drop he jumps and his hat flies off (beatset snowman; not saved)">Snowman</button>
+          <button class="toggle" id="dnWinterHats" aria-pressed="false" title="A prototype: everyone dancing in a Santa hat and a scarf; off: their own hats back (beatset dancewinter; not saved)">Santa hats</button>
+        </div>
+        <label class="field compact dn-pick" title="The tree's and the string lights' bulbs: classic colors or warm white (beatset xmastree / stringlights multi | warm; turns them on)">
+          <span>Bulbs</span><select id="dnBulbs"><option value="multi">Colors</option><option value="warm">Warm white</option></select></label>
+      </article>
+      <article class="card extra stagecard nodancers">
+        <header class="card-head"><h3 class="lname">Toons</h3></header>
+        <div class="dn-grid two">
+          <button class="toggle" id="dnToonFlats" aria-pressed="false" title="Every toon at once (Peter 2026-12-19): the cartoon's performers cut out of the dance scene, flat cards on the floor always facing the camera, each loop locked to the bar, standing roughly as in the scene; lit while any is out; off: all of them off. Reads the local cutouts folder (reforce.Dancer.ToonFlatsDir, ~/reforce/toon_ref/cutouts; never in the repo): nothing there, nothing happens (beatset toonflats on | off; not saved)">All toons</button>
+        </div>
+        <details class="dn-more" id="dnToonEachFold">
+          <summary title="One toggle per toon in the cutouts folder: bring one on or send it off, the others staying as they are (beatset toonflat NAME | -NAME)">Each toon</summary>
+          <div class="dn-grid two" id="dnToonEach"><span class="muted">No cutouts found</span></div>
+        </details>
       </article>
       <article class="card extra stagecard">
         <header class="card-head"><h3 class="lname">Lights &amp; fog</h3></header>
@@ -2907,6 +3021,10 @@
     $('#dnParty', stage).addEventListener('click', () => bset('partyclear', 'on'));
     beatToggle($('#dnBall', stage), 'mirrorball');
     beatToggle($('#dnFog', stage), 'fog');
+    beatToggle($('#dnSnow', stage), 'snow');
+    $('#dnSnowClear', stage).addEventListener('click', () => bset('snow', 'clear'));
+    $('#dnSnowRate', stage).addEventListener('change', (e) => bset('snow', e.target.value));
+    $('#dnSnowDepth', stage).addEventListener('change', (e) => bset('snowdepth', e.target.value));
     beatToggle($('#dnDrone', stage), 'drone');
     beatToggle($('#dnDroneBust', stage), 'dronebust');
     beatToggle($('#dnDroneHearts', stage), 'droneheart');
@@ -2964,6 +3082,19 @@
     beatToggle($('#dnLasers', stage), 'lasers');
     beatToggle($('#dnSheets', stage), 'sheets');
     beatToggle($('#dnBubbles', stage), 'bubbles');
+    beatToggle($('#dnChristmas', stage), 'christmas');
+    beatToggle($('#dnTree', stage), 'xmastree');
+    beatToggle($('#dnStringLights', stage), 'stringlights');
+    beatToggle($('#dnGifts', stage), 'gifts');
+    beatToggle($('#dnSnowman', stage), 'snowman');
+    beatToggle($('#dnToonFlats', stage), 'toonflats');
+    rememberOpen($('#dnToonEachFold', stage), 'reforce.toonEachOpen');
+    beatToggle($('#dnWinterHats', stage), 'dancewinter');
+    $('#dnGiftsOpen', stage).addEventListener('click', () => bset('gifts', 'open'));
+    $('#dnBulbs', stage).addEventListener('change', (e) => {
+      if ($('#dnTree').getAttribute('aria-pressed') === 'true') bset('xmastree', e.target.value);
+      if ($('#dnStringLights').getAttribute('aria-pressed') === 'true') bset('stringlights', e.target.value);
+    });
     beatToggle($('#dnLaserDrops', stage), 'laserdrops');
     beatToggle($('#dnPrism', stage), 'prism');
     $('#dnSparks', stage).addEventListener('click', () => bset('sparks', 'fire'));
@@ -2986,6 +3117,10 @@
     rememberOpen($('#dnNewFold', box), 'reforce.dancerNewOpen');
     rememberOpen($('#dnMore', box), 'reforce.dancerMoreOpen');
     rememberOpen($('#dnMocap', box), 'reforce.dancerMocapOpen');
+    rememberOpen($('#dnCircusFold', box), 'reforce.dancerCircusOpen');
+    // Circus tricks (Peter 2026-12-19: moved here from the Stage row's own card).
+    $('#dnCircusGo', box).addEventListener('click', () => bset('circus', $('#dnCircusTrick', box).value));
+    $('#dnCircusOff', box).addEventListener('click', () => bset('circus', 'off'));
     rememberOpen($('#dnPast', box), 'reforce.dancerPastOpen');
     setupMoveBrowser(box);
     const vibeSel = $('#dnVibe', box);
@@ -3241,6 +3376,9 @@
     }
     $('#dnBall').setAttribute('aria-pressed', String(!!r.danceBall));
     $('#dnFog').setAttribute('aria-pressed', String(!!r.danceFog));
+    $('#dnSnow').setAttribute('aria-pressed', String(!!r.danceSnow));
+    if (r.danceSnowRate && document.activeElement !== $('#dnSnowRate')) $('#dnSnowRate').value = r.danceSnowRate;
+    if (r.danceSnowDepth && document.activeElement !== $('#dnSnowDepth')) $('#dnSnowDepth').value = r.danceSnowDepth;
     $('#dnRig').setAttribute('aria-pressed', String(!!r.danceRig));
     {
       const ph = { lowering: 'coming down', show: 'show', closing: 'closing', raising: 'going up' }[r.danceRigPhase];
@@ -3274,9 +3412,9 @@
     const stageRow = $('#stage');
     if (stageRow) {
       stageRow.classList.toggle('empty', r.danceStage === false);
-      stageRow.title = r.danceStage === false ? 'Nobody is dancing: these need someone on stage (they leave with the last dancer)' : '';
+      stageRow.title = r.danceStage === false ? 'Nobody on the floor: these need dancers or toons on stage (they leave with the last one)' : '';
     }
-    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnBall', 'dnRig', 'dnLasers', 'dnSheets', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
+    for (const id of ['dnConfetti', 'dnBalloons', 'dnBubbles', 'dnParty', 'dnTree', 'dnStringLights', 'dnGifts', 'dnGiftsOpen', 'dnSnowman', 'dnCircusGo', 'dnBall', 'dnRig', 'dnLasers', 'dnSheets', 'dnDrone', 'dnCo2', 'dnCo2Chase', 'dnSparks', 'dnPyro', 'dnPyroChase', 'dnPyroWave']) {
       const b = $('#' + id);
       b.disabled = r.danceStage === false && b.getAttribute('aria-pressed') !== 'true';
     }
@@ -3288,12 +3426,25 @@
     $('#dnLasers').classList.toggle('by-drop', !!r.danceLasersByDrop);
     $('#dnSheets').classList.toggle('by-drop', !!r.danceSheetsByDrop);
     $('#dnBubbles').setAttribute('aria-pressed', String(!!r.danceBubbles));
+    $('#dnTree').setAttribute('aria-pressed', String(!!r.danceTree));
+    $('#dnChristmas').setAttribute('aria-pressed', String(!!(r.danceTree && r.danceStringLights && r.danceGifts &&
+                                                             r.danceSnowman && r.danceWinterHats && r.danceSnow)));
+    $('#dnStringLights').setAttribute('aria-pressed', String(!!r.danceStringLights));
+    $('#dnGifts').setAttribute('aria-pressed', String(!!r.danceGifts));
+    $('#dnSnowman').setAttribute('aria-pressed', String(!!r.danceSnowman));
+    $('#dnToonFlats').setAttribute('aria-pressed', String(!!r.danceToonFlats));
+    showToonEach(r.danceToonFlatNames || [], r.danceToonFlatPerformers || [], r.danceToonFlatOn || []);
+    $('#dnWinterHats').setAttribute('aria-pressed', String(!!r.danceWinterHats));
+    setText($('#dnCircusNow'), r.danceCircusError ? r.danceCircusError : r.danceCircus ? `Now: ${r.danceCircus}` : 'No tricks running');
+    $('#dnCircusNow').classList.toggle('error', !!r.danceCircusError && !r.danceCircus);
+    $('#dnCircusOff').disabled = !r.danceCircus;
+    if (r.danceTreeBulbs && document.activeElement !== $('#dnBulbs')) $('#dnBulbs').value = r.danceTreeBulbs;
     $('#dnLaserDrops').setAttribute('aria-pressed', String(!!r.danceLaserDrops));
     setText($('#dnLaserDrops'), r.danceLaserDropBars > 0 ? `On drops · ${r.danceLaserDropBars} bars` : 'On drops');
     $('#dnPrism').setAttribute('aria-pressed', String(!!r.dancePrism));
     setText($('#dnPrism'), r.dancePrismFiring ? 'Prism · firing' : 'Prism on drops');
     // The settings (drops, the drone's) stay pressable with nobody dancing, dimmed like the rest (Peter 2026-12-06).
-    for (const b of [$('#dnFog'), $('#dnLaserDrops'), $('#dnPrism'), $('#dnDroneSwap'), $('#dnDroneBust'), $('#dnDroneHearts'),
+    for (const b of [$('#dnFog'), $('#dnSnow'), $('#dnSnowClear'), $('#dnLaserDrops'), $('#dnPrism'), $('#dnDroneSwap'), $('#dnDroneBust'), $('#dnDroneHearts'),
                      ...document.querySelectorAll('#dnDropLooks button')])
       b.classList.toggle('dim', r.danceStage === false && b.getAttribute('aria-pressed') !== 'true');
     // The flame looks dim while the flames are off on drops (still pressable).

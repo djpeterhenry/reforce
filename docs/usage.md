@@ -531,7 +531,7 @@ committed in `content/Packages/reforce.Organic.package/`:
 | Oak | a trunk from the bottom into a wide crown, growth surging on the beat, leafing out as it grows (leaves unfurling over a bar, fluttering on the beat, falling at the end), swaying over and back every 4 beats about its base |
 | Neurons | five cells grow dendrites into each other; on every beat one fires, a pulse running out to flash the tips on the next beat, cascading to the neuron it touches; every bar line a lead neuron starts a new wave with a stronger pulse, every phrase line they all fire together and the network rewires (a third of the side branches wither back, new ones grow elsewhere); a drop fires them all hardest. Two phrases long |
 | Kelp Forest | seven stalks rise from the sea floor and wave in the current |
-| Radial Bloom | branches out in every direction from the center, slowly turning, shivering outwards on every beat (harder on the bar line and a drop); buds on the bar line |
+| (Radial Bloom) | not in the slideshow (parentheses), by hand only: branches out in every direction from the center, slowly turning, shivering outwards on every beat (harder on the bar line and a drop); buds on the bar line |
 | Pendulum Wave / (Side) / Ring | a pendulum wave (from above, from the side, on a ring) that lines up again on every phrase line |
 | Pendulum Double | chaotic double pendulums released together on the phrase line, each a hair's breadth apart: they swing as one for the first bars, then fan out around bar 4 into a bloom of arms and tip traces, pushed along on every beat, gathered back over the last bar and released again on the next phrase line; a drop throws them out harder |
 | Spiral Galaxy | phyllotaxis: a seed per 16th note at the golden angle; the galaxy sweeps its angle once per phrase |
@@ -596,13 +596,24 @@ the same style, call and response, face to face) and groups of 3-4 in a horsesho
 time, and they glance at each other.
 
 **Where the controls are** (Peter 2026-12-01): the stage's effects have their own **Stage** row of cards above
-Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up), **Lights & fog**
+Particles, Sprites, Movies, Objects and Dancers: **Party** (Confetti, Balloons, Bubbles, Sweep up; Snow, Clear snow,
+Snowfall (how hard it snows: light, normal, heavy) and Snow depth (Dusting, the first look, or Deep: piled up to the
+dancers' shins, drifts the gusts shift, trenches; saved, `beatset snowdepth dusting|deep`): snow on the dance floor, a
+prototype, docs/dancers-design.md "Snow on the dance floor"), **Winter**
+(prototypes, 2026-12-18: Christmas (all of them at once, with snow), Tree, String lights, Presents, Open them, Snowman, Santa hats, Bulbs; docs/dancers-design.md
+"Winter and Christmas"), **Toons** (2026-12-19: the cartoon's performers as flat cards on the floor, from a local
+cutouts folder, `reforce.Dancer.ToonFlatsDir`, `~/reforce/toon_ref/cutouts`, never in the repo: **All toons** brings
+everyone on or off, `beatset toonflats on | off | NAME,NAME`; the folded **Each toon** has a toggle per cutout, `beatset
+toonflat NAME | -NAME`; `toonflatsize 0.3..3`, `toonflatlight 0..1`; not saved; it needs nobody dancing (the card
+stays bright); docs/dancers-design.md "Flat toon dancers"), **Lights & fog**
 (Mirror ball, Fog, Lighting rig, the spots' color, the rig's truss and beams), **Lasers** (Lasers, Sheets, On drops, Prism on drops, Color), **CO₂ & sparks** (CO₂, Chase, Sparks, CO₂
 on drops, Sparks on drops) and **Drone** (Drone, Swap view, then Follows busts and Looks at hearts side by side). They need someone
 dancing: the row dims while nobody is (a toggle that is on can still be turned off). The **Dancers** card keeps the
 dancers themselves: the QR code, Max dancers, the guests' status, the folded New dancer (a button per style), Start
 next and Clear right under it, the folded Guests' hearts, heart meter, the folded Look
-(the disco floor's lights and vibe too), Mocap moves and Past guests, and who is on stage. Each is described below.
+(the disco floor's lights and vibe too), Mocap moves, the folded **Circus tricks** (a trick menu, Start, Off and what
+runs now; `beatset circus TRICK | off`; moved here from its own Stage card, Peter 2026-12-19) and Past guests, and
+who is on stage. Each is described below.
 
 **Card settings** (saved to settings.json): Disco floor (`reforce.Dancer.Floor`), New dancer: one button per style brings on someone new in that style (there is no library list: Past guests brings back guests). `reforce.Dancer.RandomStyles` (settings.json only: `all`, `none` or e.g. `disco,stomp`) still limits which styles Start next and the slideshow pick; the old names robot / rave / retro / chill read as pop / house / lock / jazz, Floor = reflects the visuals (an
 opaque glossy floor mirroring the visuals as if they were a wall behind it) / see-through (`reforce.Dancer.FloorLook`,

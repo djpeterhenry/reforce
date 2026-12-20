@@ -26,6 +26,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/StageRig.hpp"
+#include "engine/ToonFlats.hpp"
 
 namespace MTL {
 class Device; class Texture; class CommandBuffer; class RenderPipelineState; class DepthStencilState; class Buffer;
@@ -121,6 +122,22 @@ struct DancerStage {
     // Props on the stage drawn like body parts (engine/Party: confetti, balloons; the mirror ball), after the dancers.
     std::vector<engine::dance::BodyPart> props;
     StageFxView fx;
+    // Snow on the dance floor (engine/Snow; docs/dancers-design.md "Snow on the dance floor"): the layer's heights
+    // (engine::snow::kW x kH, stage units, row-major from the back; snowShow 0 or the wrong size: none) and its area
+    // (x0, x1, z0, z1); the falling flakes and kicked-up snow (8 floats each, engine::snow::Snow::sprites); its clock
+    // (the sparkle).
+    std::vector<float> snowField;
+    std::array<float, 4> snowArea{};
+    float snowShow = 0;
+    // Deep snow (engine/Snow::deep): how many times a dusting's depth (0: a dusting, painted on the floor); drawn as a
+    // surface of its own that the dancers' feet sink into.
+    float snowDeep = 0;
+    float snowTime = 0;
+    std::vector<float> snowSprites;
+    // Flat toon dancers (engine/ToonFlats; Peter 2026-12-19, a prototype): the cards to draw (back to front; each its
+    // clip's atlas, DancerPipeline::setFlatAtlas), and how much the visuals light them (0: flat as drawn).
+    std::vector<engine::toonflat::Flat> flats;
+    float flatLight = 0.3f;
     // The camera drone (engine/Drone; docs/dancers-design.md "Camera drone"): its parts (drawn in the stage camera's
     // view, not in its own), and its camera, shown as a picture in picture in the bottom right corner (feed 0: none).
     std::vector<engine::dance::BodyPart> drone;
@@ -171,6 +188,13 @@ public:
     // Color only; with `trackAlpha` (reforce.Syphon.Alpha) the output's alpha also gains how much must stay
     // opaque: the bodies fully, the floor (and its shadows) by its coverage (ScenePipeline::encodeSyphonAlpha).
     bool encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& stage, bool trackAlpha = false);
+    // Flat toon dancers' atlases (engine/ToonFlats): slot = the card's clip. RGBA8 straight alpha, rows top to bottom
+    // (render::ImageRgba8); premultiplied and mipmapped here. Null pixels or a zero size empties the slot.
+    void setFlatAtlas(int slot, int width, int height, const std::uint8_t* rgba);
+    void clearFlatAtlases();
+    int flatAtlases() const { return int(flatAtlas_.size()); }
+    // Cards drawn by the last encode (tests).
+    int lastFlats() const { return lastFlats_; }
     // Parts drawn by the last encode (tests, perf).
     int lastParts() const { return lastParts_; }
     // The camera drone's view (its own size, BGRA8): drawn by the last encode (tests: its picture alone).
@@ -249,6 +273,15 @@ private:
     MTL::RenderPipelineState* pyroOverPso_ = nullptr;
     std::vector<std::pair<float, int>> flameOrder_;
     std::vector<MTL::Buffer*> streakRing_;  // lasers, sparks, dots (engine::stagefx::Streak), per frame
+    // Snow (engine/Snow): the layer's heights (R16F, per frame) and the flakes' sprites (per frame).
+    std::vector<MTL::Texture*> snowRing_;
+    std::vector<MTL::Buffer*> flakeRing_;
+    std::vector<std::uint16_t> snowHalf_;
+    MTL::RenderPipelineState* flakePso_ = nullptr;
+    MTL::RenderPipelineState* flatPso_ = nullptr;
+    MTL::RenderPipelineState* flatReflectPso_ = nullptr;
+    std::vector<MTL::Texture*> flatAtlas_;
+    int lastFlats_ = 0;
     int spotFacets_ = 0, lookFacets_ = 0;
     MTL::RenderPipelineState* wallPso_ = nullptr;
     MTL::RenderPipelineState* beamPso_ = nullptr;
@@ -261,6 +294,7 @@ private:
     MTL::DepthStencilState* depthTest_ = nullptr;
     MTL::RenderPipelineState* lightPso_ = nullptr;
     MTL::RenderPipelineState* floorPso_ = nullptr;
+    MTL::RenderPipelineState* snowSurfPso_ = nullptr;  // deep snow's surface (snow_vs, snow_fs)
     MTL::RenderPipelineState* bodyPso_ = nullptr;
     MTL::RenderPipelineState* reflectPso_ = nullptr;
     MTL::RenderPipelineState* outlinePso_ = nullptr;

@@ -1904,3 +1904,91 @@ TEST_CASE("dancers: mingle with a keep-out corner keeps everyone out of it, spre
         if (n >= 5) CHECK(minSpread > 0.5f * float(cam.halfWidth));  // still spread out, not one clump
     }
 }
+
+TEST_CASE("dancers: walk round the things standing on the floor (the flat toons), never through them") {
+    using namespace reforce::engine;
+    // A dancer sent across the floor, straight through where a toon stands; then a toon popping up on top of one.
+    const std::vector<FloorThing> things{{0.0f, 0.0f, 0.3f}};
+    DancerRun run(generateDancer(Style::Pop, std::uint32_t(3)), 7, 0.0, 0.0, 0.0);
+    run.setSlot(-1.4f, 0.02f);
+    double t = 0;
+    for (int i = 0; i < 120; ++i, t += 1.0 / 60) run.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+    float closest = 1e9f;
+    for (int i = 0; i < 60 * 8; ++i, t += 1.0 / 60) {
+        std::vector<DancerRun*> crowd{&run};
+        steerAround(crowd, things);
+        run.setSlot(1.4f, 0.02f);
+        run.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+        pushOutOf(crowd, things, 1.0 / 60);
+        closest = std::min(closest, std::hypot(run.x(), run.z()));
+    }
+    MESSAGE("walking past a toon: closest " << closest);
+    CHECK(closest > 0.3f);       // round it, not through
+    CHECK(run.x() > 1.0f);       // and on to where it was going
+    // A toon pops up where someone stands: they walk off it (no jump), within a second or so.
+    DancerRun b(generateDancer(Style::Pop, std::uint32_t(4)), 8, 0.0, 0.0, 0.0);
+    b.setSlot(0.05f, 0.0f);
+    for (int i = 0; i < 120; ++i, t += 1.0 / 60) b.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+    float prevX = b.x(), prevZ = b.z(), maxStep = 0;
+    for (int i = 0; i < 90; ++i, t += 1.0 / 60) {
+        std::vector<DancerRun*> crowd{&b};
+        steerAround(crowd, things);
+        b.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+        pushOutOf(crowd, things, 1.0 / 60);
+        maxStep = std::max(maxStep, std::hypot(b.x() - prevX, b.z() - prevZ));
+        prevX = b.x(), prevZ = b.z();
+    }
+    CHECK(std::hypot(b.x(), b.z()) >= 0.3f + 0.6f * kBodyRadius - 0.01f);
+    CHECK(maxStep < 0.05f);
+}
+
+TEST_CASE("dancers: round a wide flat toon (a strip as wide as its drawing), not through its ends") {
+    using namespace reforce::engine;
+    // A card 1.6 wide (the piano) across the way at z 0, from x -0.8 to 0.8; a dancer walks from the front to the back
+    // through its right half. Then one standing in it walks out off the nearer face.
+    const std::vector<FloorThing> things{{0.0f, 0.0f, 0.15f, 0.8f}};
+    auto clearance = [&](float x, float z) { return std::hypot(x - std::clamp(x, -0.8f, 0.8f), z); };
+    DancerRun run(generateDancer(Style::Pop, std::uint32_t(5)), 9, 0.0, 0.0, 0.0);
+    run.setSlot(0.5f, 1.2f);
+    double t = 0;
+    for (int i = 0; i < 120; ++i, t += 1.0 / 60) run.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+    float closest = 1e9f;
+    for (int i = 0; i < 60 * 10; ++i, t += 1.0 / 60) {
+        std::vector<DancerRun*> crowd{&run};
+        steerAround(crowd, things);
+        run.setSlot(0.5f, -1.2f);
+        run.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+        pushOutOf(crowd, things, 1.0 / 60);
+        closest = std::min(closest, clearance(run.bodyX(), run.bodyZ()));
+    }
+    MESSAGE("past a wide toon: closest body " << closest << ", ends at " << run.x() << ", " << run.z());
+    CHECK(closest > 0.15f + 0.5f * kBodyRadius);
+    CHECK(run.z() < -0.5f);  // round the end and on behind it
+    DancerRun b(generateDancer(Style::Pop, std::uint32_t(6)), 10, 0.0, 0.0, 0.0);
+    b.setSlot(-0.6f, 0.05f);
+    for (int i = 0; i < 120; ++i, t += 1.0 / 60) b.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+    for (int i = 0; i < 90; ++i, t += 1.0 / 60) {
+        std::vector<DancerRun*> crowd{&b};
+        steerAround(crowd, things);
+        b.step(t, 1.0 / 60, grooveAt(t * 2), 1.0f);
+        pushOutOf(crowd, things, 1.0 / 60);
+    }
+    CHECK(clearance(b.x(), b.z()) >= 0.15f + 0.6f * kBodyRadius - 0.01f);
+    CHECK(b.z() > 0.0f);  // out the front, the nearer face
+}
+
+TEST_CASE("dancers: the floor the things on it take (the camera pulls back by it)") {
+    using namespace reforce::engine;
+    const StageCamera cam = stageCamera(16.0 / 9.0);
+    CHECK(floorTaken(cam, {}) == 0.0f);
+    // Off the floor (behind its back): nothing taken.
+    CHECK(floorTaken(cam, {{0.0f, cam.floorBack - 2.0f, 0.2f, 0.8f}}) == 0.0f);
+    // A wide card across the middle takes more than a narrow one, and a few of them some of it, never all.
+    const float mid = 0.5f * (cam.floorBack + kFloorZMax);
+    const float narrow = floorTaken(cam, {{0.0f, mid, 0.2f, 0.1f}});
+    const float wide = floorTaken(cam, {{0.0f, mid, 0.2f, 0.8f}});
+    MESSAGE("narrow " << narrow << ", wide " << wide);
+    CHECK(narrow > 0.02f);
+    CHECK(wide > narrow * 2);
+    CHECK(wide < 0.5f);
+}

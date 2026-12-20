@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "engine/DancerRig.hpp"
@@ -51,7 +52,11 @@ struct Stage {
     float wallZ = -2.0f;
     float floorFront = 0.6f;
     float floorHalfWidth = 2.1f;
+    float floorHalfWidthMax = 0;  // floorHalfWidth with the camera pulled back all the way (0: as floorHalfWidth)
     float ceilingWall = 2.4f;  // the world height of the frame's top edge over the wall (it is a straight line in z)
+    // The whole floor is seen, not only the frame's view (the drone is up, Peter 2026-12-19: "also consider the stage
+    // as seen by the drone"): snow falls over all of it.
+    bool wide = false;
     float halfWidthAt(float z) const;
     float floorHalfWidthAt(float z) const { return std::min(halfWidthAt(z), floorHalfWidth); }
     float ceilingAt(float z) const;
@@ -85,6 +90,7 @@ struct Balloon {
     // A gust carrying it back on the floor after it was kicked off (the breeze): seconds left (<= 0: none), seconds
     // into it, its direction on the floor (x, z).
     float gust = 0, gustAge = 0, gustX = 0, gustZ = 0;
+    float snow = 0;          // snow settled on top (0..1; engine/Snow, Party::setSnow)
 };
 
 class Party {
@@ -109,6 +115,11 @@ public:
     // Air blown down from `from` (the camera drone's downwash; after step), `strength` 0..1: balloons and confetti in
     // the air in the cone under it are pushed down and out, confetti lying under it is lifted now and then.
     void blow(dance::V3 from, float strength, double dt);
+    // Snow settling on the balloons (engine/Snow::settling: the share of a full cap a second; < 0 melting; 0 none): a cap on top
+    // of each one that builds up while it lies still, falls off as it rolls, spins or is knocked about.
+    void setSnow(float rate) { snowRate_ = rate; }
+    // What the balloons rest on: the floor (null: y = 0) or the top of deep snow on it (engine/Snow::groundAt).
+    void setGround(std::function<float(float, float)> ground) { ground_ = std::move(ground); }
 
     // Appends what to draw (stage parts, the stage pass) and the balloons' floor shadows (x, z, radius, strength).
     void parts(std::vector<dance::BodyPart>& out) const;
@@ -155,6 +166,9 @@ private:
     std::int64_t kicks_ = 0, hits_ = 0, blown_ = 0, gusts_ = 0, rigHits_ = 0;
     const stagefx::RigCollider* rig_ = nullptr;
     double breezeTime_ = 0;
+    float snowRate_ = 0;
+    std::function<float(float, float)> ground_;
+    float groundAt(float x, float z) const { return ground_ ? ground_(x, z) : 0.0f; }
     // The breeze's swirls (seeded): plane waves of a stream function, each a direction (cos, sin), a wavenumber, a
     // speed (rad / s) and a phase.
     static constexpr int kBreezeWaves = 7;

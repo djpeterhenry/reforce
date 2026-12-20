@@ -471,7 +471,9 @@ button.dn-vip.dn-way { border-style: dashed; }
 /* The Stage row (the stage's effects, above the extra layers; Peter 2026-12-01): dimmed while nobody is dancing. */
 .stagefx .stagecard { gap: 8px; }
 .stagefx .stagecard h3 { margin: 0; }
-.stagefx.empty .stagecard { opacity: .45; }
+.stagefx.empty .stagecard:not(.nodancers) { opacity: .45; }  /* (Toons need nobody dancing) */
+.stagefx .dn-note, .dance .dn-note { margin: 0; font-size: 12px; color: var(--faint); }
+.stagefx .dn-note.error, .dance .dn-note.error { color: var(--bad); }
 .stagefx { margin-bottom: 14px; }
 .field.compact.dn-pick span { flex: 0 0 3.4em; }
 .field.compact.dn-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
@@ -594,3 +596,7 @@ select.mini.dn-bottle { font-size: 11px; padding: 1px 4px; line-height: 1.5; bor
 .milk-card .vsettings.md-show { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .milk-card .vsettings.md-show input[type=range] { width: 100%; min-width: 0; }
 .milk-card .mdb-list { max-height: min(52vh, 460px); }
+/* The Toons card's Each toon: a performer with more than one loop (the dog) has a loop picker beside its toggle. */
+.toon-cell { display: flex; gap: 4px; grid-column: 1 / -1; }
+.toon-cell > button { flex: 1 1 auto; }
+.toon-cell > select.toon-loop { flex: 0 1 auto; min-width: 0; font-size: .85em; }

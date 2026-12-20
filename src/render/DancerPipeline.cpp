@@ -14,6 +14,7 @@
 #include "engine/Perf.hpp"
 #include "render/GpuPoison.hpp"
 #include "render/ShaderCompiler.hpp"
+#include "engine/Snow.hpp"
 
 namespace reforce::render {
 namespace {
@@ -71,6 +72,8 @@ struct StageU {
     float4 room;             // the room's front z, the VIP carpet's side x, back z, shown (0: none)
     float4 smoke;            // the CO2 smoke full-size pixels per smoke pixel (x, y), the smoke
                              // view's share of its texture (x, y); 0: none
+    float4 snowA;            // snow on the floor: shown (0: none), clock (s), deep (x a dusting's depth; 0: a dusting), deep surface drawn
+    float4 snowG;            // the snow layer's area: x0, x1, z0, z1
     float4 shadows[160];     // x, z, radius, strength (kMaxShadows)
 };
 
@@ -93,6 +96,16 @@ struct BodyOut {
 static float3 capsuleLocal(CapV v, Inst I, thread float3& nl) {
     const float r = mix(I.geo.y, I.geo.z, v.end);
     const float3 d = float3(v.dir);
+    if (int(I.c0.w + 0.5f) == 5) {
+        // A rounded box (Material::Box, engine/Winter's presents): the unit sphere pushed out to a superellipsoid
+        // |x|^6 + |y|^6 + |z|^6 = 1 (flat faces, rounded edges), its normal the gradient.
+        const float3 a = abs(d);
+        const float3 a6 = a * a * a * a * a * a;
+        const float3 q = d / pow(a6.x + a6.y + a6.z, 1.0f / 6.0f);
+        const float3 aq = abs(q);
+        nl = normalize(sign(q) * aq * aq * aq * aq * aq + float3(1e-6f));
+        return q * r;
+    }
     if (abs(d.y) < 1e-4f) nl = normalize(float3(d.x, (I.geo.y - I.geo.z) / max(I.geo.x, 1e-4f), d.z));
     else nl = d;
     return float3(d.x * r, v.end * I.geo.x + d.y * r, d.z * r);
@@ -729,6 +742,15 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         n = normalize(mix(-n, normalize(U.eye.xyz - in.world), 0.7f));
         albedo *= 0.85f;
     }
+    if (fabric == 8 && !front) {
+        // Snow cut open (a cap on a head or a balloon, seen past its rim): its inside shaded as packed snow.
+        n = normalize(mix(-n, normalize(U.eye.xyz - in.world), 0.7f));
+    }
+    if (material == 5 && !front) {
+        // An open present's inside (seen through its clip): the walls' far sides, in shadow.
+        n = -n;
+        albedo *= 0.45f;
+    }
     if (material == 1) albedo = drawFace(albedo, normalize(in.local), I);
     HairLook hair{1.0f, 0.5f, float3(0.0f)};
     if (material == 4) {
@@ -827,6 +849,16 @@ static StageOut shadeBody(BodyOut in, bool front, const device Inst* inst, const
         const float3 L2 = normalize(float3(0.55f, 0.35f, 0.75f));
         col = albedo * litSoft * 0.9f + glow + (pow(nh, 160.0f) * 1.6f + pow(nh, 18.0f) * 0.12f) * tint +
               pow(saturate(dot(Rr, L2)), 60.0f) * 0.35f * tint;
+    } else if (fabric == 8) {
+        // Snow (engine/Winter's snowman, the tree skirt's trim): soft white, a cool blue in the shade, glitter: tiny
+        // facets catching the light, each on its own half beat.
+        col = albedo * mix(lit * float3(0.86f, 0.92f, 1.04f), lit, toon);
+        const float3 cp = in.local / max(0.0065f * I.ink.w / 0.05f, 1e-4f);
+        const float3 cell = floor(cp);
+        const float hsh = hash21(cell.xy + cell.z * 7.13f);
+        const float tw = fract(hsh * 13.7f + floor(beat * 2.0f) * 0.618f);
+        const float dot0 = 1.0f - smoothstep(0.12f, 0.45f, length(fract(cp) - 0.5f));
+        col += step(0.9f, tw) * dot0 * (0.55f + 0.7f * pulse) * float3(1.0f, 1.0f, 1.06f) * saturate(dot(n, V) * 1.5f);
     } else if (fabric == 3) {
         // Velvet: darker where it faces you, a soft sheen in its own color at the edges.
         const float sheen = pow(1.0f - saturate(dot(n, V)), 1.6f);
@@ -1009,6 +1041,13 @@ static float vibeLight(int v, float2 cell, float beat, float seed, constant Stag
     }
 }
 
+// ---- value noise (the snow's surface)
+static float vnoise(float2 p) {
+    const float2 i = floor(p), f = p - i;
+    const float2 u = f * f * (3.0f - 2.0f * f);
+    return mix(mix(hash21(i), hash21(i + float2(1, 0)), u.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), u.x), u.y);
+}
+
 // A tile's light at floor point xz: its color (rgb) and how lit it is (a).
 // The VIP's carpet over the floor at xz (0..1, antialiased over `aa`; 0 without one): inside the ropes, as far as it
 // has rolled out (engine/Vip; StageU.room.yzw).
@@ -1052,18 +1091,99 @@ static float4 floorTile(float2 xz, constant StageU& U, texture2d<float> light) {
     return float4(tc, lit);
 }
 
-fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
-                         constant RigU& R [[buffer(3)]], const device float* rsh [[buffer(4)]],
-                         texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
-                         texture2d<float> dancers [[texture(2)]]) {
+// ---- snow on the dance floor (engine/Snow; docs/dancers-design.md "Snow on the dance floor")
+// The layer's height at a floor point (stage units; 0 outside its area).
+static float snowAt(texture2d<float> st, float2 xz, constant StageU& U) {
+    constexpr sampler ls(filter::linear, address::clamp_to_zero);
+    const float2 uv = (xz - float2(U.snowG.x, U.snowG.z)) / float2(U.snowG.y - U.snowG.x, U.snowG.w - U.snowG.z);
+    return st.sample(ls, uv).r;
+}
+// The snow's color over the floor at P, and how much of the floor it covers there (cov). Soft white, shaded by the
+// layer's slopes (footprints, ridges) from a key light up front on the left; darker and bluer down in hollows; lit by
+// the visuals (the wall of visuals behind it, blurred) as much as Lighting says; thin snow lets the lit tiles glow
+// through, and they light it from below; crystals glint.
+static float3 snowFloor(float2 xz, float3 P, float3 tc, float lit, texture2d<float> light, texture2d<float> st,
+                        constant StageU& U, thread float& cov) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float2 cell = float2(U.snowG.y - U.snowG.x, U.snowG.w - U.snowG.z) / float2(st.get_width(), st.get_height());
+    const float h = snowAt(st, xz, U);
+    cov = smoothstep(0.0015f, 0.009f, h);
+    if (cov <= 0.0f) return float3(0.0f);
+    const float2 fw = fwidth(xz);
+    const float px = max(fw.x, fw.y);  // stage units a pixel here
+    // Slopes from the layer, and a fine grain on top (gone where it is finer than the pixels).
+    float hx = (snowAt(st, xz + float2(cell.x, 0.0f), U) - snowAt(st, xz - float2(cell.x, 0.0f), U)) / (2.0f * cell.x);
+    float hz = (snowAt(st, xz + float2(0.0f, cell.y), U) - snowAt(st, xz - float2(0.0f, cell.y), U)) / (2.0f * cell.y);
+    const float grain = (1.0f - smoothstep(0.004f, 0.01f, px)) * 0.5f * smoothstep(0.003f, 0.012f, h);
+    {
+        // Soft swells a hand or two across (fresh snow is never flat), where it is deep enough to have them.
+        const float2 q = xz * 5.0f + float2(0.0f, 3.7f);
+        const float n0 = vnoise(q), nx = vnoise(q + float2(0.1f, 0.0f)), nz = vnoise(q + float2(0.0f, 0.1f));
+        const float deep = smoothstep(0.006f, 0.02f, h);
+        hx += (nx - n0) * 1.4f * deep;
+        hz += (nz - n0) * 1.4f * deep;
+    }
+    {
+        const float2 q = xz * 55.0f;
+        const float n0 = vnoise(q), nx = vnoise(q + float2(0.25f, 0.0f)), nz = vnoise(q + float2(0.0f, 0.25f));
+        hx += (nx - n0) * 4.0f * grain;
+        hz += (nz - n0) * 4.0f * grain;
+    }
+    // (Deep: the surface's own slopes, steep enough as they are.)
+    const float tilt = U.snowA.z > 0.0f ? 1.0f : 1.3f;
+    const float3 n = normalize(float3(-hx * tilt, 1.0f, -hz * tilt));
+    const float3 key = normalize(float3(-0.45f, 0.8f, 0.5f));
+    const float wrap = saturate((dot(n, key) + 0.3f) / 1.3f);
+    // Hollows: lower than round about (inside a footprint, along a trail, the foot of a ridge).
+    const float2 r = cell * 3.5f;
+    const float around = 0.25f * (snowAt(st, xz + float2(r.x, 0.0f), U) + snowAt(st, xz - float2(r.x, 0.0f), U) +
+                                  snowAt(st, xz + float2(0.0f, r.y), U) + snowAt(st, xz - float2(0.0f, r.y), U));
+    const float cav = saturate((around - h) * 40.0f / max(1.0f, 0.6f * U.snowA.z));
+    // The visuals' light on it: the wall of visuals behind it, much blurred (and their overall color).
+    const float3 wallP = float3(P.x * 0.85f, 1.1f, U.floor2.y);
+    const float3 vis = 0.7f * light.sample(smp, saturate(frameUV(wallP, U)), level(5.5f)).rgb +
+                       0.3f * light.sample(smp, float2(0.5f), level(8.0f)).rgb;
+    const float lighting = U.viewport.w;
+    const float3 studio = float3(0.9f, 0.93f, 1.0f) * (0.38f + 0.6f * wrap);
+    const float3 visL = (0.22f + 1.5f * vis) * (0.5f + 0.5f * wrap);
+    float3 c = mix(studio, visL, lighting * 0.65f);
+    c *= mix(float3(1.0f), float3(0.55f, 0.66f, 0.88f), cav * 0.85f);
+    // Thin snow: the lit tiles glow through it (and light it from below a little where it is thick).
+    const float thin = exp(-h / 0.007f);
+    c += tc * lit * (0.06f + 0.8f * thin);
+    // Crystals glinting: a few cells in a fine grid each twinkling on its own clock, brighter in bright light.
+    {
+        const float2 g = xz * 70.0f;
+        const float2 gi = floor(g);
+        const float s = hash21(gi + 17.3f);
+        if (s > 0.93f) {
+            const float2 o = float2(hash21(gi + 3.1f), hash21(gi + 7.7f)) * 0.6f + 0.2f;
+            const float d = length(g - gi - o) * 70.0f / max(px * 70.0f, 1.0f);
+            const float spot = exp(-d * d * 1.5f);
+            const float tw = pow(saturate(sin(U.snowA.y * (1.5f + 2.5f * s) + s * 91.0f)), 16.0f);
+            c += (0.8f + 1.2f * vis) * spot * tw * smoothstep(0.004f, 0.012f, h) * 1.4f;
+        }
+    }
+    // Bright, but easing off towards white instead of clipping (its strongest channel past .8; the hue kept).
+    c *= 1.25f;
+    const float m = max(c.r, max(c.g, c.b));
+    if (m > 0.8f) c *= (0.8f + 0.2f * (1.0f - exp(-(m - 0.8f) / 0.2f))) / m;
+    return c;
+}
+
+// The floor at xz, `y` up (0: the floor; deep snow's surface over it: the same shading at its height, so where the
+// snow is gone the two are one), at the pixel fragPos.
+static StageOut floorShade(float2 xzIn, float yIn, float4 fragPos, constant StageU& U, constant RigU& R,
+                           const device float* rsh, texture2d<float> light, texture2d<float> frame,
+                           texture2d<float> dancers, texture2d<float> snow) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     // The dancers' reflection (body_reflect_fs, premultiplied), blended into the floor's surface once.
     float4 dref = float4(0.0f);
     if (U.floor2.z > 0.0f) {
         constexpr sampler rs(filter::linear, address::clamp_to_edge);
-        dref = dancers.sample(rs, in.position.xy / U.viewport.xy);
+        dref = dancers.sample(rs, fragPos.xy / U.viewport.xy);
     }
-    const float2 xz = in.xz;
+    const float2 xz = xzIn;
     const float tile = 0.5f;
     const float2 f = fract(xz / tile);
     const float grout = min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y));
@@ -1076,7 +1196,7 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     // mirror image below it) and meets the wall at z = wallZ; what the camera sees at that point of the wall is
     // what the floor shows there.
     const float3 E = U.eye.xyz;
-    const float3 P = float3(xz.x, 0.0f, xz.y);
+    const float3 P = float3(xz.x, yIn, xz.y);
     const float3 Em = float3(E.x, -E.y, E.z);
     const float3 dr = P - Em;
     const float wallZ = U.floor2.y;
@@ -1129,6 +1249,14 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         }
     }
     col = col * (1.0f - dref.a * (1.0f - vip)) + dref.rgb * (1.0f - vip);
+    // Snow lying on the floor (engine/Snow): over the tiles, the reflections and the carpet; cleared where the dancers
+    // walked it away.
+    float snowCov = 0.0f;
+    if (U.snowA.x > 0.0f) {
+        const float3 sc = snowFloor(xz, P, tc, lit, light, snow, U, snowCov);
+        // (A soft sheen of the wall of visuals on it, at grazing angles.)
+        col = mix(col, sc + refl * reflW * 0.12f, snowCov);
+    }
     // The spark fountains' warm pools.
     if (U.lightsN.x > 0.5f) col += sparkLight(P, float3(0.0f, 1.0f, 0.0f), U) * 0.7f;
     // The flames mirrored in the glossy floor (not the carpet): each flame's light (the far-reaching ones) as a column
@@ -1163,7 +1291,7 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
         const float3 V = normalize(E - P);
         col += rigLight(R, rsh, P, float3(0.0f, 1.0f, 0.0f), V, 30.0f, sp) * 0.55f + sp * 0.35f * (1.0f - vip);
     }
-    col *= mix(0.45f, 1.0f, mix(g, 1.0f, vip));  // (the carpet covers the grout)
+    col *= mix(0.45f, 1.0f, mix(g, 1.0f, max(vip, snowCov)));  // (the carpet and the snow cover the grout)
     // The floor runs into the wall of visuals and stops there, on a tile line (Peter 2026-11-28: as though the visuals
     // were a wall standing on it; it used to fade out over the last tile): a hard edge, antialiased, and a little
     // darker in the last bit of floor, where the wall shades it.
@@ -1184,6 +1312,51 @@ fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer
     s *= U.floorP.y;
     const float alpha = max(a, s * 0.55f);
     return StageOut{float4(col * a * (1.0f - 0.8f * s), alpha), alpha, kFarDist};
+}
+
+fragment StageOut floor_fs(FloorOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                         constant RigU& R [[buffer(3)]], const device float* rsh [[buffer(4)]],
+                         texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
+                         texture2d<float> dancers [[texture(2)]], texture2d<float> snow [[texture(3)]]) {
+    // Deep snow: its own surface (snow_vs) draws the floor over the snow's area, at the snow's height.
+    if (U.snowA.w > 0.0f && in.xz.x > U.snowG.x && in.xz.x < U.snowG.y && in.xz.y > U.snowG.z && in.xz.y < U.snowG.w)
+        discard_fragment();
+    return floorShade(in.xz, 0.0f, in.position, U, R, rsh, light, frame, dancers, snow);
+}
+
+// ---- deep snow (engine/Snow deep): the layer as a surface over the floor, a vertex at every other corner of its
+// cells (the mean of the four cells round it; 0 along the area's edge, so it comes down to the floor there; quads 2 x 2
+// cells, 3 cm: smaller ones cost twice as much for little more, the shading has the layer's every cell anyway), drawn
+// with depth so the dancers' feet sink into it and its drifts stand in front of what is behind them.
+constant uint kSnowQuad = 2u;
+struct SnowSurfOut { float4 position [[position]]; float2 xz; float y; };
+
+vertex SnowSurfOut snow_vs(uint vid [[vertex_id]], constant StageU& U [[buffer(2)]], texture2d<float> st [[texture(0)]]) {
+    const uint w = st.get_width(), h = st.get_height();
+    const uint qw = w / kSnowQuad, qh = h / kSnowQuad;
+    const uint cell = vid / 6u, corner = vid % 6u;
+    const uint2 c = uint2(cell % qw, qh - 1u - cell / qw);  // (front rows first: what they hide is never shaded)
+    const uint2 o[6] = {uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(1, 0), uint2(1, 1), uint2(0, 1)};
+    const uint2 k = (c + o[corner]) * kSnowQuad;
+    const float2 uv = float2(k) / float2(w, h);
+    float y = 0.0f;
+    if (k.x > 0u && k.y > 0u && k.x < w && k.y < h) {
+        constexpr sampler ls(filter::linear, address::clamp_to_edge);
+        y = st.sample(ls, uv, level(0.0f)).r;
+    }
+    const float2 xz = float2(mix(U.snowG.x, U.snowG.y, uv.x), mix(U.snowG.z, U.snowG.w, uv.y));
+    SnowSurfOut out;
+    out.position = U.viewProj * float4(xz.x, y, xz.y, 1.0f);
+    out.xz = xz;
+    out.y = y;
+    return out;
+}
+
+fragment StageOut snow_fs(SnowSurfOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                          constant RigU& R [[buffer(3)]], const device float* rsh [[buffer(4)]],
+                          texture2d<float> light [[texture(0)]], texture2d<float> frame [[texture(1)]],
+                          texture2d<float> dancers [[texture(2)]], texture2d<float> snow [[texture(3)]]) {
+    return floorShade(in.xz, in.y, in.position, U, R, rsh, light, frame, dancers, snow);
 }
 
 // ---- light texture and composite
@@ -1383,6 +1556,117 @@ fragment StageOut glint_fs(GlintOut in [[stage_in]], constant StageU& U [[buffer
     const float core = exp(-dot(q, q) * 30.0f);
     const float star = exp(-abs(q.y) * 70.0f) * (1.0f - abs(q.x)) + exp(-abs(q.x) * 70.0f) * (1.0f - abs(q.y));
     return StageOut{float4(in.color * (core * 1.6f + star) * U.ballW.w, 0.0f), 0.0f, 0.0f};
+}
+
+// ---- snowflakes and kicked-up snow (engine/Snow): a soft round sprite each facing the camera, stretched along its
+// motion over a 60th of a second, lit by the visuals behind it (or the studio light), in the stage pass (behind and in
+// front of the dancers by their depth).
+struct FlakeOut { float4 position [[position]]; float2 q; float3 color; float alpha; float stretch; };
+
+vertex FlakeOut flake_vs(uint vid [[vertex_id]], uint iid [[instance_id]], constant StageU& U [[buffer(2)]],
+                         const device float4* F [[buffer(3)]], texture2d<float> light [[texture(0)]]) {
+    FlakeOut o;
+    o.position = float4(0.0f, 0.0f, 2.0f, 1.0f);
+    o.q = float2(0.0f);
+    o.color = float3(0.0f);
+    o.alpha = 0.0f;
+    o.stretch = 0.0f;
+    const float4 a = F[iid * 2], b = F[iid * 2 + 1];
+    const float3 P = a.xyz;
+    const bool dust = a.w < 0.0f;
+    const float4 c = U.viewProj * float4(P, 1.0f);
+    if (c.w < 0.2f) return o;
+    const float ppu = U.eye.w * U.viewport.y * 0.5f / c.w;  // pixels a stage unit at its distance
+    float rpx = 0.5f * abs(a.w) * ppu;
+    float alpha = b.w * (dust ? 0.8f : 0.92f);
+    const float minR = 1.1f * U.viewport.y / 1080.0f + 0.6f;  // (tiny ones bigger and fainter: no shimmer)
+    if (rpx < minR) {
+        alpha *= (rpx / minR) * (rpx / minR);
+        rpx = minR;
+    }
+    const float4 c2 = U.viewProj * float4(P + b.xyz * (1.0f / 60.0f), 1.0f);
+    const float2 sv = (c2.xy / max(c2.w, 1e-3f) - c.xy / c.w) * U.viewport.xy * 0.5f;
+    const float sl = min(length(sv), 40.0f);
+    const float2 ax = sl > 0.3f ? sv / max(length(sv), 1e-4f) : float2(0.0f, 1.0f);
+    const float2 ay = float2(-ax.y, ax.x);
+    const float2 corner = float2((vid & 1u) != 0u ? 1.0f : -1.0f, (vid & 2u) != 0u ? 1.0f : -1.0f);
+    const float ext = rpx + 0.5f * sl;
+    const float2 off = ax * corner.x * ext + ay * corner.y * rpx;
+    o.position = c + float4(off / (U.viewport.xy * 0.5f) * c.w, 0.0f, 0.0f);
+    o.q = float2(corner.x * ext / rpx, corner.y);
+    o.stretch = 0.5f * sl / rpx;
+    o.alpha = alpha / (1.0f + 0.6f * o.stretch);
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float3 vis = light.sample(smp, saturate(frameUV(P, U)), level(4.0f)).rgb;
+    // (White first: a flake tinted like the visuals behind it vanishes into them.)
+    o.color = mix(float3(0.96f, 0.97f, 1.0f), 0.6f + 0.8f * vis, U.viewport.w * 0.25f) * (dust ? 0.94f : 1.0f);
+    return o;
+}
+
+fragment StageOut flake_fs(FlakeOut in [[stage_in]]) {
+    const float qx = max(abs(in.q.x) - in.stretch, 0.0f);
+    const float d = length(float2(qx, in.q.y));
+    const float a = (1.0f - smoothstep(0.25f, 1.0f, d)) * in.alpha;
+    return StageOut{float4(min(in.color, float3(1.0f)) * a, a), a * 0.7f, 0.0f};
+}
+
+// ---- flat toon dancers (engine/ToonFlats; Peter 2026-12-19, a prototype): a cartoon cutout on an upright card
+// standing on its feet, turned round its upright axis to face the eye, its edges by alpha to coverage (depth written:
+// sorted with the 3D dancers by the depth buffer). A little light from the visuals (FlatU misc.y); mirrored under
+// the floor for the reflection.
+struct FlatU {
+    float4 feet;  // xyz, alpha
+    float4 size;  // width, height, anchor x, anchor y (fractions from the top left)
+    float4 uv;    // u0, v0, u1, v1
+    float4 misc;  // mirror (1), light from the visuals (0..1), -, -
+    float4 face;  // xyz: the eye the card turns to (the stage camera's, in the drone's view too)
+};
+struct FlatOut { float4 position [[position]]; float3 world; float2 uv; float3 tint; };
+
+vertex FlatOut flat_vs(uint vid [[vertex_id]], constant StageU& U [[buffer(2)]], constant FlatU& F [[buffer(3)]],
+                       constant float& mirrorY [[buffer(4)]], texture2d<float> light [[texture(0)]]) {
+    const float2 c = float2(float(vid & 1u), float((vid >> 1) & 1u));  // 0..1 from the top left
+    const float3 feet = F.feet.xyz;
+    float3 d = F.face.xyz - feet;
+    d.y = 0.0f;
+    const float dl = length(d);
+    const float3 right = dl > 1e-4f ? float3(d.z, 0.0f, -d.x) / dl : float3(1.0f, 0.0f, 0.0f);
+    const float x = (c.x - F.size.z) * F.size.x;
+    const float y = (F.size.w - c.y) * F.size.y;
+    float3 w = feet + right * x + float3(0.0f, y, 0.0f);
+    FlatOut o;
+    o.world = w;
+    w.y *= mirrorY;
+    o.position = U.viewProj * float4(w, 1.0f);
+    const float u = F.misc.x > 0.5f ? 1.0f - c.x : c.x;
+    o.uv = float2(mix(F.uv.x, F.uv.z, u), mix(F.uv.y, F.uv.w, c.y));
+    // The visuals' light round the card's middle (blurry), a little of it: the flat look kept.
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float3 mid = feet + float3(0.0f, 0.5f * F.size.y, 0.0f);
+    const float3 vis = light.sample(smp, saturate(frameUV(mid, U)), level(5.0f)).rgb;
+    o.tint = mix(float3(1.0f), 0.62f + 0.75f * vis, F.misc.y * U.viewport.w);
+    return o;
+}
+
+fragment StageOut flat_fs(FlatOut in [[stage_in]], constant StageU& U [[buffer(1)]], constant FlatU& F [[buffer(3)]],
+                          texture2d<float> atlas [[texture(0)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
+    const float4 t = atlas.sample(smp, in.uv);  // premultiplied
+    const float a = t.a * F.feet.w;
+    if (a < max(0.02f, F.misc.z)) discard_fragment();
+    const float3 rgb = t.rgb / max(t.a, 1e-3f) * in.tint;
+    // (Alpha to coverage, no blending: the color straight, its alpha the samples covered.)
+    return StageOut{float4(min(rgb, float3(1.0f)), a), a, length(in.world - U.eye.xyz)};
+}
+
+fragment float4 flat_reflect_fs(FlatOut in [[stage_in]], constant StageU& U [[buffer(1)]],
+                                constant FlatU& F [[buffer(3)]], texture2d<float> atlas [[texture(0)]]) {
+    if (in.world.y < 0.0f) discard_fragment();  // (what hangs below the feet would mirror above the floor)
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    const float4 t = atlas.sample(smp, in.uv);
+    if (t.a * F.feet.w < 0.5f) discard_fragment();
+    const float k = U.floor2.z * exp(-2.4f * in.world.y);
+    return float4(t.rgb / max(t.a, 1e-3f) * in.tint * 0.85f * k, k);  // premultiplied
 }
 
 // ---- low fog and CO2: raymarched per pixel after the stage pass and laid over it
@@ -2714,6 +2998,8 @@ struct StageU {
     float view[4];
     float room[4];
     float smoke[4];
+    float snowA[4];
+    float snowG[4];
     float shadows[kMaxShadows][4];
 };
 static_assert(sizeof(StageU) <= 4096, "StageU goes in with setBytes (4 KB at most)");
@@ -2775,7 +3061,7 @@ CapMesh capsuleMesh(int segments = 32, int rings = 12, int bandRings = 0) {
 MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const char* vsName, const char* fsName,
                                   int samples, bool depth, bool blend, const char* label, int stage = 0,
                                   MTL::ColorWriteMask mask = MTL::ColorWriteMaskAll, bool dist = true,
-                                  bool screen = false) {
+                                  bool screen = false, bool alphaToCoverage = false) {
     MTL::Function* vs = loadFunction(lib, vsName);
     MTL::Function* fs = loadFunction(lib, fsName);
     MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
@@ -2812,6 +3098,7 @@ MTL::RenderPipelineState* makePso(MTL::Device* dev, MTL::Library* lib, const cha
     }
     if (depth) d->setDepthAttachmentPixelFormat(MTL::PixelFormatDepth32Float);
     d->setRasterSampleCount(NS::UInteger(samples));
+    if (alphaToCoverage) d->setAlphaToCoverageEnabled(true);
     NS::Error* err = nullptr;
     MTL::RenderPipelineState* p = dev->newRenderPipelineState(d, &err);
     d->release();
@@ -3001,6 +3288,7 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
     reflectPso_ = makePso(device_, lib, "body_reflect_vs", "body_reflect_fs", 1, true, false, "dancer reflection");
     outlinePso_ = makePso(device_, lib, "outline_vs", "outline_fs", msaa_, true, true, "dancer outline", 3);
     floorPso_ = makePso(device_, lib, "floor_vs", "floor_fs", msaa_, true, true, "dancer floor", 3);
+    snowSurfPso_ = makePso(device_, lib, "snow_vs", "snow_fs", msaa_, true, true, "dancer deep snow", 3);
     // The mirror ball's light (added: alpha 0; the distance left as it is) and the fog.
     wallPso_ = makePso(device_, lib, "wall_vs", "wall_fs", msaa_, true, true, "dancer ball spots", 3,
                        MTL::ColorWriteMaskAll, false);
@@ -3012,6 +3300,12 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
                         MTL::ColorWriteMaskAll, false);
     streakPso_ = makePso(device_, lib, "streak_vs", "streak_fs", msaa_, true, true, "dancer lasers and sparks", 3,
                          MTL::ColorWriteMaskAll, false);
+    flakePso_ = makePso(device_, lib, "flake_vs", "flake_fs", msaa_, true, true, "dancer snowflakes", 3,
+                        MTL::ColorWriteMaskAll, false);
+    // Flat toon dancers: alpha to coverage with 4x MSAA (1x: a hard edge at half alpha), no blending.
+    flatPso_ = makePso(device_, lib, "flat_vs", "flat_fs", msaa_, true, false, "dancer toon flats", 3,
+                       MTL::ColorWriteMaskAll, true, false, msaa_ > 1);
+    flatReflectPso_ = makePso(device_, lib, "flat_vs", "flat_reflect_fs", 1, true, false, "dancer toon flats reflection");
     streakPostPso_ = makePso(device_, lib, "streak_vs", "streak_post_fs", 1, false, true,
                              "dancer lasers and sparks (after the fog)", 2);
     floorLightPso_ = makePso(device_, lib, "quad_vs", "floorlight_fs", 1, false, false, "dancer floor light");
@@ -3244,6 +3538,25 @@ DancerPipeline::DancerPipeline(MTL::Device* device, uint32_t width, uint32_t hei
         puffRing_.push_back(pb);
     }
     puffOrder_.reserve(std::size_t(engine::stagefx::kMaxPuffs));
+    // Snow: the layer (R16F heights, zero to start) and the flakes, a ring each.
+    snowHalf_.assign(std::size_t(engine::snow::kW) * engine::snow::kH, 0);
+    for (std::size_t i = 0; i < ring_.size(); ++i) {
+        MTL::TextureDescriptor* td = MTL::TextureDescriptor::texture2DDescriptor(
+            MTL::PixelFormatR16Float, NS::UInteger(engine::snow::kW), NS::UInteger(engine::snow::kH), false);
+        td->setUsage(MTL::TextureUsageShaderRead);
+        td->setStorageMode(MTL::StorageModeShared);
+        MTL::Texture* t = makeTexture(device_, td);
+        if (!t) throw std::runtime_error("dancer snow layer allocation failed");
+        t->setLabel(NS::String::string("dancer snow layer", NS::UTF8StringEncoding));
+        t->replaceRegion(MTL::Region(0, 0, NS::UInteger(engine::snow::kW), NS::UInteger(engine::snow::kH)), 0,
+                         snowHalf_.data(), NS::UInteger(engine::snow::kW) * 2);
+        snowRing_.push_back(t);
+        MTL::Buffer* fb = makeBuffer(device_, NS::UInteger(engine::snow::kMaxFlakesAll + engine::snow::kMaxDust + 64) * 8 * sizeof(float),
+                                     MTL::ResourceStorageModeShared);
+        if (!fb) throw std::runtime_error("dancer snowflake allocation failed");
+        fb->setLabel(NS::String::string("dancer snowflakes", NS::UTF8StringEncoding));
+        flakeRing_.push_back(fb);
+    }
 }
 
 DancerPipeline::~DancerPipeline() {
@@ -3254,17 +3567,21 @@ DancerPipeline::~DancerPipeline() {
     for (auto* b : rigShadowRing_) b->release();
     for (auto* b : streakRing_) b->release();
     for (auto* b : puffRing_) b->release();
+    for (auto* b : flakeRing_) b->release();
+    for (auto* t : snowRing_) t->release();
     for (auto* t : {target_, msaaColor_, opaque_, msaaOpaque_, depth_, light_, reflect_, reflectDepth_, dist_, msaaDist_,
                     floorLight_, noise_, smoke_, smokeDepth_, pyro_, pyroDepth_, stageHalf_[0], stageHalf_[1], droneTarget_, droneMsaa_, droneOpaque_, droneMsaaOpaque_, droneDepth_, droneDist_,
                     droneMsaaDist_, frameCopy_, droneReflect_, droneReflectDepth_})
         if (t) t->release();
     for (auto* t : droneFull_)
         if (t) t->release();
-    for (auto* p : {lightPso_, floorPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
+    for (auto* p : {lightPso_, floorPso_, snowSurfPso_, bodyPso_, reflectPso_, outlinePso_, compositePso_, compositeAlphaPso_, wallPso_,
                     beamPso_, glintPso_, floorLightPso_, fogPso_, smokePso_, puffPso_, streakPso_, streakPostPso_,
                     sheetPso_, pyroPso_, pyroOverPso_, stageHalfPso_, beamSmokePso_, rigPso_, roomPso_, pipPso_,
-                    pipAlphaPso_})
+                    pipAlphaPso_, flakePso_, flatPso_, flatReflectPso_})
         if (p) p->release();
+    for (auto* t : flatAtlas_)
+        if (t) t->release();
     if (depthTest_) depthTest_->release();
     if (depthWrite_) depthWrite_->release();
     if (depthFloor_) depthFloor_->release();
@@ -3275,12 +3592,67 @@ DancerPipeline::~DancerPipeline() {
     device_->release();
 }
 
+void DancerPipeline::setFlatAtlas(int slot, int width, int height, const std::uint8_t* rgba) {
+    if (slot < 0 || slot > 255) return;
+    if (int(flatAtlas_.size()) <= slot) flatAtlas_.resize(std::size_t(slot) + 1, nullptr);
+    MTL::Texture*& t = flatAtlas_[std::size_t(slot)];
+    if (t) t->release();
+    t = nullptr;
+    if (!rgba || width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
+    // A few mip levels (a box filter of the premultiplied pixels): the cards are drawn smaller than the cutouts.
+    const int levels = std::max(1, std::min(4, int(std::floor(std::log2(double(std::min(width, height))))) + 1));
+    MTL::TextureDescriptor* td = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA8Unorm, NS::UInteger(width),
+                                                                             NS::UInteger(height), true);
+    td->setMipmapLevelCount(NS::UInteger(levels));
+    td->setUsage(MTL::TextureUsageShaderRead);
+    td->setStorageMode(MTL::StorageModeShared);
+    t = makeTexture(device_, td);
+    if (!t) return;
+    t->setLabel(NS::String::string("dancer toon flat atlas", NS::UTF8StringEncoding));
+    std::vector<std::uint8_t> cur(std::size_t(width) * std::size_t(height) * 4);
+    for (std::size_t i = 0; i < cur.size(); i += 4) {
+        const unsigned a = rgba[i + 3];
+        cur[i] = std::uint8_t((rgba[i] * a + 127) / 255);
+        cur[i + 1] = std::uint8_t((rgba[i + 1] * a + 127) / 255);
+        cur[i + 2] = std::uint8_t((rgba[i + 2] * a + 127) / 255);
+        cur[i + 3] = std::uint8_t(a);
+    }
+    int w = width, h = height;
+    for (int l = 0; l < levels; ++l) {
+        t->replaceRegion(MTL::Region(0, 0, NS::UInteger(w), NS::UInteger(h)), NS::UInteger(l), cur.data(), NS::UInteger(w) * 4);
+        if (l + 1 == levels) break;
+        const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+        std::vector<std::uint8_t> next(std::size_t(nw) * std::size_t(nh) * 4);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    const int x0 = std::min(2 * x, w - 1), x1 = std::min(2 * x + 1, w - 1);
+                    const int y0 = std::min(2 * y, h - 1), y1 = std::min(2 * y + 1, h - 1);
+                    const unsigned sum = cur[(std::size_t(y0) * w + x0) * 4 + c] + cur[(std::size_t(y0) * w + x1) * 4 + c] +
+                                         cur[(std::size_t(y1) * w + x0) * 4 + c] + cur[(std::size_t(y1) * w + x1) * 4 + c];
+                    next[(std::size_t(y) * nw + x) * 4 + c] = std::uint8_t((sum + 2) / 4);
+                }
+        cur.swap(next);
+        w = nw;
+        h = nh;
+    }
+}
+
+void DancerPipeline::clearFlatAtlases() {
+    for (auto* t : flatAtlas_)
+        if (t) t->release();
+    flatAtlas_.clear();
+}
+
 bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const DancerStage& st, bool trackAlpha) {
     lastParts_ = 0;
     lastDistance_ = false;
     lastDroneView_ = false;
     lastDroneSwap_ = false;
-    if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && st.drone.empty() && !st.fx.any()) return false;
+    lastFlats_ = 0;
+    if (st.bodyCount <= 0 && st.floor <= 0.001f && st.props.empty() && st.drone.empty() && !st.fx.any() &&
+        st.snowSprites.empty() && st.flats.empty())
+        return false;
 
     // ---- instances
     MTL::Buffer* buf = ring_[ringNext_];
@@ -3290,6 +3662,8 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     MTL::Buffer* rigShadowBuf = rigShadowRing_[ringNext_];
     MTL::Buffer* streakBuf = streakRing_[ringNext_];
     MTL::Buffer* puffBuf = puffRing_[ringNext_];
+    MTL::Texture* snowTex = snowRing_[ringNext_];
+    MTL::Buffer* flakeBuf = flakeRing_[ringNext_];
     ringNext_ = (ringNext_ + 1) % ring_.size();
     Inst* inst = static_cast<Inst*>(buf->contents());
     int n = 0;
@@ -3414,6 +3788,21 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
     U.room[1] = st.vipX1;
     U.room[2] = st.vipZ0;
     U.room[3] = std::clamp(st.vipShown, 0.0f, 1.0f);
+    // Snow (engine/Snow): the layer into this frame's texture; the flakes into this frame's buffer.
+    constexpr std::size_t kSnowCells = std::size_t(engine::snow::kW) * engine::snow::kH;
+    if (st.snowShow > 0.0f && st.snowField.size() == kSnowCells && st.snowArea[1] > st.snowArea[0] &&
+        st.snowArea[3] > st.snowArea[2]) {
+        for (std::size_t k = 0; k < kSnowCells; ++k) snowHalf_[k] = engine::snow::toHalf(st.snowField[k]);
+        snowTex->replaceRegion(MTL::Region(0, 0, NS::UInteger(engine::snow::kW), NS::UInteger(engine::snow::kH)), 0,
+                               snowHalf_.data(), NS::UInteger(engine::snow::kW) * 2);
+        U.snowA[0] = std::clamp(st.snowShow, 0.0f, 1.0f);
+        U.snowA[1] = st.snowTime;
+        U.snowA[2] = std::max(st.snowDeep, 0.0f);
+        U.snowA[3] = st.snowDeep > 0.0f ? 1.0f : 0.0f;
+        for (int k = 0; k < 4; ++k) U.snowG[k] = st.snowArea[std::size_t(k)];
+    }
+    const int flakes = std::min<int>(int(st.snowSprites.size() / 8), engine::snow::kMaxFlakesAll + engine::snow::kMaxDust + 64);
+    if (flakes > 0) std::memcpy(flakeBuf->contents(), st.snowSprites.data(), std::size_t(flakes) * 8 * sizeof(float));
 
     // The mirror ball and the fog (engine/StageFx).
     const StageFxView& fx = st.fx;
@@ -3592,6 +3981,36 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         blit->endEncoding();
     }
 
+    // Flat toon dancers (engine/ToonFlats): a card each, its atlas bound (mirrorY -1: under the floor, the reflection).
+    struct FlatU {
+        float feet[4], size[4], uv[4], misc[4], face[4];
+    };
+    // The cards always face the stage camera: in the drone's view too (Peter 2026-12-19: "draw the toons in the drone
+    // camera too. It's fine if they appear flat and disappear from the side"), so they are flat cutouts from there.
+    const float faceEye[4] = {U.eye[0], U.eye[1], U.eye[2], 0.0f};
+    auto drawFlats = [&](MTL::RenderCommandEncoder* enc, const StageU& U, float mirrorY) {
+        int drawn = 0;
+        enc->setCullMode(MTL::CullModeNone);
+        enc->setVertexBytes(&U, sizeof(U), 2);
+        enc->setFragmentBytes(&U, sizeof(U), 1);
+        enc->setVertexBytes(&mirrorY, sizeof mirrorY, 4);
+        enc->setVertexTexture(light_, 0);
+        for (const auto& f : st.flats) {
+            if (f.clip < 0 || f.clip >= int(flatAtlas_.size()) || !flatAtlas_[std::size_t(f.clip)] || f.alpha <= 0.001f)
+                continue;
+            FlatU fu{{f.feet.x, f.feet.y, f.feet.z, f.alpha},
+                     {f.width, f.height, f.anchorX, f.anchorY},
+                     {f.uv[0], f.uv[1], f.uv[2], f.uv[3]},
+                     {f.mirror ? 1.0f : 0.0f, st.flatLight, msaa_ > 1 ? 0.02f : 0.5f, 0.0f},
+                     {faceEye[0], faceEye[1], faceEye[2], 0.0f}};
+            enc->setVertexBytes(&fu, sizeof fu, 3);
+            enc->setFragmentBytes(&fu, sizeof fu, 3);
+            enc->setFragmentTexture(flatAtlas_[std::size_t(f.clip)], 0);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4));
+            ++drawn;
+        }
+        return drawn;
+    };
     // ---- 1b. the dancers' reflection (opaque, nearest surface only), for the floor to blend in. A view's: the stage
     // camera's here, the drone's in 2c (DancerStage::droneReflections; withDrone false: not its own parts).
     auto reflectPass = [&](MTL::Texture* rtex, MTL::Texture* rdepth, const StageU& U, bool withDrone) {
@@ -3620,10 +4039,14 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
         enc->setFragmentBytes(&rigU, sizeof(rigU), 3);
         enc->setFragmentBuffer(rigShadowBuf, 0, 4);
         enc->setFragmentTexture(light_, 0);
-        drawParts(enc, withDrone);
+        if (n > 0) drawParts(enc, withDrone);
+        if (!st.flats.empty()) {
+            enc->setRenderPipelineState(flatReflectPso_);
+            drawFlats(enc, U, -1.0f);
+        }
         enc->endEncoding();
     };
-    const bool reflections = U.floor2[2] > 0.001f && U.floorP[0] > 0.001f && n > 0;
+    const bool reflections = U.floor2[2] > 0.001f && U.floorP[0] > 0.001f && (n > 0 || !st.flats.empty());
     if (reflections) {
         reflectPass(reflect_, reflectDepth_, U, true);
     } else {
@@ -3705,7 +4128,16 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
             enc->setFragmentTexture(light_, 0);
             enc->setFragmentTexture(output, 1);
             enc->setFragmentTexture(refl, 2);
+            enc->setFragmentTexture(snowTex, 3);
             enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
+            // Deep snow: its surface over the floor (the floor left it the snow's area), with depth.
+            if (U.snowA[3] > 0.0f) {
+                enc->setRenderPipelineState(snowSurfPso_);
+                enc->setDepthStencilState(depthWrite_);
+                enc->setVertexTexture(snowTex, 0);
+                enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0),
+                                    NS::UInteger(std::size_t(engine::snow::kW / 2) * (engine::snow::kH / 2) * 6));
+            }
         }
         if (n > 0) {
             enc->setDepthStencilState(depthWrite_);
@@ -3726,6 +4158,24 @@ bool DancerPipeline::encode(MTL::CommandBuffer* cmd, MTL::Texture* output, const
                 enc->setCullMode(MTL::CullModeFront);
                 drawParts(enc, !droneView);
             }
+        }
+        // Flat toon dancers: depth written, so the 3D dancers and they hide each other where they should. (In the
+        // drone's view too, still facing the stage camera: flat from there, gone edge on.)
+        if (!st.flats.empty()) {
+            enc->setDepthStencilState(depthWrite_);
+            enc->setRenderPipelineState(flatPso_);
+            const int drawn = drawFlats(enc, U, 1.0f);
+            if (!droneView) lastFlats_ = drawn;
+        }
+        // Snowflakes and kicked-up snow (engine/Snow): behind and in front of the dancers by their depth.
+        if (flakes > 0) {
+            enc->setDepthStencilState(depthTest_);
+            enc->setCullMode(MTL::CullModeNone);
+            enc->setVertexBytes(&U, sizeof(U), 2);
+            enc->setVertexBuffer(flakeBuf, 0, 3);
+            enc->setVertexTexture(light_, 0);
+            enc->setRenderPipelineState(flakePso_);
+            enc->drawPrimitives(MTL::PrimitiveTypeTriangleStrip, NS::UInteger(0), NS::UInteger(4), NS::UInteger(flakes));
         }
         // The mirror ball's light: its spots on the wall of visuals, its beams in the haze, stars on its mirrors.
         const bool ballLit = ball && (U.ballL[0][3] > 0.0f || U.ballL[1][3] > 0.0f);

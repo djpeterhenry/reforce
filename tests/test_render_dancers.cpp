@@ -6,6 +6,8 @@
 //     a CO2 jet shows (engine/StageFx)
 //   - the camera drone draws on the stage and its view in a picture in picture in the bottom right (engine/Drone)
 //   - CO2 smoke puffs (co2style linger) show where they are, soft against the dancers, never darker; their cost
+//   - snow on the floor (engine/Snow): white where it lies, the floor where it was cleared, flakes in the air; none
+//     exactly as before; its cost
 #include <doctest/doctest.h>
 
 #include "PerfBudget.hpp"
@@ -24,6 +26,7 @@
 #include "engine/Dancers.hpp"
 #include "engine/Drone.hpp"
 #include "engine/Party.hpp"
+#include "engine/Snow.hpp"
 #include "engine/Perf.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/StageRig.hpp"
@@ -2904,6 +2907,254 @@ TEST_CASE("dancers: lighting rig views" * doctest::skip()) {
             CHECK(render::writePngBgra8(std::string(movie) + name, px.data(), W, H, std::size_t(W) * 4));
         }
     }
+    out->release();
+    q->release();
+}
+
+namespace {
+// A snow layer kDepth deep over the floor with a strip cleared across it (z in [-0.45, -0.25]), and its area.
+void snowWithPath(render::DancerStage& st) {
+    st.snowArea = {-3.0f, 3.0f, -2.0f, 1.2f};
+    st.snowField.assign(std::size_t(engine::snow::kW) * engine::snow::kH, engine::snow::kDepth);
+    for (int j = 0; j < engine::snow::kH; ++j) {
+        const float z = st.snowArea[2] + (float(j) + 0.5f) * (st.snowArea[3] - st.snowArea[2]) / float(engine::snow::kH);
+        if (z > -0.45f && z < -0.25f)
+            for (int i = 0; i < engine::snow::kW; ++i) st.snowField[std::size_t(j * engine::snow::kW + i)] = 0.0f;
+    }
+    st.snowShow = 1.0f;
+    st.snowTime = 2.0f;
+}
+}  // namespace
+
+TEST_CASE("dancers: snow lies white on the floor, the floor shows where it was cleared, flakes in the air; none as before") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto rgb = [&](const std::vector<std::uint8_t>& px, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{px[i + 2], px[i + 1], px[i]};
+    };
+    auto lum = [](std::array<int, 3> c) { return c[0] + c[1] + c[2]; };
+    const auto plain = renderWith(base);
+    // None (not shown, or no layer): byte for byte as before.
+    render::DancerStage off = base;
+    off.snowField.assign(std::size_t(engine::snow::kW) * engine::snow::kH, engine::snow::kDepth);
+    off.snowArea = {-3.0f, 3.0f, -2.0f, 1.2f};
+    CHECK(renderWith(off) == plain);
+    // Lying snow: bright and near white (no channel far below the others) on a dark floor; the cleared path the floor.
+    render::DancerStage snowy = base;
+    snowWithPath(snowy);
+    const auto lying = renderWith(snowy);
+    for (float x : {-0.6f, 0.0f, 0.5f}) {
+        const auto c = rgb(lying, {x, 0, -0.9f}), f = rgb(plain, {x, 0, -0.9f});
+        INFO("snow " << c[0] << "," << c[1] << "," << c[2] << " floor " << f[0] << "," << f[1] << "," << f[2]);
+        CHECK(lum(c) > lum(f) + 300);
+        CHECK(std::min({c[0], c[1], c[2]}) > 150);
+        CHECK(std::max({c[0], c[1], c[2]}) < 255);  // (easing towards white, not clipped)
+        const auto cut = rgb(lying, {x, 0, -0.35f}), cutPlain = rgb(plain, {x, 0, -0.35f});
+        INFO("path " << cut[0] << "," << cut[1] << "," << cut[2] << " floor " << cutPlain[0] << "," << cutPlain[1] << "," << cutPlain[2]);
+        CHECK(std::abs(lum(cut) - lum(cutPlain)) < 60);
+    }
+    // Flakes: a few soft dots in the air where they are, nothing elsewhere.
+    render::DancerStage flakes = base;
+    for (int k = 0; k < 5; ++k)
+        flakes.snowSprites.insert(flakes.snowSprites.end(), {-0.8f + 0.4f * float(k), 0.9f, -0.5f, 0.04f, 0, -0.3f, 0, 1.0f});
+    const auto air = renderWith(flakes);
+    for (int k = 0; k < 5; ++k) CHECK(lum(rgb(air, {-0.8f + 0.4f * float(k), 0.9f, -0.5f})) > lum(rgb(plain, {-0.8f + 0.4f * float(k), 0.9f, -0.5f})) + 300);
+    CHECK(lum(rgb(air, {-0.6f, 0.9f, -0.5f})) < lum(rgb(plain, {-0.6f, 0.9f, -0.5f})) + 10);  // between two
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: deep snow is a surface: a ball sunk in it is hidden, lying on it shows; a dusting hides nothing") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto rgb = [&](const std::vector<std::uint8_t>& px, V3 w) {
+        const V3 s = engine::projectStage(base.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{px[i + 2], px[i + 1], px[i]};
+    };
+    const float depth = engine::snow::kDepth * engine::snow::kDeepScale;
+    auto ball = [](V3 at) {
+        BodyPart b;
+        b.frame.o = at;
+        b.r0 = b.r1 = 0.05f;
+        b.color0 = b.color1 = {0.9f, 0.05f, 0.05f};
+        return b;
+    };
+    render::DancerStage dusting = base;
+    snowWithPath(dusting);
+    dusting.props = {ball({-0.4f, 0.03f, -0.9f}), ball({0.4f, depth + 0.05f, -0.9f})};
+    render::DancerStage deep = dusting;
+    for (float& h : deep.snowField) h *= engine::snow::kDeepScale;
+    deep.snowDeep = engine::snow::kDeepScale;
+    const auto a = renderWith(dusting), b = renderWith(deep);
+    const V3 sunk{-0.4f, 0.045f, -0.9f}, onTop{0.4f, depth + 0.05f, -0.9f};
+    auto red = [](std::array<int, 3> c) { return c[0] > 2 * std::max(c[1], c[2]) + 30; };
+    auto white = [](std::array<int, 3> c) { return std::min({c[0], c[1], c[2]}) > 150; };
+    CHECK(red(rgb(a, sunk)));      // a dusting: drawn on the floor, the ball shows
+    CHECK(white(rgb(b, sunk)));    // deep: the snow's surface in front of it
+    CHECK(red(rgb(a, onTop)));
+    CHECK(red(rgb(b, onTop)));
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: snow costs at 1920x1080 (five dancers, a full layer, the air full of flakes)") {
+    if (!device()) return;
+    const int W = 1920, H = 1080;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    fill(out, 40, 80, 120);
+    const render::DancerStage base = stageWith(5, W, H, 1);
+    render::DancerStage snowy = base;
+    snowWithPath(snowy);
+    engine::snow::Snow s(3);
+    s.set(true);
+    engine::party::Stage fs;
+    fs.halfWidth = float(base.cam.halfWidth);
+    fs.floorHalfWidth = fs.halfWidth * 1.3f;
+    for (int i = 0; i < 1200; ++i) s.step(1.0 / 60.0, fs, nullptr, 0);
+    s.sprites(snowy.snowSprites);
+    auto avgOf = [&](const render::DancerStage& st) {
+        double sum = 0;
+        int n = 0;
+        for (int f = 0; f < 60; ++f) {
+            NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+            const double ms = encodeOnce(p, q, out, st);
+            if (f >= 10) {
+                sum += ms;
+                ++n;
+            }
+            pool->release();
+        }
+        return sum / n;
+    };
+    const double without = avgOf(base), with = avgOf(snowy);
+    MESSAGE("snow at 1920x1080, 5 dancers, " << snowy.snowSprites.size() / 8 << " flakes: " << with << " ms GPU (" << without
+                                             << " without)");
+    PERF_BUDGET(with - without < 1.0);  // (about .2-.4 measured)
+    // Deep: the same layer piled up, drawn as a surface (the floor's shading at its height, the floor itself left out
+    // under it).
+    render::DancerStage deep = snowy;
+    for (float& h : deep.snowField) h *= engine::snow::kDeepScale;
+    deep.snowDeep = engine::snow::kDeepScale;
+    const double withDeep = avgOf(deep);
+    MESSAGE("deep snow at 1920x1080: " << withDeep << " ms GPU");
+    PERF_BUDGET(withDeep - without < 1.2);
+    out->release();
+    q->release();
+}
+
+TEST_CASE("dancers: a flat toon card shows its drawing upright on its feet, hidden behind a nearer 3D dancer; none as before") {
+    if (!device()) return;
+    const int W = 640, H = 360;
+    render::DancerPipeline p(device(), W, H, {});
+    MTL::CommandQueue* q = device()->newCommandQueue();
+    MTL::Texture* out = makeOutput(W, H);
+    const render::DancerStage base = stageWith(0, W, H, 1.0f);
+    auto renderWith = [&](const render::DancerStage& st) {
+        fill(out, 12, 12, 12);
+        encodeOnce(p, q, out, st);
+        return read(out);
+    };
+    auto rgb = [&](const std::vector<std::uint8_t>& px, const render::DancerStage& st, V3 w) {
+        const V3 s = engine::projectStage(st.cam, w);
+        const int x = std::clamp(int(s.x * W), 0, W - 1), y = std::clamp(int(s.y * H), 0, H - 1);
+        const std::size_t i = std::size_t((y * W + x) * 4);
+        return std::array<int, 3>{px[i + 2], px[i + 1], px[i]};
+    };
+    // A two-cell atlas: cell 0 a red figure on transparent, its top half red and its bottom half blue; cell 1 green.
+    const int cw = 32, ch = 64;
+    std::vector<std::uint8_t> atlas(std::size_t(2 * cw * ch * 4), 0);
+    for (int y = 0; y < ch; ++y)
+        for (int x = 0; x < 2 * cw; ++x) {
+            const int lx = x % cw;
+            if (lx < 4 || lx >= cw - 4 || y < 2) continue;  // a transparent margin
+            std::uint8_t* px = &atlas[std::size_t((y * 2 * cw + x) * 4)];
+            if (x < cw) {
+                px[0] = y < ch / 2 ? 230 : 20;
+                px[2] = y < ch / 2 ? 20 : 230;
+            } else {
+                px[1] = 230;
+            }
+            px[3] = 255;
+        }
+    p.setFlatAtlas(0, 2 * cw, ch, atlas.data());
+    CHECK(p.flatAtlases() == 1);
+    const auto plain = renderWith(base);
+    // No cards: as before (the atlas alone draws nothing).
+    CHECK(renderWith(base) == plain);
+    CHECK(p.lastFlats() == 0);
+    render::DancerStage st = base;
+    engine::toonflat::Flat f;
+    f.clip = 0;
+    f.feet = {0.0f, 0.0f, -0.3f};
+    f.width = 0.5f;
+    f.height = 1.0f;
+    f.anchorX = 0.5f;
+    f.anchorY = 1.0f;
+    f.uv[0] = 0.0f;
+    f.uv[1] = 0.0f;
+    f.uv[2] = 0.5f;
+    f.uv[3] = 1.0f;
+    st.flatLight = 0.0f;
+    st.flats.push_back(f);
+    const auto card = renderWith(st);
+    CHECK(p.lastFlats() == 1);
+    const auto top = rgb(card, st, {0.0f, 0.8f, -0.3f}), low = rgb(card, st, {0.0f, 0.2f, -0.3f});
+    INFO("top " << top[0] << "," << top[1] << "," << top[2] << " low " << low[0] << "," << low[1] << "," << low[2]);
+    CHECK(top[0] > 180);  // upright: red above
+    CHECK(top[2] < 60);
+    CHECK(low[2] > 180);  // blue below, standing on its feet
+    CHECK(low[0] < 60);
+    // Outside the card (beside it, above its head): the floor and the frame as before.
+    for (const V3 w : {V3{0.6f, 0.5f, -0.3f}, V3{0.0f, 1.2f, -0.3f}}) {
+        const auto a = rgb(card, st, w), b = rgb(plain, st, w);
+        CHECK(std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]) + std::abs(a[2] - b[2]) < 30);
+    }
+    // The other cell: green.
+    st.flats[0].uv[0] = 0.5f;
+    st.flats[0].uv[2] = 1.0f;
+    const auto green = rgb(renderWith(st), st, {0.0f, 0.5f, -0.3f});
+    CHECK(green[1] > 180);
+    CHECK(green[0] < 60);
+    // A 3D dancer standing in front of it hides it; behind it, it is hidden by the card.
+    st.flats[0].uv[0] = 0.0f;
+    st.flats[0].uv[2] = 0.5f;
+    render::DancerStage front = stageWith(1, W, H, 1.0f);
+    front.flats = st.flats;
+    front.flatLight = 0.0f;
+    front.flats[0].feet = {front.bodies[0].rootFloor.x, 0.0f, front.bodies[0].rootFloor.z - 0.6f};
+    const auto behind = rgb(renderWith(front), front, {front.flats[0].feet.x, 0.55f, front.flats[0].feet.z});
+    INFO("card behind a dancer: " << behind[0] << "," << behind[1] << "," << behind[2]);
+    CHECK(!(behind[2] > 180 && behind[0] < 60));  // not the card's blue: the dancer is in front
+    front.flats[0].feet.z = front.bodies[0].rootFloor.z + 0.5f;
+    const auto before = rgb(renderWith(front), front, {front.flats[0].feet.x, 0.3f, front.flats[0].feet.z});
+    CHECK(before[2] > 180);  // in front: the card
+    p.clearFlatAtlases();
+    CHECK(p.flatAtlases() == 0);
     out->release();
     q->release();
 }

@@ -41,6 +41,8 @@ struct StageCamera {
     // The back of where dancers may stand (stage z): further back when the camera pulls back for a crowd, so a
     // big crowd spreads over more rows. The front is always kFloorZMax.
     float floorBack = kFloorZMin;
+    dance::V3 target;    // where the eye looks
+    double aspect = 16.0 / 9.0;
 };
 // `height`: dancer height as a fraction of the frame height (reforce.Dancer.Height).
 // `floorBack`: StageCamera::floorBack. `eyeHeight`: the eye's height over its distance (0.29: looking slightly down;
@@ -350,6 +352,22 @@ inline constexpr float kAvoidHorizon = 2.0f;  // seconds
 inline constexpr float kBodySoft = 0.1f, kBodyGain = 60.0f, kBodyHard = 0.4f;
 void avoidEachOther(const std::vector<DancerRun*>& runs);
 void keepApart(const std::vector<DancerRun*>& runs);
+// Things standing on the floor that nobody walks through (the flat toons, the tree, the snowman, the presents; Peter
+// 2026-12-19: "3D dancers should ... avoid walking through the toons"): circles (x, z, radius). steerAround, with
+// avoidEachOther: a dancer heading into one steers round it (keeping right, as round each other) and a body too close
+// is eased out; pushOutOf, after keepApart: a spot inside one walks out of it (at most 1.5 units/s, so a thing popping
+// up on someone moves them off without a jump).
+// hw: a stadium, the segment x - hw .. x + hw at z with r round it (a flat toon's card, as wide as its drawing).
+struct FloorThing {
+    float x = 0, z = 0, r = 0;
+    float hw = 0;
+};
+void steerAround(const std::vector<DancerRun*>& runs, const std::vector<FloorThing>& things);
+void pushOutOf(const std::vector<DancerRun*>& runs, const std::vector<FloorThing>& things, double dt);
+// The share of the floor (0..1, by area, as Mingle::floorShare measures it) no dancer can stand on for `things`
+// (within pushOutOf's reach of one): the camera pulls back by it as by the VIP's (Peter 2026-12-19: "The camera should
+// allow for the floor taken by the toons").
+float floorTaken(const StageCamera& cam, const std::vector<FloorThing>& things);
 
 class DancerRun {
 public:
@@ -382,6 +400,38 @@ public:
     };
     void setRide(const Ride& r) { ride_ = r; }
     bool riding() const { return ride_.on > 0; }
+    // A stunt (circus tricks, engine/Circus; docs/dancers-design.md "Circus tricks"): set by the stage before each
+    // step, the pose from the stage too (DanceDirection::pose). The whole body may be turned about the pelvis (flips,
+    // cartwheels, hanging upside down) and placed by one of its points: `Floor` the pelvis over (at.x, at.z) with the
+    // body's lowest point (feet, knees, hands, head, pelvis) at.y over the floor (0: standing on whatever touches it;
+    // tumbling lifts it); `Pelvis`, `Hands`, `Knees`, `Feet` that point (the wrists', knees' or
+    // ankles' middle) at `at` (the stage: a hoop's bar, a trapeze, someone's back). `on` 0..1 blends from the dancer's
+    // own placement (0: nothing, as before). The feet aren't planted or stepped meanwhile.
+    enum class Anchor : std::uint8_t { Floor, Pelvis, Hands, Knees, Feet };
+    struct Stunt {
+        float on = 0;
+        Anchor anchor = Anchor::Floor;
+        dance::V3 at{};
+        float yaw = std::nanf("");  // the body turn (NaN: as it is)
+        // Turned about the pelvis (radians, about the dancer's own axes as `yaw` faces): + pitch heads forward (a
+        // front somersault), + roll to the dancer's right (a cartwheel that way).
+        float pitch = 0, roll = 0;
+        // The order: pitch first (then roll), or roll first.
+        bool rollFirst = false;
+        // Then turned `spin` radians about a world axis (unit; none: no turn): a tumbling pass turns about the axis
+        // across its lane whichever way the body faces (the facing turning about the body's own length mid-flip is a
+        // twist: a round-off).
+        dance::V3 axis{};
+        float spin = 0;
+    };
+    void setStunt(const Stunt& s) { stunt_ = s; }
+    bool inStunt() const { return stunt_.on > 0; }
+    const Stunt& stunt() const { return stunt_; }
+    // Where the body is drawn (world = o + dir(p) * scale of a character-space point p): (x, lift, z) unturned, or as
+    // a stunt places and turns it.
+    const dance::Frame& placement() const { return placeF_; }
+    // A character-space point of the body as last stepped, on the stage.
+    dance::V3 worldOf(dance::V3 p) const { return placeF_.o + placeF_.dir(p) * scale_; }
     // Where it stands at the music's `beat` (Choreographer::bustPhase, on this dancer's own beat; `beats` as there).
     dance::Choreographer::BustPhase bustPhase(double beat, double* beats = nullptr) const {
         return choreo_.bustPhase(danceBeat(beat), beats);
@@ -389,6 +439,8 @@ public:
 
     // Where to stand. The first call places the dancer there; later ones glide.
     void setSlot(float x, float z);
+    float slotX() const { return tx_; }  // where it is headed (the last setSlot)
+    float slotZ() const { return tz_; }
     // Crowd (avoidEachOther / keepApart): position and walking velocity on the floor (stage units), an extra
     // steering acceleration for the next step, and a direct correction of the position.
     float z() const { return z_; }
@@ -512,6 +564,9 @@ private:
     void pinContacts(double dt);
     float walk_ = 0;  // 0 dancing in place .. 1 walking (feet planted / stepping)
     Ride ride_;
+    Stunt stunt_;
+    dance::Frame placeF_;  // placement(): (x_, lift_, z_), turned by a stunt
+    void placeStunt();
     bool feetPlaced_ = false;
     double lastStepBeat_ = -1e9;
     int steps_ = 0;
@@ -618,16 +673,14 @@ public:
     // The head frame as last stepped (character space).
     dance::Frame headNow() const { return dance::headFrame(sk_, pose_); }
     // The head's center and radius on the stage as last stepped (where buildBody puts them).
-    dance::V3 headWorld() const {
-        const dance::V3 h = headNow().o;
-        return {x_ + scale_ * h.x, lift_ + scale_ * h.y, z_ + scale_ * h.z};
-    }
+    dance::V3 headWorld() const { return worldOf(headNow().o); }
     float headRadiusWorld() const { return sk_.headR * scale_; }
     const dance::Skeleton& skeleton() const { return sk_; }
     // Tests: step only the hair with this pose (full size, standing where the dancer stands).
     void stepHairWithPose(const dance::DancePose& p, double dt) {
         pose_ = p;
         scale_ = sk_.size;
+        placeStunt();
         stepHair(dt);
         stepHairSim(dt);
     }

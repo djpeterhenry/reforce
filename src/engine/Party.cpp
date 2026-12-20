@@ -309,7 +309,7 @@ void Party::flyBalloons(const Stage& st, double hd) {
         }
         // The breeze (half as much in the air: it falls through it), and a gust back in from an edge.
         {
-            const bool down = b.p.y < b.r + 0.03f;
+            const bool down = b.p.y < b.r + groundAt(b.p.x, b.p.z) + 0.03f;
             const V3 w = breeze(b.p.x, b.p.z) * (down ? 1.0f : 0.5f);
             b.v.x += w.x * h;
             b.v.z += w.z * h;
@@ -352,9 +352,10 @@ void Party::flyBalloons(const Stage& st, double hd) {
         b.v.y -= 0.9f * h;
         b.v = b.v * std::exp(-2.0f * h);
         b.p = b.p + b.v * h;
-        // The floor: a bounce, and it rolls.
-        if (b.p.y < b.r) {
-            b.p.y = b.r;
+        // The floor (or deep snow on it): a bounce, and it rolls.
+        const float ground = groundAt(b.p.x, b.p.z);
+        if (b.p.y < b.r + ground) {
+            b.p.y = b.r + ground;
             if (b.v.y < 0) b.v.y = -b.v.y * 0.55f;
             b.v.x *= std::exp(-0.8f * h);
             b.v.z *= std::exp(-0.8f * h);
@@ -547,6 +548,17 @@ void Party::step(double dt, const Stage& stage, const BodyOut* bodies, int bodyC
         ++n;
     }
     if (n == 30) carry_ = 0;
+    // Snow on the balloons: building up on one lying still, off one rolling, spinning or knocked about.
+    for (Balloon& b : balloons_) {
+        if (snowRate_ > 0.0f) {
+            const float still = std::clamp(1.0f - dance::length(b.v) / 0.5f, 0.0f, 1.0f);
+            b.snow = std::min(1.0f, b.snow + snowRate_ * float(dt) * still);
+        } else {
+            b.snow = std::max(0.0f, b.snow + snowRate_ * float(dt));
+        }
+        const float roll = dance::length(b.w) * b.r + dance::length(b.v);
+        if (roll > 0.35f) b.snow *= std::exp(-float(dt) * 4.0f * (roll - 0.35f) / 0.35f);
+    }
     if (bodies && bodyCount > 0) touchDancers(stage, bodies, bodyCount, dt);
     else prevParts_.clear();
     // (A dancer's push may have put a balloon into the rig: out again.)
@@ -636,6 +648,19 @@ void Party::parts(std::vector<BodyPart>& out) const {
         knot.fabric[0] = knot.fabric[1] = b.metal ? 1 : 5;
         knot.outline = false;
         out.push_back(knot);
+        if (b.snow > 0.02f && s <= 1.0f) {
+            // Snow on top (whichever way the balloon is turned): a cap of its round top, raised a little.
+            const float k = b.snow;
+            const float ext = r * std::sqrt(1.08f * 1.08f * b.f.y.y * b.f.y.y +
+                                             0.92f * 0.92f * (b.f.x.y * b.f.x.y + b.f.z.y * b.f.z.y));  // its top, how high
+            BodyPart cap;
+            cap.frame = dance::frameAlong(b.p + V3{0, 0.004f + 0.035f * k * r / 0.12f, 0}, {0, 1, 0}, {1, 0, 0});
+            cap.r0 = cap.r1 = ext;
+            cap.clip = {0.0f, -1.0f, 0.0f, -cap.r0 * std::cos(0.45f + 0.4f * k)};
+            cap.color0 = cap.color1 = {0.95f, 0.97f, 1.0f};
+            cap.fabric[0] = cap.fabric[1] = 8;  // (the stage shader's snow: engine::snow::kSnowFabric)
+            out.push_back(cap);
+        }
     }
 }
 

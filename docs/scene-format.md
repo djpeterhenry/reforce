@@ -1191,7 +1191,7 @@ expressions); unknown values keep the default and are logged.
 | `Skin`, `Hair`, `Eyes`, `Top`, `Bottom`, `Shoes`, `Accent` | a sample look | colors `"#rrggbb"` (`Accent`: hat, headphones, tie, hair tie) |
 | `HairStyle` | `short` | `short` (`crew`, `crop`), `buzz`, `shaved`, `sidepart`, `quiff`, `pompadour`, `slickback`, `undercut`, `coils` (`twists`, `hightop`), `waves` (360 waves), `curtains` (a middle part), `balding`, `manbun`, `mullet`, `bowl`, `spiky`, `mohawk`, `anime` (`messy`), `curly`, `curls` (long curls past the shoulders; `longcurls`), `bigcurls` (a bigger curly mane), `hugecurls` (a huge one; `mane`), `afro`, `bob` (`lob`), `long` (`wavy`, `locs`), `layers`, `bangs` (long with a fringe), `shag`, `halfup`, `pixie`, `ponytail` (`lowbun`), `sidepony`, `braid` (a side braid), `pigtails`, `bun`, `topknot`, `spacebuns`, `bald` |
 | `Outfit` | `tee` | `tee`, `tank`, `hoodie`, `dress`, `suit`, `skirt` (a top over a skirt in the Bottom color), `croptop` (a bare midriff), `jumpsuit` (top and trousers in the Top color, an Accent belt), `longdress` (to the ankles) |
-| `Hat` | `none` | `none`, `cap`, `beanie`, `top`, `headphones` |
+| `Hat` | `none` | `none`, `cap`, `beanie`, `top`, `headphones`, `santa` (a prototype, 2026-12-18) |
 | `Build`, `Tall` | 1, 1 | width .75..1.3, height .8..1.2 |
 | `Head`, `Legs`, `Torso`, `Shoulders`, `Limbs` | 1 | proportions: head size .75..1.35 (big cartoon head > 1), leg length .75..1.25, torso length .8..1.2, shoulder width .8..1.25, arm and leg thickness .75..1.35 |
 | `Belly` | 0 | 0..1, a rounder middle |
@@ -1203,6 +1203,7 @@ expressions); unknown values keep the default and are logged.
 | `Glasses` | `none` | glasses or sunglasses (see Lens): `none`, `round`, `aviator`, `visor`, `heart`, `star`, `cateye`, `square` |
 | `Lens`, `Frame` | dark, black | the lens color (sunglasses), or `Lens="clear"` for ordinary glasses (just the frame, the eyes show through); the frame color; `Mirrored="1"` makes dark lenses mirrors (they reflect the visuals) |
 | `GlowSticks` | `none` | a color: a neon glow stick in each hand |
+| `Scarf` | `none` | a color: a knitted scarf round the neck, striped in `Ink` (a prototype, 2026-12-18) |
 | `EyeShape` | `oval` | `oval`, `round`, `sleepy`, `happy` (^ ^), `big`, `dot` |
 | `Brows` | `normal` | `normal`, `thick`, `thin`, `arched` |
 | `Mouth` | `smile` | `smile`, `grin`, `small`, `smirk` |

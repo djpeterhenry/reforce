@@ -72,6 +72,8 @@ StageCamera stageCamera(double aspect, double height, float floorBack, double ey
     proj.m[14] = float(nearZ * farZ / (nearZ - farZ));
     c.proj11 = float(f);
     c.viewProj = proj * view;
+    c.target = target;
+    c.aspect = aspect;
     return c;
 }
 
@@ -1452,6 +1454,13 @@ DancerSpec dancerSpecFromKeys(const std::function<std::string(const char*)>& loo
             s.look.glow = *g;
         } else s.warnings.push_back("GlowSticks: not a color: " + v);
     }
+    if (auto v = text("SCARF"); !v.empty()) {  // a color, or none (Peter 2026-12-18, the winter wardrobe)
+        if (v == "none" || v == "0" || v == "off") s.look.scarf = false;
+        else if (auto g = parseRgb(v)) {
+            s.look.scarf = true;
+            s.look.scarfColor = *g;
+        } else s.warnings.push_back("Scarf: not a color: " + v);
+    }
     if (auto v = text("LIPS"); !v.empty()) {
         if (v == "none") s.look.lips.reset();
         else if (auto l = parseRgb(v)) s.look.lips = *l;
@@ -1823,7 +1832,7 @@ DancerSpec generateDancer(Style dance, std::uint32_t seed) {
         case St::Chill: add({{H::HalfUp, 0.5f}, {H::Layers, 0.5f}, {H::Bun, 0.5f}, {H::Curls, 0.5f}, {H::Curly, 0.3f}}); break;
         default: break;  // house: everyday hair
     }
-    const bool hatOn = L.hat == Hat::Cap || L.hat == Hat::Beanie || L.hat == Hat::Top;
+    const bool hatOn = L.hat == Hat::Cap || L.hat == Hat::Beanie || L.hat == Hat::Top || L.hat == Hat::Santa;
     auto tall = [](H h) {
         return h == H::Mohawk || h == H::Spiky || h == H::Afro || h == H::Bun || h == H::Curly || h == H::Pompadour ||
                h == H::Undercut || h == H::SpaceBuns || h == H::TopKnot || h == H::Anime;
@@ -2103,6 +2112,114 @@ void avoidEachOther(const std::vector<DancerRun*>& runs) {
         }
 }
 
+void steerAround(const std::vector<DancerRun*>& runs, const std::vector<FloorThing>& things) {
+    for (DancerRun* rp : runs) {
+        DancerRun& A = *rp;
+        if (!A.placed()) continue;
+        for (const FloorThing& t : things) {
+            const float R = t.r + kBodyRadius;
+            {  // The body (where a move has carried it) too close: eased out (from the thing's nearest point).
+                const float nx = std::clamp(A.bodyX(), t.x - t.hw, t.x + t.hw);
+                const float bx = A.bodyX() - nx, bz = A.bodyZ() - t.z, bd = std::hypot(bx, bz);
+                if (bd < R + kBodySoft && bd > 1e-4f) {
+                    const float mag = std::min(6.0f, kBodyGain * (R + kBodySoft - bd));
+                    A.steer(bx / bd * mag * 2, bz / bd * mag * 2);
+                }
+            }
+            // A card (a stadium) in the way of where they are headed: along it towards its nearer end and round,
+            // rather than held up against its face (head on, the push only meets the walk).
+            if (t.hw > 0) {
+                const float bz = A.bodyZ() - t.z, sz = A.slotZ() - t.z;
+                if (bz * sz < 0 && std::fabs(bz) < 1.0f) {
+                    const float xc = A.bodyX() + (A.slotX() - A.bodyX()) * bz / (bz - sz);  // where it crosses
+                    const float off = xc - t.x;
+                    if (std::fabs(off) < t.hw + R) A.steer((off >= 0 ? 1.0f : -1.0f) * (1.0f + 3.0f * (1.0f - std::fabs(bz))), 0);
+                }
+            }
+            // Heading into it within kAvoidHorizon: steer away from where they would touch, keeping right. (A stadium:
+            // the first of the circles along it they would touch, so one steer a thing however wide.)
+            const float wx = A.vx(), wz = A.vz();
+            const float a = wx * wx + wz * wz;
+            if (a < 1e-6f) continue;
+            const int n = t.hw > 0 ? 1 + int(std::ceil(2.0f * t.hw / 0.1f)) : 1;
+            float tau = kAvoidHorizon + 1, dx = 0, dz = 0;
+            for (int i = 0; i < n; ++i) {
+                const float cx = n == 1 ? t.x : t.x - t.hw + 2.0f * t.hw * float(i) / float(n - 1);
+                const float ex = cx - A.x(), ez = t.z - A.z();
+                const float b = wx * ex + wz * ez, c = ex * ex + ez * ez - R * R;
+                if (b <= 0 || c < 0) continue;  // not heading at it (inside: pushOutOf)
+                const float disc = b * b - a * c;
+                if (disc <= 0) continue;  // passes clear
+                const float ti = (b - std::sqrt(disc)) / a;
+                if (ti > 0 && ti < tau) tau = ti, dx = ex, dz = ez;
+            }
+            if (tau > kAvoidHorizon) continue;
+            float rx = dx - wx * tau, rz = dz - wz * tau;
+            const float rl = std::hypot(rx, rz);
+            if (rl > 1e-4f) {
+                rx /= rl;
+                rz /= rl;
+            } else {
+                const float dl = std::sqrt(dx * dx + dz * dz);
+                rx = dx / dl;
+                rz = dz / dl;
+            }
+            const float wl = std::sqrt(a);
+            const float rightX = -wz / wl, rightZ = wx / wl;
+            float ux = -rx + 0.5f * rightX, uz = -rz + 0.5f * rightZ;
+            const float ul = std::hypot(ux, uz);
+            ux /= ul;
+            uz /= ul;
+            // (Twice a pair's share: the thing doesn't move out of the way.)
+            const float mag = std::min(4.0f, 0.9f * (kAvoidHorizon - tau) / (tau + 0.15f));
+            A.steer(ux * mag * 2, uz * mag * 2);
+        }
+    }
+}
+
+void pushOutOf(const std::vector<DancerRun*>& runs, const std::vector<FloorThing>& things, double dt) {
+    const float most = float(1.5 * std::clamp(dt, 0.0, 0.25));
+    for (DancerRun* rp : runs) {
+        DancerRun& A = *rp;
+        if (!A.placed()) continue;
+        for (const FloorThing& t : things) {
+            const float R = t.r + 0.6f * kBodyRadius;
+            const float nx = std::clamp(A.x(), t.x - t.hw, t.x + t.hw);
+            const float dx = A.x() - nx, dz = A.z() - t.z, d = std::hypot(dx, dz);
+            if (d >= R) continue;
+            // (Dead on it: out the shorter way, sideways round a circle, front or back off a card.)
+            float ux = 0, uz = 0;
+            if (d > 1e-4f) ux = dx / d, uz = dz / d;
+            else if (t.hw > 0) uz = A.z() >= t.z ? 1.0f : -1.0f;
+            else ux = t.x > 0 ? -1.0f : 1.0f;
+            const float step = std::min(R - d, most);
+            A.nudge(ux * step, uz * step);
+        }
+    }
+}
+
+float floorTaken(const StageCamera& cam, const std::vector<FloorThing>& things) {
+    if (things.empty()) return 0.0f;
+    constexpr int kRows = 16, kCols = 48;
+    float taken = 0, full = 0;
+    for (int k = 0; k < kRows; ++k) {
+        const float z = cam.floorBack + (kFloorZMax - cam.floorBack) * (float(k) + 0.5f) / float(kRows);
+        const float wx = float(cam.halfWidth) * 0.92f * floorWiden(cam, z);
+        for (int i = 0; i < kCols; ++i) {
+            const float x = -wx + 2 * wx * (float(i) + 0.5f) / float(kCols);
+            full += wx;
+            for (const FloorThing& t : things) {
+                const float nx = std::clamp(x, t.x - t.hw, t.x + t.hw);
+                if (std::hypot(x - nx, z - t.z) < t.r + 0.6f * kBodyRadius) {
+                    taken += wx;
+                    break;
+                }
+            }
+        }
+    }
+    return full > 0 ? taken / full : 0.0f;
+}
+
 void keepApart(const std::vector<DancerRun*>& runs) {
     // Their spots, and their bodies too (2026-12-03): a move carries the body up to about .3 from its spot (travel is
     // held to .75 leg lengths), so two spots kMinApart apart could put the bodies half that apart. avoidEachOther eases
@@ -2120,7 +2237,7 @@ void keepApart(const std::vector<DancerRun*>& runs) {
         A.nudge(-dx * deficit * sa, -dz * deficit * sa);
         B.nudge(dx * deficit * sb, dz * deficit * sb);
     };
-    for (int pass = 0; pass < 4; ++pass)
+    for (int pass = 0; pass < 3; ++pass)
         for (std::size_t i = 0; i < runs.size(); ++i)
             for (std::size_t j = i + 1; j < runs.size(); ++j) {
                 DancerRun& A = *runs[i];
@@ -2340,9 +2457,15 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
     // Riding (perched on a grown-up): turned as they are, the feet off the floor (no steps, nothing held there).
     const float ride = std::clamp(ride_.on, 0.0f, 1.0f), rideE = ride * ride * (3 - 2 * ride);
     if (ride > 0) facing_ += std::remainder(ride_.yaw - facing_, 6.2831853f) * rideE;
+    // A stunt (circus tricks): turned as it says, the feet off the floor's steps too (the stunt places the body).
+    const float stunt = std::clamp(stunt_.on, 0.0f, 1.0f);
+    if (stunt > 0 && std::isfinite(stunt_.yaw)) {
+        const float se = stunt * stunt * (3 - 2 * stunt);
+        facing_ += std::remainder(stunt_.yaw - facing_, 6.2831853f) * se;
+    }
     pose_.bodyYaw += facing_;
     if (free) pose_.headYaw += dir.look;
-    if (ride > 0) {
+    if (ride > 0 || stunt > 0) {
         vx_ = vz_ = 0;
         walk_ = 0;
         feetPlaced_ = false;
@@ -2369,7 +2492,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
         headExtSet_ = true;
     }
     groundPose(sk_, pose_, &headExt_);
-    if (floorFixes.pins && ride <= 0) pinContacts(dt);
+    if (floorFixes.pins && ride <= 0 && stunt <= 0) pinContacts(dt);
     // The reach playing (the stage keeps neighbors out of it).
     if (pose_.ground > 0.05f) {
         const Routine* rr = usedLeader_ ? dir.leader->routineAt(mh.beat) : choreo_.routineAt(mh.beat);
@@ -2400,6 +2523,7 @@ void DancerRun::step(double t, double dt, const MusicState& m, float energy, con
         z_ = ride_.ground.z + (up.z - ride_.ground.z) * rideE;
         lift_ += (up.y - lift_) * rideE + 0.05f * sk_.size * std::sin(3.14159265f * rideE);  // (a little lift over)
     }
+    placeStunt();
     // Where the body is (the pelvis over the floor), for the crowd: a move carries it up to about .3 from the spot.
     {
         const V3 pv = pelvisAt(sk_, pose_);
@@ -2414,7 +2538,6 @@ void DancerRun::stepHair(double dt) {
     // Where the hanging hair ends at rest (behind and below each side of the head), on the stage.
     const Frame head = headFrame(sk_, pose_);
     const float R = sk_.headR, k = scale_;
-    const V3 place{x_, lift_, z_};
     if (k < 0.05f) {
         for (HairTip& h : hair_) h.set = false;
         pose_.hairSwing[0] = pose_.hairSwing[1] = V3{};
@@ -2429,7 +2552,7 @@ void DancerRun::stepHair(double dt) {
     for (int side = 0; side < 2; ++side) {
         HairTip& t = hair_[side];
         const float sx = side == 0 ? 1.0f : -1.0f;
-        const V3 rest = place + (head.o + head.dir(V3{sx * 0.9f * R, -1.1f * R, -0.7f * R})) * k;
+        const V3 rest = worldOf(head.o + head.dir(V3{sx * 0.9f * R, -1.1f * R, -0.7f * R}));
         const V3 tip = rest + hang;
         if (!t.set || dt > 0.1) {
             t.x = t.target = tip;
@@ -2505,10 +2628,12 @@ void orthonormalize(Frame& f) {
     f.z = normalize(f.z - f.y * dot(f.z, f.y), {0, 0, 1});
     f.x = cross(f.y, f.z);
 }
-HairCollider toStage(const HairCollider& c, V3 place, float k) {
+HairCollider toStage(const HairCollider& c, const Frame& place, float k) {
     HairCollider w = c;
-    w.a = place + c.a * k;
-    w.b = place + c.b * k;
+    w.a = place.o + place.dir(c.a) * k;
+    w.b = place.o + place.dir(c.b) * k;
+    w.x = place.dir(c.x);
+    w.z = place.dir(c.z);
     w.r0 = c.r0 * k;
     w.r1 = c.r1 * k;
     return w;
@@ -2583,12 +2708,15 @@ void DancerRun::stepHairSim(double dt) {
         }
         S.defsSet = true;
     }
-    const V3 place{x_, lift_, z_};
+    const V3 place = placeF_.o;
     Frame H = headFrame(sk_, pose_);
-    H.o = place + H.o * k;
+    H.o = worldOf(H.o);
+    H.x = placeF_.dir(H.x);
+    H.y = placeF_.dir(H.y);
+    H.z = placeF_.dir(H.z);
     HairCollider col[kHairColliders];
     hairColliders(spec_.look, sk_, pose_, col);
-    for (HairCollider& c : col) c = toStage(c, place, k);
+    for (HairCollider& c : col) c = toStage(c, placeF_, k);
     const float R = sk_.headR;
     const V3 down{0, -1, 0};
     auto goalDir = [&](const HairChainDef& d, const Frame& hf, float* firm) {
@@ -2724,6 +2852,7 @@ void DancerRun::stepHairSim(double dt) {
                 // closest to each collider's axis, then the point itself. The first link's upper half grows out of
                 // the head and lies on it.
                 auto collideLink = [&](int i) {
+                    bool pushed = false;
                     for (int j = 0; j < nearN; ++j) {
                         // (A long column's first link hangs by the shoulder: an arm raised there passes through it
                         // rather than flick the column round from its root.)
@@ -2735,6 +2864,7 @@ void DancerRun::stepHairSim(double dt) {
                             V3 nrm;
                             const float depth = colliderDepth(cj, lerp(x[i - 1], x[i], at), rad, &nrm);
                             if (depth <= 0) continue;
+                            pushed = true;
                             if (i == 1) {  // the root is fixed: turn the link about it
                                 push(i, nrm, std::min(depth / at, 3.0f * depth));
                             } else {  // move both ends, so the point on the link moves out by `depth`
@@ -2744,6 +2874,7 @@ void DancerRun::stepHairSim(double dt) {
                             }
                         }
                     }
+                    return pushed;
                 };
                 for (int i = 1; i <= d.segs; ++i) {
                     // Lengths (follow the leader, root to tip), no sharp kinks (a joint bends at most 30 degrees: hair
@@ -2776,8 +2907,15 @@ void DancerRun::stepHairSim(double dt) {
                         xp[i].y = std::min(xp[i].y, above);
                     }
                 }
-                // Once more, tip to root, collisions only: a push further down can move a point back in.
-                for (int i = d.segs; i >= 1; --i) collideLink(i);
+                // Again, tip to root, collisions only: a push further down can move a point back in, and a point
+                // wedged between two colliders (the crevice where the head meets the shoulder) is pushed out of one
+                // into the other: up to four passes (until one pushes nothing), the pushes settling outwards, clear
+                // of both (one pass left a pigtail under a beanie 5.5 cm into the shoulder, 2026-12-18; three, 1 cm).
+                for (int pass = 0; pass < 4; ++pass) {
+                    bool any = false;
+                    for (int i = d.segs; i >= 1; --i) any = collideLink(i) || any;
+                    if (!any) break;
+                }
             }
         }
         // Held to a sensible lag (a spin trails the volumes, it doesn't wind them round).
@@ -2801,7 +2939,10 @@ void DancerRun::stepHairSim(double dt) {
     hairOut_.chains = S.chains;
     hairOut_.bendLong = longHair_;
     for (int c = 0; c < S.chains; ++c)
-        for (int i = 0; i <= S.def[c].segs; ++i) hairOut_.pts[c][i] = (S.x[c][i] - place) * (1.0f / k);
+        for (int i = 0; i <= S.def[c].segs; ++i) {
+            const V3 d = S.x[c][i] - place;
+            hairOut_.pts[c][i] = V3{dot(d, placeF_.x), dot(d, placeF_.y), dot(d, placeF_.z)} * (1.0f / k);
+        }
     const V3 lt = (S.jp - H.o) * (1.0f / k), tr = turnBetween(H, S.lag);
     // (Hair 2: twice the lag, still held to the limits.)
     const float more = std::min(hairAmt_, 2.0f);
@@ -3131,11 +3272,100 @@ float floorNeed(const FloorReach& r, float facing, float dx, float dz, float pad
     return r.toward(a) + pad;
 }
 
+void DancerRun::placeStunt() {
+    placeF_ = Frame{};
+    placeF_.o = {x_, lift_, z_};
+    const float on = std::clamp(stunt_.on, 0.0f, 1.0f);
+    if (on <= 0 || scale_ <= 1e-4f) return;
+    const float e = on * on * (3 - 2 * on), k = scale_;
+    // The turn about the dancer's own axes as they face: `left` (pitch: + heads forward) and `front` (roll: + to their
+    // right). Rodrigues' formula.
+    const V3 front{std::sin(facing_), 0, std::cos(facing_)}, left{std::cos(facing_), 0, -std::sin(facing_)};
+    auto turn = [](V3 v, V3 n, float a) {
+        const float c = std::cos(a), s = std::sin(a);
+        return v * c + cross(n, v) * s + n * (dot(n, v) * (1 - c));
+    };
+    const float pitch = stunt_.pitch * e, roll = stunt_.roll * e;
+    const float spin = stunt_.spin * e;
+    const bool spun = std::fabs(spin) > 1e-6f && length(stunt_.axis) > 0.5f;
+    auto R = [&](V3 v) {
+        v = stunt_.rollFirst ? turn(turn(v, front, roll), left, pitch) : turn(turn(v, left, pitch), front, roll);
+        return spun ? turn(v, normalize(stunt_.axis), spin) : v;
+    };
+    Frame F;
+    F.x = R({1, 0, 0});
+    F.y = R({0, 1, 0});
+    F.z = R({0, 0, 1});
+    // The anchor (character space) and where it goes.
+    const V3 pel = pelvisAt(sk_, pose_);
+    const Frame chest = chestFrame(sk_, pose_);
+    const float cy = std::cos(pose_.bodyYaw), sy = std::sin(pose_.bodyYaw);
+    auto body = [&](V3 p) {  // the body frame (bodyOf: moved by bodyX / bodyZ, turned by bodyYaw)
+        return V3{pose_.bodyX + p.x * cy + p.z * sy, p.y, pose_.bodyZ - p.x * sy + p.z * cy};
+    };
+    auto wrist = [&](int side) {  // the hand target, pulled in to the arm's reach (as the IK does)
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        const V3 sh = chest.point({sx * sk_.shoulderHalf, sk_.shoulderY, 0});
+        V3 h = chest.point(side == 0 ? pose_.handL : pose_.handR);
+        const float reach = 0.995f * (sk_.upperArm + sk_.forearm), d = length(h - sh);
+        if (d > reach) h = sh + (h - sh) * (reach / d);
+        return h;
+    };
+    auto ankle = [&](int side) { return body((side == 0 ? pose_.footL : pose_.footR) + V3{0, sk_.ankleY, 0}); };
+    auto toe = [&](int side) {
+        const float yaw = side == 0 ? pose_.footYawL : pose_.footYawR, pitch = side == 0 ? pose_.footPitchL : pose_.footPitchR;
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        const V3 fwd{sx * std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+        return body((side == 0 ? pose_.footL : pose_.footR) + V3{0, sk_.ankleY * 0.6f, 0} + fwd * 0.07f);
+    };
+    V3 O;
+    if (stunt_.anchor == Anchor::Floor) {
+        // The pelvis over (at.x, at.z); the lowest of the feet (soles), knees, hands, head and pelvis at at.y.
+        struct Ball {
+            V3 p;
+            float r;
+        };
+        const Frame head = headFrame(sk_, pose_);
+        const Ball pts[] = {{ankle(0), sk_.ankleY}, {ankle(1), sk_.ankleY}, {kneeAt(sk_, pose_, 0), 0.05f},
+                            {kneeAt(sk_, pose_, 1), 0.05f},   {wrist(0), 0.07f},        {wrist(1), 0.07f},
+                            {head.o, sk_.headR},              {pel, 0.09f},
+                            // (The toes: the shoe runs on past the ankle.)
+                            {toe(0), 0.035f},                 {toe(1), 0.035f}};
+        float low = 1e9f;
+        for (const Ball& b : pts) low = std::min(low, F.dir(b.p).y * k - b.r * k);
+        // (And the hair and hat round the head, as floor moves keep them off the floor: a bun upside down.)
+        if (!headExtSet_) {
+            headExt_ = headExtent(spec_.look, sk_);
+            headExtSet_ = true;
+        }
+        for (int i = 0; i < headExt_.n; ++i) low = std::min(low, F.dir(head.point(headExt_.pts[i])).y * k);
+        const V3 rp = F.dir(pel) * k;
+        O = {stunt_.at.x - rp.x, stunt_.at.y - low, stunt_.at.z - rp.z};
+    } else {
+        V3 a = pel;
+        if (stunt_.anchor == Anchor::Hands) a = (wrist(0) + wrist(1)) * 0.5f;
+        else if (stunt_.anchor == Anchor::Knees) a = (kneeAt(sk_, pose_, 0) + kneeAt(sk_, pose_, 1)) * 0.5f;
+        else if (stunt_.anchor == Anchor::Feet) a = (ankle(0) + ankle(1)) * 0.5f;
+        O = stunt_.at - F.dir(a) * k;
+    }
+    placeF_.o = lerp(placeF_.o, O, e);
+    placeF_.x = F.x;
+    placeF_.y = F.y;
+    placeF_.z = F.z;
+    // The spot goes along (the stage's own placement takes over from there when the stunt ends).
+    const V3 pw = worldOf(pel);
+    x_ += (pw.x - k * pel.x - x_) * e;
+    z_ += (pw.z - k * pel.z - z_) * e;
+    vx_ = vz_ = 0;
+}
+
 void DancerRun::build(BodyOut& out) const {
     if (scale_ <= 1e-3f) return;
-    Frame place;
-    place.o = {x_, lift_, z_};
-    buildBody(spec_.look, sk_, pose_, place, scale_, out, hairPhysics() && sim_.set ? &hairOut_ : nullptr);
+    buildBody(spec_.look, sk_, pose_, placeF_, scale_, out, hairPhysics() && sim_.set ? &hairOut_ : nullptr);
+    if (stunt_.on > 0) {  // (turned or up in the air: the floor under the pelvis, for the name tag and shadow)
+        const V3 pel = worldOf(pelvisAt(sk_, pose_));
+        out.rootFloor = {pel.x, 0, pel.z};
+    }
 }
 
 std::string DancerRun::describe(double) const { return desc_; }

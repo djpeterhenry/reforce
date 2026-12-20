@@ -800,7 +800,7 @@ TEST_CASE("trees: leaves unfurl on the outer twigs, bounded and deterministic; w
 
 TEST_CASE("trees: Radial Bloom vibrates outwards on every beat, harder on the bar line") {
     reforce::scene::Environment env;
-    OrganicRun r(committedOrganic("Radial Bloom"), env, "Radial Bloom", 0.0, 4.0, 40.0, nullptr);
+    OrganicRun r(committedOrganic("(Radial Bloom)"), env, "(Radial Bloom)", 0.0, 4.0, 40.0, nullptr);
     for (double t = 0; t < 20.0; t += 1.0 / 60.0) clockStep(r, t);
     REQUIRE(r.tree().done());
     auto meanR = [&](double beat, double drop = 0) {

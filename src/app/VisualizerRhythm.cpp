@@ -401,6 +401,9 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         who->bustMove();
     } else if (key == "dancefamily") {
         bringTestFamily(lastDanceT_);
+    } else if (key == "circus") {  // TRICK[=WHO,WHO...] | off | clear: circus tricks (VisualizerCircus.cpp)
+        circusError_ = startCircus(value, lastDanceT_);
+        if (!circusError_.empty()) return circusError_;
     } else if (key == "danceride") {  // ID, NAME, #N or "any": a child up on a grown-up's head (stepRides)
         if (const std::string err = startRide(value, stage_.beat, lastDanceT_); !err.empty()) return err;
     } else if (key == "danceheart") {  // ID (the panel), NAME, #N or "any": a guest's heart floats up (stepGuestHearts;
@@ -459,12 +462,30 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
             }
     } else if (key == "guestcall") {  // ID or the saved name: a past guest on stage until cleared
         if (!callGuest(value, std::max(0.0, lastDanceT_))) return "guestcall: no past guest \"" + value + "\" here";
+    } else if (key == "toonflats" || key == "toonflat" || key == "toonflatsize" || key == "toonflatlight") {
+        return toonFlatsCommand(key, value);  // flat toon dancers (no dancers needed: they bring the floor)
+    } else if (key == "christmas") {
+        // Everything Christmas at once (Peter 2026-12-19: one switch): the tree, the string lights, the presents, the
+        // snowman, Santa hats and snow; each keeps its own command. The snow is turned on for the session, not saved (reforce.Dancer.Snow is the Snow button's).
+        const bool on = value == "on" || value == "1";
+        if (on && !stageUp()) return "christmas: nobody on the floor (bring on a dancer or the toons first)";
+        const std::string v = on ? "on" : "off";
+        for (const char* k : {"xmastree", "stringlights", "gifts", "snowman", "dancewinter"}) winterCommand(k, v);
+        setBeatParam("snow", v);
+        rlog("[reforce] Christmas %s\n", on ? "on" : "off");
+    } else if (key == "dancewinter") {
+        return winterCommand(key, value);  // (no dancers needed: the next ones come dressed)
+    } else if (!stageUp() && (key == "xmastree" || key == "stringlights" || key == "gifts" || key == "snowman") &&
+               value != "off" && value != "0") {
+        return key + ": nobody on the floor (bring on a dancer or the toons first)";
+    } else if (key == "xmastree" || key == "stringlights" || key == "gifts" || key == "snowman") {
+        return winterCommand(key, value);
     } else if (!stageUp() && (key == "confetti" || key == "balloons" || key == "co2" || key == "sparks" || key == "pyro" ||
                               ((key == "mirrorball" || key == "lasers" || key == "sheets" || key == "bubbles" ||
                                 key == "drone" || key == "rig") &&
                                (value == "on" || value == "1")))) {
         // The floor's things need the dance floor: someone dancing.
-        return key + ": nobody is dancing (bring on a dancer first)";
+        return key + ": nobody on the floor (bring on a dancer or the toons first)";
     } else if (key == "confetti" || key == "balloons" || key == "partyclear") {
         // Party props on the stage (engine/Party): dropped now, cleared now.
         if (!party_) party_ = std::make_unique<engine::party::Party>(0x70617274ull);
@@ -505,6 +526,36 @@ std::string Visualizer::setBeatParam(const std::string& key, const std::string& 
         fogPref_ = value == "on" || value == "1";
         if (stageUp() || !fogPref_) fog_.set(fogPref_);
         rlog("[reforce] low fog %s\n", !fogPref_ ? "off (thinning away)" : stageUp() ? "rolling in" : "on (with the next dancer)");
+    } else if (key == "snowdepth") {
+        // How deep the snow lies (saved, reforce.Dancer.SnowDepth): dusting (a few cm, the first look) or deep (piled
+        // up to a dancer's shins, drifts against the wall and in the corners, trenches; Peter 2026-12-19).
+        if (value != "dusting" && value != "deep") return "snowdepth: dusting | deep";
+        snowDepth_ = value;
+        rlog("[reforce] snow depth: %s\n", value.c_str());
+    } else if (key == "snow") {
+        // Snow on the dance floor (engine/Snow; a prototype). on / off saved (reforce.Dancer.Snow): on, it snows
+        // whenever someone is dancing; off, the snow stops and what lies melts away. clear: the floor swept now;
+        // gust: a gust now (as on a drop); fill: the floor snowed in at once (a look at it); light | normal | heavy:
+        // how hard it snows (saved, reforce.Dancer.SnowRate).
+        if (value == "on" || value == "1" || value == "off" || value == "0") {
+            snowPref_ = value == "on" || value == "1";
+            if (snowPref_ && stageUp() && !snow_) snow_ = std::make_unique<engine::snow::Snow>(0x736e6f77ull);
+            rlog("[reforce] snow %s\n", !snowPref_ ? "off (melting away)" : stageUp() ? "falling" : "on (with the next dancer)");
+        } else if (value == "light" || value == "normal" || value == "heavy") {
+            snowRate_ = value;
+            rlog("[reforce] snow: %s\n", value.c_str());
+        } else if (!snow_) {
+            return "snow: it isn't snowing";
+        } else if (value == "clear") {
+            snow_->clear();
+            rlog("[reforce] snow swept away\n");
+        } else if (value == "gust") {
+            snow_->gust(1.0f);
+            rlog("[reforce] a gust through the snow\n");
+        } else if (value == "fill") {
+            snow_->fill();
+            rlog("[reforce] the floor snowed in\n");
+        }
     } else if (key == "co2") {
         fog_.fireCo2(value == "chase", value == "fire" || value == "chase" ? engine::stagefx::kJetSeconds : num);
         rlog("[reforce] CO2 %s on the next beat\n", value == "chase" ? "chase" : "blast");
@@ -727,6 +778,9 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     r.danceHidden = danceHidden_;
     r.danceBall = ball_.wanted();
     r.danceFog = fogPref_;
+    r.danceSnow = snowPref_;
+    r.danceSnowRate = snowRate_;
+    r.danceSnowDepth = snowDepth_;
     r.danceDrone = drone_.wanted();
     r.danceDroneShot = drone_.active() ? engine::drone::shotName(drone_.shot()) : "";
     r.danceDroneBust = droneBust_;
@@ -766,6 +820,20 @@ void Visualizer::rhythmState(engine::RhythmState& r) const {
     for (const sync::HeartGroup& g : sync::groupHearts(heartLog_, 120, 150))
         r.hearts.push_back({g.first, g.last, g.name, g.count, g.gems, g.vip, g.artist, g.title});
     r.danceBubbles = bubbleMachine_;
+    r.danceTree = winterTree_.wanted();
+    r.danceToonFlats = toonGang_.wanted() || toonFlatsAsked_;
+    r.danceToonFlatNames = toonFlatNames();
+    r.danceToonFlatPerformers = toonFlatPerformers();
+    if (toonFlatsAsked_) r.danceToonFlatOn = toonFlatsWant_.empty() ? r.danceToonFlatNames : toonFlatsWant_;
+    else r.danceToonFlatOn = toonGang_.wantedNames();
+    r.danceStringLights = winterGarland_.wanted();
+    r.danceGifts = winterGifts_.wanted();
+    r.danceSnowman = winterSnowman_.wanted();
+    r.danceWinterHats = winterWardrobe_;
+    r.danceCircus = circus_.status();
+    r.danceCircusError = circusError_;
+    r.danceTreeBulbs = std::string(engine::winter::bulbsName(winterTree_.bulbs()));
+    r.danceStringBulbs = std::string(engine::winter::bulbsName(winterGarland_.bulbs()));
     r.guests = guestsOn_;
     r.guestMinutes = guestsMinutes_;
     r.guestHeartStyle = heartStyle_;

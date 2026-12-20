@@ -793,20 +793,27 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         int inVip = 0;
         for (const auto& d : liveDancers_)
             if (!d->leaving() && dancerVipState(*d) == "in") ++inVip;
-        const float share = std::max(0.35f, mingle_.floorShare(stage_.cam));
+        // (And the floor the flat toons take: their strips, where no dancer stands. Peter 2026-12-19: "The camera
+        // should allow for the floor taken by the toons".)
+        std::vector<engine::FloorThing> toonThings;
+        for (const auto& f : stage_.flats) toonThings.push_back(toonKeep(f));
+        const float share = std::max(0.35f, mingle_.floorShare(stageLayout_) - engine::floorTaken(stageLayout_, toonThings));
         const float crowd = std::max(float(onStage), float(onStage - inVip) / share);
-        const float most = std::clamp(0.6f * std::sqrt(share), 0.5f, 0.6f);
-        const float want = crowd > 14 ? std::max(most, std::sqrt(14.0f / crowd)) : 1.0f;
+        const float most = std::clamp(0.6f * std::sqrt(share), kCrowdZoomMin, 0.6f);
+        float want = crowd > 14 ? std::max(most, std::sqrt(14.0f / crowd)) : 1.0f;
+        // Any flat toon out (engine/ToonFlats): the camera pulled back at least as for the whole gang, so its rows
+        // stand apart as in the cartoon. The same however many are out (Peter 2026-12-19: one coming or going used to
+        // move the camera, and with it everyone's spot); their spots are worked out for this camera (stepToonFlats).
+        if (toonGang_.active()) want = std::min(want, kToonZoom);
         danceZoom_ += (want - danceZoom_) * float(std::min(1.0, dt * 1.2));
     }
     // Pulled back for a crowd: the floor reaches further back too (zoom .5: about twice as deep).
     // ... and looks down more (zoom .5: from a little above head height to about a balcony), so the rows further back
     // rise up the frame instead of all standing along the bottom.
-    stage_.cam = engine::stageCamera(aspect, danceHeight_ * danceZoom_,
-                                     engine::kFloorZMin - (1.0f / danceZoom_ - 1.0f) * (engine::kFloorZMax - engine::kFloorZMin),
-                                     0.29 + 0.6 * (1.0 - danceZoom_));
+    stage_.cam = crowdCamera(aspect, danceZoom_);
     stage_.zoom = danceZoom_;
-    const float floorTarget = danceFloor_ && !liveDancers_.empty() ? 1.0f : 0.0f;
+    stageLayout_ = stage_.cam;
+    const float floorTarget = danceFloor_ && (!liveDancers_.empty() || toonGang_.active()) ? 1.0f : 0.0f;
     stage_.floor += (floorTarget - stage_.floor) * float(std::min(1.0, dt * 2.5));
     if (stage_.floor < 0.002f && floorTarget == 0) stage_.floor = 0;
     danceShow_ = danceHidden_ ? std::max(0.0f, danceShow_ - float(dt / 0.5)) : std::min(1.0f, danceShow_ + float(dt / 0.5));
@@ -817,9 +824,9 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     const int n = int(liveDancers_.size());
     stage_.bodyCount = 0;
     stepVipWays(t, dt);
-    if (n == 0 && !vipBouncer_ && !vipRopes_.active() && !bottlesActive()) {
+    if (n == 0 && !vipBouncer_ && !vipRopes_.active() && !bottlesActive() && !circus_.any() && circusCast_.empty()) {
         nameTags_.clear();
-        stage_.shadows = 0;
+        stage_.shadows = toonGang_.active() ? 1.0f : 0.0f;  // (the flat toon dancers' shadows)
         if (stage_.floor <= 0) return;
         const engine::dance::MusicState m = danceMusic(t, audio);
         stage_.beat = m.beat;
@@ -908,7 +915,7 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
         for (const std::size_t a : of) ps.push_back(people[a]);
         for (auto& p : ps)  // (dancing with someone on the other side of the ropes: nobody in particular)
             if (p.with && std::none_of(ps.begin(), ps.end(), [&](const auto& o) { return o.id == p.with; })) p.with = 0;
-        const std::vector<engine::StageSpot> got = mg.plan(ps, stage_.cam, m.beat, dt, seed);
+        const std::vector<engine::StageSpot> got = mg.plan(ps, stageLayout_, m.beat, dt, seed);
         for (std::size_t i = 0; i < of.size(); ++i) {
             engine::StageSpot sp = got[i];
             sp.leader = sp.leader >= 0 ? int(of[std::size_t(sp.leader)]) : -1;
@@ -945,10 +952,23 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
                     // (Out sideways along x mostly: the floor is wider than it is deep.)
                     const float ux = d > 1e-3f ? dx / d : 1.0f, uz = d > 1e-3f ? dz / d : 0.0f;
                     sp.x = hx + ux * 0.6f;
-                    sp.z = std::clamp(hz + uz * 0.6f, stage_.cam.floorBack, engine::kFloorZMax);
+                    sp.z = std::clamp(hz + uz * 0.6f, stageLayout_.floorBack, engine::kFloorZMax);
                 }
     }
+    // Winter things on the floor (engine/Winter: the tree, the snowman, the presents): nobody plans to stand in them.
+    for (const engine::winter::Keep& k : winterKeeps_)
+        for (engine::StageSpot& sp : spots) {
+            const float nx = k.nearX(sp.x);  // (a toon's card: its nearest point)
+            const float dx = sp.x - nx, dz = sp.z - k.z, d = std::hypot(dx, dz), r = k.r + 0.12f;
+            if (d >= r) continue;
+            const float ux = d > 1e-3f ? dx / d : (k.x > 0.0f ? -1.0f : 1.0f), uz = d > 1e-3f ? dz / d : 0.0f;
+            sp.x = nx + ux * r;
+            sp.z = std::clamp(k.z + uz * r, stageLayout_.floorBack, engine::kFloorZMax);
+        }
     const float energy = m.locked ? 1.0f : 0.7f;  // unlocked: smaller, gentler moves
+    // Circus tricks: the acts cue their performers; everyone else keeps out of the acts' room.
+    stepCircus(t, dt, m);
+    circusKeepOut(spots, act);
     stepRides(m, t);
     // Nobody walks through anybody (engine::avoidEachOther / keepApart): steer before the step, separate after. (A
     // child riding on someone is up off the floor: not in the crowd.)
@@ -956,18 +976,40 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     for (auto& d : liveDancers_)
         if (!d->riding() && std::none_of(rides_.begin(), rides_.end(), [&](const DanceRide& r) {
                 return r.kid == d->seed() && r.start > 0;  // (close behind the grown-up from the crouch on)
-            }))
+            })) {
+            // (Circus performers up in the air, or on someone, are out of the crowd too.)
+            if (const engine::circus::Cue* cue = circus_.cueFor(d->seed()); cue && !cue->crowd) continue;
             crowd.push_back(d.get());
+        }
     if (vipBouncer_) crowd.push_back(vipBouncer_.get());
     for (auto& b : bottleServer_)
         if (b) crowd.push_back(b.get());
     engine::avoidEachOther(crowd);
+    // Round the things standing on the floor (the flat toons, the tree, the snowman, the presents), not through them.
+    std::vector<engine::FloorThing> floorThings;
+    for (const engine::winter::Keep& k : winterKeeps_) floorThings.push_back({k.x, k.z, k.r, k.hw});
+    engine::steerAround(crowd, floorThings);
     steerOffRopes();
     for (std::size_t a = 0; a < act.size(); ++a) {
         auto& run = *liveDancers_[std::size_t(act[a])];
         const engine::StageSpot& sp = spots[a];
         run.setSlot(sp.x, sp.z);
         engine::DanceDirection dir;
+        // A circus trick: the act's pose, stunt and spot, exact (no humanising: hands meet props and partners).
+        if (const engine::circus::Cue* cue = circus_.cueFor(run.seed())) {
+            if (std::isfinite(cue->x)) run.setSlot(cue->x, cue->z);
+            dir.pose = cue->pose;
+            dir.facing = cue->facing;
+            dir.role = cue->role;
+            dir.floorRoom = -1.0f;
+            run.setStunt(cue->stunt);
+            run.setHuman(0);
+            run.setHairMotion(float(danceHair_));
+            run.setLongHair(danceLongHair_);
+            run.step(t, dt, m, 1.0f, dir);
+            continue;
+        }
+        if (run.inStunt()) run.setStunt({});
         // A shoulder ride: the child perched (until they start down), the grown-up holding still and bouncing.
         if (auto rd = std::find_if(rides_.begin(), rides_.end(),
                                    [&](const DanceRide& r) { return r.kid == run.seed() || r.carrier == run.seed(); });
@@ -1025,10 +1067,12 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             liveDancers_[std::size_t(k)]->setHuman(float(danceHuman_));
             liveDancers_[std::size_t(k)]->setHairMotion(float(danceHair_));
             liveDancers_[std::size_t(k)]->setLongHair(danceLongHair_);
+            if (liveDancers_[std::size_t(k)]->inStunt()) liveDancers_[std::size_t(k)]->setStunt({});
             liveDancers_[std::size_t(k)]->step(t, dt, m, energy);
         }
     stepVipBouncer(t, dt, m);
     stepBottleService(t, dt, m);
+    stepCircusCast(t, dt, m);
     // (Servers come and go inside stepBottleService: the crowd as it is now.)
     std::erase_if(crowd, [&](const engine::DancerRun* r) {
         return r != vipBouncer_.get() && std::none_of(liveDancers_.begin(), liveDancers_.end(), [&](const auto& d) {
@@ -1038,10 +1082,11 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
     for (auto& b : bottleServer_)
         if (b && std::find(crowd.begin(), crowd.end(), b.get()) == crowd.end()) crowd.push_back(b.get());
     engine::keepApart(crowd);
+    engine::pushOutOf(crowd, floorThings, dt);
     confineVip(dt);
     // (The bouncer after the dancers, then the bottle service's servers: stage_.bodies[k] is still liveDancers_[k].)
     const int servers = (bottleServer_[0] ? 1 : 0) + (bottleServer_[1] ? 1 : 0);
-    const int nb = n + (vipBouncer_ ? 1 : 0) + servers;
+    const int nb = n + (vipBouncer_ ? 1 : 0) + servers + int(circusCast_.size());
     if (int(stage_.bodies.size()) < nb) stage_.bodies.resize(std::size_t(nb));
     for (int k = 0; k < n; ++k) {
         auto& body = stage_.bodies[std::size_t(k)];
@@ -1067,6 +1112,14 @@ void Visualizer::stepDancers(double t, const audio::AudioFrame* audio) {
             b->build(body);
         }
         bottleServersBuilt(first, dt);
+        // (The circus cast after the servers.)
+        const std::size_t firstCast = k;
+        for (auto& [seed, run] : circusCast_) {
+            auto& body = stage_.bodies[k++];
+            body.parts.clear();
+            run->build(body);
+        }
+        circusBuilt(firstCast);
     }
     stage_.bodyCount = nb;
     if (!opts_.dancerProbe.empty()) writeDancerProbe(t, m.beat);
@@ -1542,44 +1595,117 @@ void Visualizer::stepGuestHearts(double t) {
     }
 }
 
-void Visualizer::stepParty(double t) {
-    if (!party_) return;
-    const double dt = partyT_ < 0 ? 1.0 / 60.0 : t - partyT_;
-    partyT_ = t;
-    const double A = double(opts_.width) / double(std::max(1u, unsigned(opts_.height)));
+engine::StageCamera Visualizer::crowdCamera(double aspect, float zoom) const {
+    return engine::stageCamera(aspect, danceHeight_ * zoom,
+                               engine::kFloorZMin - (1.0f / zoom - 1.0f) * (engine::kFloorZMax - engine::kFloorZMin),
+                               0.29 + 0.6 * (1.0 - zoom));
+}
+
+engine::party::Stage Visualizer::floorStage() const {
     engine::party::Stage st;
-    st.halfWidth = float(stage_.cam.halfWidth);
-    st.eyeZ = stage_.cam.eye.z;
-    st.zBack = stage_.cam.floorBack;
+    st.halfWidth = float(stageLayout_.halfWidth);
+    st.eyeZ = stageLayout_.eye.z;
+    st.zBack = stageLayout_.floorBack;
     st.zFront = engine::kFloorZMax;
     // The frame's top edge over the middle of the floor and over the wall: drops start just above it.
     float cx = 0.0f, cy = 1.0f;
-    if (stageAt(stage_.cam, 0.5, 0.0, 0.0f, cx, cy)) st.ceiling = std::clamp(cy, 0.8f, 6.0f);
+    if (stageAt(stageLayout_, 0.5, 0.0, 0.0f, cx, cy)) st.ceiling = std::clamp(cy, 0.8f, 6.0f);
     st.wallZ = -2.0f;  // DancerPipeline's wall of visuals
     cx = 0.0f;
     float wy = st.ceiling;
-    st.ceilingWall = stageAt(stage_.cam, 0.5, 0.0, st.wallZ, cx, wy) ? std::clamp(wy, st.ceiling, 12.0f) : st.ceiling;
+    st.ceilingWall = stageAt(stageLayout_, 0.5, 0.0, st.wallZ, cx, wy) ? std::clamp(wy, st.ceiling, 12.0f) : st.ceiling;
     // The floor that shows (Peter 2026-11-30: "cover the entire dance floor"): to where the frame's bottom edge meets
     // it (the bottom edge's height grows towards the camera: bisected), as wide as the disco floor's opaque part.
     {
-        float lo = st.wallZ, hi = std::min(2.0f, stage_.cam.eye.z - 0.5f);
+        float lo = st.wallZ, hi = std::min(2.0f, stageLayout_.eye.z - 0.5f);
         for (int it = 0; it < 20; ++it) {
             const float mid = 0.5f * (lo + hi);
             float x = 0.0f, y = 0.0f;
-            if (!stageAt(stage_.cam, 0.5, 1.0, mid, x, y)) break;
+            if (!stageAt(stageLayout_, 0.5, 1.0, mid, x, y)) break;
             (y < 0.0f ? lo : hi) = mid;
         }
         st.floorFront = std::clamp(0.5f * (lo + hi), engine::kFloorZMax, 1.8f);
     }
-    st.floorHalfWidth = float(stage_.cam.halfWidth) * 1.3f;  // (floor_fs: opaque to 1.3, gone by 1.55)
-    (void)A;
+    st.floorHalfWidth = float(stageLayout_.halfWidth) * 1.3f;  // (floor_fs: opaque to 1.3, gone by 1.55)
+    // As wide as it gets: the camera pulled back all the way for a crowd (kCrowdZoomMin): the snow is laid out for it.
+    st.floorHalfWidthMax = float(crowdCamera(double(opts_.width) / double(opts_.height), kCrowdZoomMin).halfWidth) * 1.3f;
+    st.wide = drone_.active();  // (the drone sees the whole floor: snow falls over all of it)
+    return st;
+}
+
+void Visualizer::stepParty(double t) {
+    if (!party_) return;
+    const double dt = partyT_ < 0 ? 1.0 / 60.0 : t - partyT_;
+    partyT_ = t;
+    const engine::party::Stage st = floorStage();
     party_->setRig(rigCollider_.empty() ? nullptr : &rigCollider_);
     party_->step(dt, st, stage_.bodies.data(), std::min<int>(stage_.bodyCount, int(stage_.bodies.size())));
     party_->parts(stage_.props);
     party_->shadows(stage_.extraShadows);
 }
 
+void Visualizer::stepSnow(double t, const audio::AudioFrame* audio) {
+    // The music's loudness: over about a second against over about half a minute (no audio: as usual).
+    {
+        const double dt = snowT_ < 0 ? 1.0 / 60.0 : std::clamp(t - snowT_, 0.0, 0.25);
+        const double rms = audio ? double(audio->rms) : 0.0;
+        snowLoud_ += (rms - snowLoud_) * std::min(1.0, dt / 1.0);
+        snowSlow_ += (rms - snowSlow_) * std::min(1.0, dt / 30.0);
+    }
+    if (snowPref_ && stageUp() && !snow_) snow_ = std::make_unique<engine::snow::Snow>(0x736e6f77ull);
+    if (!snow_) {
+        stage_.snowShow = 0;
+        return;
+    }
+    const double dt = snowT_ < 0 ? 1.0 / 60.0 : t - snowT_;
+    snowT_ = t;
+    snow_->set(snowPref_ && stageUp());
+    snow_->setRate(snowRate_ == "light" ? 0.5f : snowRate_ == "heavy" ? 1.8f : 1.0f);
+    snow_->setDeep(snowDepth_ == "deep");
+    snow_->setEnergy(snowSlow_ > 1e-4 ? float(std::clamp(0.5 * snowLoud_ / snowSlow_, 0.0, 1.0)) : 0.5f);
+    const int nb = std::min<int>(stage_.bodyCount, int(stage_.bodies.size()));
+    snowIds_.resize(std::size_t(std::max(nb, 0)));
+    for (int k = 0; k < nb; ++k)  // (bodies[k] is liveDancers_[k], then the bouncer and the servers)
+        snowIds_[std::size_t(k)] = k < int(liveDancers_.size()) ? std::uint64_t(liveDancers_[std::size_t(k)]->seed())
+                                                                : (0xb0d1e5ull << 20) + std::uint64_t(k);
+    {  // The flat toons clear the snow they stand on (Peter 2026-12-19): where each card's drawing touches the floor
+       // (its feet, the piano's legs, the bass's endpin). (stage_.flats: as of the last step; stepToonFlats comes after.)
+        std::vector<std::array<float, 4>> standing;
+        for (const auto& f : stage_.flats)
+            if (f.alpha > 0.5f && f.footR > f.footL && !f.moving)  // (stepping aside: no trail through the snow)
+                standing.push_back({f.feet.x + 0.5f * (f.footL + f.footR), f.feet.z,
+                                    std::max(0.0f, 0.5f * (f.footR - f.footL) - 0.05f), 0.07f});
+        snow_->setStanding(std::move(standing));
+    }
+    snow_->step(dt, floorStage(), stage_.bodies.data(), nb, &stage_.props, snowIds_.data());
+    // (Snow settled on the dancers isn't drawn: Peter 2026-12-19, "I don't like the snow collecting on the dancers, let's
+    // stop doing that". Nor on the balloons: "Stop collecting snow on balloons"; any there melts off.)
+    if (party_) {
+        party_->setSnow(-0.5f);
+        // (Deep: the balloons rest on top of the snow, next step.)
+        if (snow_->deep()) party_->setGround([this](float x, float z) { return snow_ ? snow_->groundAt(x, z) : 0.0f; });
+        else party_->setGround(nullptr);
+    }
+    // The low fog thins to about a third while snow lies on the floor (Peter 2026-12-19: it hid the footprints),
+    // easing over a few seconds, and comes back as it melts or is cleared.
+    {
+        const float want = 1.0f - 0.67f * snow_->lying();
+        snowFog_ += (want - snowFog_) * float(std::min(1.0, std::clamp(dt, 0.0, 0.25) / 2.5));
+        stage_.fx.fogDensity *= snowFog_;
+    }
+    const auto& f = snow_->field();
+    stage_.snowField.assign(f.begin(), f.end());
+    stage_.snowArea = {snow_->x0(), snow_->x1(), snow_->z0(), snow_->z1()};
+    stage_.snowShow = snow_->maxHeight() > 1e-4f ? 1.0f : 0.0f;
+    stage_.snowDeep = snow_->deep() ? snow_->depthUnit() / engine::snow::kDepth : 0.0f;
+    stage_.snowTime = float(std::fmod(t, 1000.0));
+    snow_->sprites(stage_.snowSprites);
+}
+
 bool Visualizer::stageUp() const {
+    // Someone on the floor: a dancer staying, or the flat toons out (Peter 2026-12-19: toons bring the floor, so all
+    // the floor's controls work with them as with dancers).
+    if (toonGang_.wanted()) return true;
     return std::any_of(liveDancers_.begin(), liveDancers_.end(), [](const auto& d) { return !d->leaving(); });
 }
 
@@ -1603,6 +1729,7 @@ void Visualizer::stepStageFx(double t) {
             drone_.clearAway();
             fog_.clearAway();
             if (party_) party_->clear();
+            if (snow_ && snow_->active()) snow_->clear();
             lasers_.set(false);
             sheets_.set(false);
             laserByDrop_ = false;
@@ -1639,18 +1766,22 @@ void Visualizer::stepStageFx(double t) {
     const double beat = s.bpm > 0 ? s.beat : t * 110.0 / 60.0;
     const double bps = (s.bpm > 0 ? s.bpm : 110.0) / 60.0;
     engine::stagefx::Stage st;
-    st.halfWidth = float(stage_.cam.halfWidth);
-    st.eyeZ = stage_.cam.eye.z;
+    st.halfWidth = float(stageLayout_.halfWidth);
+    st.eyeZ = stageLayout_.eye.z;
     st.wallZ = -2.0f;  // DancerPipeline's wall of visuals
     st.zFront = 2.0f;
-    st.eyeY = stage_.cam.eye.y;
+    st.eyeY = stageLayout_.eye.y;
     // The frame's top edge over the ball's spot; the ball hangs a little under a fifth of the way down.
     float cx = 0.0f, cy = 3.0f;
-    if (stageAt(stage_.cam, 0.5, 0.0, engine::stagefx::kBallZ, cx, cy)) st.ceiling = std::clamp(cy, 1.6f, 12.0f);
+    if (stageAt(stageLayout_, 0.5, 0.0, engine::stagefx::kBallZ, cx, cy)) st.ceiling = std::clamp(cy, 1.6f, 12.0f);
     cx = 0.0f;
     float hy = 2.5f;
-    if (stageAt(stage_.cam, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
+    if (stageAt(stageLayout_, 0.5, 0.17, engine::stagefx::kBallZ, cx, hy)) st.hangY = std::clamp(hy, 1.4f, st.ceiling);
 
+    if (s.drop > 0.9 && fxDrop_ < 0.5 && stageUp() && snow_ && snow_->wanted()) {
+        snow_->gust(1.0f);  // the snow: a gust sweeps across and lifts the loose snow (engine/Snow)
+        rlog("[reforce] on the drop: a gust through the snow\n");
+    }
     // Each drop one of the ticked CO2 looks and, as often as dropflames says, one of the ticked flame looks on top
     // (Peter 2026-12-07): the drop is on a beat, so they fire at once.
     if (s.drop > 0.9 && fxDrop_ < 0.5 && stageUp()) {
@@ -1834,7 +1965,7 @@ void Visualizer::stepDrone(double t) {
     const scene::SyncInput s = syncInput();
     const double beat = s.bpm > 0 ? s.beat : t * 110.0 / 60.0;
     const double bps = (s.bpm > 0 ? s.bpm : 110.0) / 60.0;
-    const engine::StageCamera& cam = stage_.cam;
+    const engine::StageCamera& cam = stageLayout_;
     engine::drone::Stage st;
     st.halfWidth = float(cam.halfWidth);
     st.eyeZ = cam.eye.z;

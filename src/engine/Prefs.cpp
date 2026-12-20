@@ -285,6 +285,13 @@ void Settings::apply(const PrefsTable& t) {
         const std::string rc = t.string("reforce.Dancer.RigColor", dancerRigColor);
         if (engine::stagefx::rigColorKnown(rc)) dancerRigColor = engine::stagefx::canonicalRigColor(rc);
         dancerFog = t.flag("reforce.Dancer.Fog", dancerFog);
+        dancerSnow = t.flag("reforce.Dancer.Snow", dancerSnow);
+        {
+            const std::string r = t.string("reforce.Dancer.SnowRate", dancerSnowRate);
+            if (r == "light" || r == "normal" || r == "heavy") dancerSnowRate = r;
+            const std::string d = t.string("reforce.Dancer.SnowDepth", dancerSnowDepth);
+            if (d == "dusting" || d == "deep") dancerSnowDepth = d;
+        }
         if (const auto m = engine::stagefx::parseDropLooks(t.string("reforce.Dancer.DropLooks", dancerDropLooks)))
             dancerDropLooks = engine::stagefx::dropLooksText(*m);
         if (const auto f = t.get("reforce.Dancer.DropFlames")) {
@@ -302,6 +309,7 @@ void Settings::apply(const PrefsTable& t) {
     dancerHuman = std::clamp(t.number("reforce.Dancer.Human", dancerHuman), 0.0, 2.0);
     dancerMocap = std::clamp(t.number("reforce.Dancer.Mocap", dancerMocap), 0.0, 1.0);
     dancerFloorMoves = std::clamp(t.number("reforce.Dancer.FloorMoves", dancerFloorMoves), 0.0, 4.0);
+    dancerToonFlatsDir = t.string("reforce.Dancer.ToonFlatsDir", dancerToonFlatsDir);
     dancerHair = std::clamp(t.number("reforce.Dancer.Hair", dancerHair), 0.0, 2.0);
     dancerLongHair = t.flag("reforce.Dancer.LongHair", dancerLongHair);
     guestsEnabled = t.flag("reforce.Guests.Enabled", guestsEnabled);

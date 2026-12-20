@@ -722,6 +722,8 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceDroneBust", r.danceDroneBust).field("danceDroneHearts", r.danceDroneHearts);
         w.field("danceDroneSwap", r.danceDroneSwap);
         w.field("danceFog", r.danceFog);
+        w.field("danceSnow", r.danceSnow).field("danceSnowRate", r.danceSnowRate)
+            .field("danceSnowDepth", r.danceSnowDepth);
         w.field("danceDropLooks", r.danceDropLooks).field("danceDropLook", r.danceDropLook).field("danceDropFlames", r.danceDropFlames);
         w.field("danceStage", r.danceStage);
         w.field("danceBallColor", r.danceBallColor);
@@ -736,6 +738,15 @@ std::string stateToJson(const engine::EngineState& s, bool stable) {
         w.field("danceLaserColor", r.danceLaserColor);
         w.field("danceLaserDrops", r.danceLaserDrops).field("danceLaserDropBars", r.danceLaserDropBars);
         w.field("danceBubbles", r.danceBubbles);
+        w.field("danceToonFlats", r.danceToonFlats);
+        w.key("danceToonFlatNames").stringArray(r.danceToonFlatNames);
+        w.key("danceToonFlatPerformers").stringArray(r.danceToonFlatPerformers);
+        w.key("danceToonFlatOn").stringArray(r.danceToonFlatOn);
+        w.field("danceTree", r.danceTree).field("danceStringLights", r.danceStringLights).field("danceGifts", r.danceGifts)
+            .field("danceSnowman", r.danceSnowman).field("danceWinterHats", r.danceWinterHats)
+            .field("danceTreeBulbs", r.danceTreeBulbs)
+            .field("danceStringBulbs", r.danceStringBulbs);
+        w.field("danceCircus", r.danceCircus).field("danceCircusError", r.danceCircusError);
         w.field("guests", r.guests).field("guestMinutes", r.guestMinutes).field("guestStatus", r.guestStatus)
             .field("guestHeartStyle", r.guestHeartStyle).field("guestQr", r.guestQr)
             .field("heartMeter", r.heartMeter).field("heartMeterShow", r.heartMeterShow)

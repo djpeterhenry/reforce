@@ -45,14 +45,19 @@
 #include "engine/Sprites.hpp"
 #include "engine/Transition.hpp"
 #include "render/ScenePipeline.hpp"
+#include "render/ImageFiles.hpp"
 #include "engine/Dancers.hpp"
 #include "engine/Party.hpp"
+#include "engine/Snow.hpp"
 #include "engine/StageFx.hpp"
 #include "engine/StageRig.hpp"
+#include "engine/Winter.hpp"
+#include "engine/ToonFlats.hpp"
 #include "engine/Drone.hpp"
 #include "engine/HeartMeter.hpp"
 #include "engine/Vip.hpp"
 #include "engine/BottleService.hpp"
+#include "engine/Circus.hpp"
 #include "engine/FloorVibes.hpp"
 #include "engine/Organics.hpp"
 #include "engine/Solids.hpp"
@@ -615,6 +620,21 @@ private:
     std::unique_ptr<engine::party::Party> party_;
     double partyT_ = -1;
     void stepParty(double t);
+    // Where the party's props (and the snow) may be this step: the floor that shows, the frame's top edge over it.
+    engine::party::Stage floorStage() const;
+    // Snow on the dance floor (engine/Snow; Peter 2026-12-18, a prototype; beatset snow, saved as reforce.Dancer.Snow
+    // and SnowRate): falls whenever someone is dancing, the dancers clear it. Created when first turned on. After
+    // stepParty (the balloons roll through it). snowLoud_ / snowSlow_: the music's loudness over a second and over
+    // half a minute (heavier snow in quiet parts).
+    std::unique_ptr<engine::snow::Snow> snow_;
+    double snowT_ = -1;
+    bool snowPref_ = false;
+    std::string snowRate_ = "normal";
+    std::string snowDepth_ = "dusting";  // dusting | deep (reforce.Dancer.SnowDepth)
+    double snowLoud_ = 0, snowSlow_ = 0;
+    float snowFog_ = 1.0f;  // the low fog's density while snow lies (1: as it is .. about a third)
+    std::vector<std::uint64_t> snowIds_;  // who each body is (engine::Snow's coats)
+    void stepSnow(double t, const audio::AudioFrame* audio);
     // The floor's special moments (engine/StageFx; beatset mirrorball, fog, co2; session only): the mirror ball (its
     // parts join the props), low fog and CO2 jets. After stepParty.
     engine::stagefx::MirrorBall ball_;
@@ -660,6 +680,65 @@ private:
     // hearts meet it (Peter 2026-12-11: "make the 3D space feel physically plausible without weird unrealistic
     // unmodeled intersections"); the drone may use it later.
     engine::stagefx::RigCollider rigCollider_;
+    // Winter and Christmas (engine/Winter; Peter 2026-12-18, prototypes; docs/dancers-design.md "Winter and
+    // Christmas"), session only: beatset xmastree, stringlights, gifts, snowman, dancewinter.
+    engine::winter::Tree winterTree_;
+    engine::winter::Garland winterGarland_;
+    engine::winter::Gifts winterGifts_;
+    engine::winter::Snowman winterSnowman_;
+    // The winter wardrobe (dancewinter): a Santa hat and a scarf on everyone dancing; each dancer's own hat and
+    // scarf kept (by seed) to give back when it is turned off.
+    bool winterWardrobe_ = false;
+    struct WinterWorn {
+        engine::dance::Hat hat;
+        bool scarf;
+        engine::dance::Rgb scarfColor;
+    };
+    std::map<std::uint32_t, WinterWorn> winterWorn_;
+    std::vector<engine::winter::Keep> winterKeeps_;  // where the dancers don't plan to stand (the tree, the snowman, ...)
+    double winterT_ = -1;
+    void stepWinter(double t);
+    void stepWinterWardrobe();
+    // Where the tree and the snowman stand while the flat toons are out: clear of every toon's fixed spot (cached).
+    void winterAroundToons(engine::winter::Stage& ws);
+    struct WinterSpots {
+        std::size_t clips = 0;
+        float scale = 0, aspect = 0, vipX1 = 0;
+        float treeX = 0, treeZ = 0, snowmanX = 0, snowmanZ = 0;
+        bool set = false;
+    } winterSpots_;
+    std::string winterCommand(const std::string& key, const std::string& value);
+    // Flat toon dancers (engine/ToonFlats; Peter 2026-12-19, a prototype; docs/dancers-design.md "Flat toon dancers"):
+    // cartoon cutouts from a local folder (reforce.Dancer.ToonFlatsDir; never in the repo) as flat cards on the floor,
+    // their loops locked to the bar. Session only, off until asked for: beatset toonflats on | off | NAME,NAME...
+    engine::toonflat::Gang toonGang_;
+    std::string toonFlatsDir_;
+    std::vector<std::string> toonFlatsWant_;   // the names asked for while loading (empty: everyone)
+    bool toonFlatsAsked_ = false;              // on, waiting for the atlases
+    bool toonFlatsUploaded_ = false;           // the atlases are in the dancer pipeline
+    // The performers in the cutouts folder (subfolders with their json), for the panel's Each toon; read once.
+    std::vector<std::string> toonFlatNames() const;
+    std::vector<std::string> toonFlatPerformers() const;  // whose loop each of those is (the dog's two: "dog")
+    mutable std::vector<std::string> toonFlatNames_, toonFlatPerformers_;
+    mutable bool toonFlatNamesRead_ = false;
+    struct ToonFlatAtlases {
+        std::vector<engine::toonflat::Clip> clips;
+        std::vector<render::ImageRgba8> images;
+        std::string error;
+    };
+    std::future<ToonFlatAtlases> toonFlatsLoad_;
+    float toonFlatScale_ = 1.0f;               // beatset toonflatsize (0.5 .. 2)
+    float toonFlatLight_ = 0.3f;               // beatset toonflatlight (0 .. 1)
+    double toonFlatsT_ = -1;
+    void stepToonFlats(double t);
+    // The stage camera pulled back for a crowd (zoom 1: not at all; kCrowdZoomMin: all the way).
+    static constexpr float kCrowdZoomMin = 0.5f;
+    // The camera with the toons out: pulled back as the whole gang (eleven, each once counted as two dancers) did.
+    static constexpr float kToonZoom = 0.8f;
+    engine::StageCamera crowdCamera(double aspect, float zoom) const;
+    // The floor a toon's card keeps the dancers off (a strip as wide as its drawing; docs "Flat toons on the floor").
+    static engine::FloorThing toonKeep(const engine::toonflat::Flat& f);
+    std::string toonFlatsCommand(const std::string& key, const std::string& value);
     bool fogPref_ = true;     // reforce.Dancer.Fog: roll in whenever the floor is up (saved, Peter 2026-12-07)
     bool prismPref_ = false;  // reforce.Dancer.Prism: hang it whenever the floor is up (saved, Peter 2026-12-06)
     render::BubbleGpu prismGem_{};
@@ -922,6 +1001,26 @@ public:
     // beatset dancebottle WHO[=vodka|tequila|scotch] (vodka when none is named): a bottle brought to that dancer in
     // the VIP, as when a guest orders one on the page. "" or an error.
     std::string orderBottle(const std::string& value);
+    // Circus tricks (engine/Circus.hpp; docs/dancers-design.md "Circus tricks"; Peter 2026-12-18, a prototype): acts
+    // asked for with beatset circus TRICK[=WHO,WHO...] (off: everyone winds down). Floor dancers perform as the show
+    // cues them (their pose, a stunt, their spot); the aerial acts bring their own cast (DancerRuns of their own, as
+    // the bottle servers, after them in stage_.bodies).
+    engine::circus::Show circus_;
+    std::map<std::uint32_t, std::unique_ptr<engine::DancerRun>> circusCast_;
+    std::string startCircus(const std::string& value, double t);
+    std::string circusError_;  // why the last beatset circus failed (the panel; "" when it didn't)
+    engine::circus::Ctx circusCtx(double t, double dt, const engine::dance::MusicState& m) const;
+    void stepCircus(double t, double dt, const engine::dance::MusicState& m);      // the acts (before the dancers)
+    void stepCircusCast(double t, double dt, const engine::dance::MusicState& m);  // the aerialists
+    void circusBuilt(std::size_t firstCast);  // the performers' hands as built, then the props catch up
+    void circusProps();                       // the balls, clubs, hoop ... (with the other props)
+    void circusFx();                          // light trails and lights (after stepStageFx)
+    // Pushes planned spots of dancers not performing out of the acts' room (engine::circus::KeepOut).
+    void circusKeepOut(std::vector<engine::StageSpot>& spots, const std::vector<int>& act) const;
+    // The stage camera the floor is laid out on (Mingle, the acts, the rigs, the drone). (It was kept apart from
+    // stage_.cam for the circus close-up, dropped 2026-12-19; now always the same.)
+    engine::StageCamera stageLayout_;
+    engine::dance::MusicState circusMusic_{};
 private:
     // Name tags (stream guests'): a name over each guest's head, following them about. The anchor is the
     // dancer's floor spot at a steadied head height (a low-passed head, so the tag doesn't bob with every move); the

@@ -85,6 +85,9 @@ Depth hairDepth(const DancerRun& run) {
     return d;
 }
 
+// Every style. (A tenth style, 2026-12-18 to 12-19, reshuffled the looks sampled and uncovered a pigtail under a beanie
+// wedged 5.5 cm into the shoulder, between the head and the torso: fixed by repeating the sim's collision pass.)
+constexpr int kSampledStyles = kStyleCount;
 DancerSpec lookSpec(const HangLook& h, int seed) {
     DancerSpec spec = generateDancer(Style(seed % kStyleCount), std::uint32_t(seed));
     spec.look.hairStyle = h.style;

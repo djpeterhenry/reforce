@@ -271,6 +271,46 @@ TEST_CASE("party: balloons kicked off the floor catch a gust back on now and the
     CHECK(offNow * 3 <= offAtStart);
 }
 
+TEST_CASE("party: snow settles on the balloons lying still, falls off one knocked rolling, melts") {
+    Party p(9);
+    p.dropBalloons();
+    run(p, 25.0);
+    REQUIRE(!p.balloons().empty());
+    std::vector<dance::BodyPart> before;
+    p.parts(before);
+    p.setSnow(0.1f);
+    run(p, 15.0);
+    int capped = 0;
+    for (const Balloon& b : p.balloons()) capped += b.snow > 0.5f;
+    CHECK(capped > int(p.balloons().size()) / 2);
+    std::vector<dance::BodyPart> withSnow;
+    p.parts(withSnow);
+    CHECK(withSnow.size() >= before.size() + std::size_t(capped));
+    // A leg sweeping through one: it rolls and its snow comes off.
+    const std::size_t k = 0;
+    const float had = p.balloons()[k].snow;
+    dance::BodyOut body;
+    body.parts.resize(1);
+    dance::BodyPart& leg = body.parts[0];
+    leg.len = 0.4f;
+    leg.r0 = leg.r1 = 0.05f;
+    body.feet[0] = body.feet[1] = {50, 1, 50};
+    const Balloon target = p.balloons()[k];
+    for (int i = 0; i <= 30; ++i) {
+        leg.frame.o = {target.p.x - 0.5f + 0.04f * float(i), 0.0f, target.p.z};
+        p.step(1.0 / 60.0, stage(), &body, 1);
+    }
+    run(p, 0.5);
+    CHECK(p.balloons()[k].snow < 0.5f * had);
+    // The snow gone: it melts.
+    p.setSnow(-1.0f / 8.0f);
+    run(p, 10.0);
+    for (const Balloon& b : p.balloons()) CHECK(b.snow == 0.0f);
+    std::vector<dance::BodyPart> after;
+    p.parts(after);
+    CHECK(after.size() == before.size());
+}
+
 TEST_CASE("party: caps, junk time, determinism") {
     Party p(1);
     for (int i = 0; i < 5; ++i) p.dropBalloons(30);

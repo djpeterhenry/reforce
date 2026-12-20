@@ -247,6 +247,12 @@ struct Settings {
     bool dancerRigHold = true;                // reforce.Dancer.RigHold: its show until turned off (else 16 bars)
     std::string dancerRigColor = "mixed";     // reforce.Dancer.RigColor: its beams (engine::stagefx::rigColorNames)
     bool dancerFog = true;  // reforce.Dancer.Fog: low fog whenever someone is dancing (Peter 2026-12-07: saved, on)
+    // reforce.Dancer.Snow: snow falls on the dance floor whenever someone is dancing (engine/Snow; a prototype,
+    // 2026-12-18: off); reforce.Dancer.SnowRate: light | normal | heavy; reforce.Dancer.SnowDepth: dusting (a few cm,
+    // the first look) | deep (piled up, drifts; Peter 2026-12-19).
+    bool dancerSnow = false;
+    std::string dancerSnowRate = "normal";
+    std::string dancerSnowDepth = "dusting";
     bool dancerPrism = true;                  // reforce.Dancer.Prism: every drop fires the prism (Peter 2026-12-06: saved, on)
     std::string dancerDropLooks = "co2sparks";  // reforce.Dancer.DropLooks: what drops set off, "none" or a comma list
                                                 // (engine::stagefx::DropLook; one CO2 look and maybe one flame look)
@@ -263,6 +269,9 @@ struct Settings {
     // floor moves (low work on the hands, knees and hips), each against a standing move (DanceClips setFloorWeights;
     // docs/dancers-design.md "Break floor work").
     double dancerFloorMoves = 1.0;
+    // Flat toon dancers' cutouts (engine/ToonFlats; a prototype): reforce.Dancer.ToonFlatsDir, a local folder never in
+    // the repo ("": ~/reforce/toon_ref/cutouts).
+    std::string dancerToonFlatsDir;
     double dancerHuman = 1.0;                 // reforce.Dancer.Human: 0 machine-exact .. 1 as designed .. 2 sloppy
     bool guestsEnabled = false;  // reforce.Guests.Enabled: poll the guest service for stream guests (docs/guests.md)
     std::string guestsUrl;       // reforce.Guests.Url: the guest service (no built-in one: nothing polls until set)

@@ -422,6 +422,9 @@ struct RhythmState {
     bool danceHidden = false;         // beatset dancehide (session only)
     bool danceBall = false;           // beatset mirrorball (session only)
     bool danceFog = false;            // beatset fog (session only)
+    bool danceSnow = false;           // beatset snow on|off (saved: reforce.Dancer.Snow)
+    std::string danceSnowRate = "normal";  // beatset snow light|normal|heavy (saved: reforce.Dancer.SnowRate)
+    std::string danceSnowDepth = "dusting";  // beatset snowdepth dusting|deep (saved: reforce.Dancer.SnowDepth)
     bool danceDrone = false;          // beatset drone (session only)
     std::string danceDroneShot;       // the drone's shot now ("" while it is not flying)
     bool danceDroneBust = false;      // beatset dronebust: it follows a dancer busting a move (session only)
@@ -448,6 +451,18 @@ struct RhythmState {
     bool danceLaserDrops = false;     // beatset laserdrops (session only)
     int danceLaserDropBars = 0;       // bars left of lasers a drop turned on (0: none running)
     bool danceBubbles = false;        // beatset bubbles (session only)
+    // Winter and Christmas (engine/Winter; Peter 2026-12-18, prototypes; session only): beatset xmastree,
+    // stringlights, gifts, snowman, dancewinter (on / off), the bulbs (multi | warm); christmas (on / off: all at once,
+    // with snow; the panel's Christmas button is lit while they all are on).
+    bool danceTree = false, danceStringLights = false, danceGifts = false, danceSnowman = false, danceWinterHats = false;
+    std::string danceTreeBulbs = "multi", danceStringBulbs = "multi";
+    std::vector<std::string> danceToonFlatNames;  // every cutout in the folder (the panel's Each toon)
+    std::vector<std::string> danceToonFlatPerformers;  // whose loop each name is (loops of one: either/or)
+    std::vector<std::string> danceToonFlatOn;     // those out (or asked for while loading)
+    bool danceToonFlats = false;      // beatset toonflats: flat toon dancers out (or loading; a prototype, session only)
+    // Circus tricks (engine/Circus; the panel's Circus card, Peter 2026-12-19): what runs ("poi (Dex), hoop"; "":
+    // none) and why the last start failed ("" when it didn't).
+    std::string danceCircus, danceCircusError;
     // Who is on stage, for the panel's Send off / Block buttons: id (beatset dancerleave ID), name, guest id.
     struct DanceRun {
         std::uint32_t id = 0;

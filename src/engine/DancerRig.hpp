@@ -75,7 +75,9 @@ inline constexpr int kHairStyleCount = int(HairStyle::HugeCurls) + 1;
 // Jumpsuit: top and trousers in one (the top color) with a belt (accent); LongDress: a dress to the ankles.
 enum class Outfit { Tee, Tank, Hoodie, Dress, Suit, Skirt, CropTop, Jumpsuit, LongDress };
 inline constexpr int kOutfitCount = int(Outfit::LongDress) + 1;
-enum class Hat { None, Cap, Beanie, Top, Headphones };
+// Santa (Peter 2026-12-18, engine/Winter's winter wardrobe): a red cap with a white fur band and a floppy tip with a
+// pom-pom (the beanie's fit for the hair).
+enum class Hat { None, Cap, Beanie, Top, Headphones, Santa };
 // Cloth (Peter, 2026-11-19: more variety): a print on the fabric and how the fabric takes the light.
 enum class Pattern : std::uint8_t { None, Stripes, Dots, Plaid, Gradient, Zigzag, Count };
 enum class Fabric : std::uint8_t {
@@ -145,6 +147,11 @@ struct Look {
     Rgb frame{0.1f, 0.1f, 0.1f};
     bool mirrored = false;
     bool glowSticks = false;
+    // A knitted scarf round the neck, one end hanging down the front (Peter 2026-12-18, the winter wardrobe; `Scarf`),
+    // striped in `ink` when scarfStripes.
+    bool scarf = false;
+    Rgb scarfColor{0.78f, 0.07f, 0.1f};
+    bool scarfStripes = true;
     Rgb glow{0.3f, 1.0f, 0.4f};
     // Face.
     EyeShape eyeShape = EyeShape::Oval;
@@ -286,6 +293,9 @@ enum class Material : std::uint8_t {
     Lens = 3,   // a sunglasses lens: a flat disc cut to `shape` (pattern), color0 lens, color1 frame rim
     Strands = 4,  // hair: as Hair, plus strands, a sheen band and a parting drawn in the shader (`strands`), and
                   // a second clip plane (`clip2`)
+    Box = 5,      // a stage prop (engine/Winter: presents): the capsule mesh drawn as a rounded box (a superellipsoid,
+                  // len 0): r0 its half height, scaleX / scaleZ its width and depth over its height; shaded as Plain
+                  // (the inside of an open one, seen through its clip, darker)
 };
 
 // How the shader draws a hair part's strands (BodyPart::strands).
@@ -422,7 +432,14 @@ struct BodyOut {
     // (arms are kept out of the head). Tests.
     float armInHeadPosed = 0, armInHead = 0;
     V3 hands[2], handsPosed[2];  // wrists (L, R) as built / as posed (before keeping out of the head); tests
+    // World shoulders (L, R: the upper arms' roots), the chest's up and each elbow (snow settling on the shoulders,
+    // engine/Snow).
+    V3 shoulders[2], elbows[2];
+    V3 chestUp{0, 1, 0};
     V3 handsWorld[2];            // the same wrists as built, placed (world): bubbles popped, the VIP's rope in hand
+    // The hand balls as built (world): origin at the ball's center, y along the forearm (out past the fingers), x the
+    // chest's sideways, z the palm's front. Props held in a hand (circus: balls, clubs, poi) go from here.
+    Frame palmsWorld[2];
     std::size_t headBegin = 0;   // parts from here on: the head, face, glasses, hair and hat
 };
 

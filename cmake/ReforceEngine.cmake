@@ -64,12 +64,20 @@ add_library(reforce_engine STATIC
     src/engine/DancerInstances.cpp
     src/engine/FloorVibes.cpp
     src/engine/Party.cpp
+    src/engine/Snow.cpp
+    src/engine/ToonFlats.cpp
     src/engine/StageFx.cpp
     src/engine/StageRig.cpp
     src/engine/RigCollider.cpp
     src/engine/Drone.cpp
     src/engine/Vip.cpp
     src/engine/BottleService.cpp
+    src/engine/Winter.cpp
+    src/engine/Circus.cpp
+    src/engine/CircusAcro.cpp
+    src/engine/CircusProps.cpp
+    src/engine/CircusAerial.cpp
+    src/engine/CircusMore.cpp
     src/engine/Themes.cpp
     src/engine/Transition.cpp
     src/engine/VideoComposite.cpp
@@ -119,6 +127,9 @@ target_sources(reforce PRIVATE
     src/app/VisualizerDancers.cpp
     src/app/VisualizerVip.cpp
     src/app/VisualizerBottles.cpp
+    src/app/VisualizerWinter.cpp
+    src/app/VisualizerToonFlats.cpp
+    src/app/VisualizerCircus.cpp
     src/app/VisualizerHeartMeter.cpp
     src/app/VisualizerLayers.cpp
     src/app/VisualizerOrganics.cpp
@@ -179,6 +190,7 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_floorslide.cpp
         tests/test_engine_floorvibes.cpp
         tests/test_engine_party.cpp
+        tests/test_engine_snow.cpp
         tests/test_engine_stagefx.cpp
         tests/test_engine_rig.cpp
         tests/test_engine_rigcontact.cpp
@@ -187,6 +199,9 @@ if(REFORCE_BUILD_TESTS)
         tests/test_engine_drone.cpp
         tests/test_engine_vip.cpp
         tests/test_engine_bottles.cpp
+        tests/test_engine_winter.cpp
+        tests/test_engine_toonflats.cpp
+        tests/test_engine_circus.cpp
         tests/test_engine_spin.cpp
         tests/test_engine_body.cpp
         tests/test_engine_say.cpp

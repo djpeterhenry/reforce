@@ -8,6 +8,7 @@
 #include "engine/LightsSettings.hpp"
 #include "engine/Say.hpp"
 #include "engine/BottleService.hpp"
+#include "engine/Circus.hpp"
 #include "engine/HeartMeter.hpp"
 
 #include <cctype>
@@ -198,7 +199,7 @@ Command Command::beatSet(std::string key, std::string value) {
     for (char ch : key) c.text.push_back(char(std::tolower(static_cast<unsigned char>(ch))));
     // Settings are case-insensitive; a dancer's name and the words of a speech bubble are not.
     if (c.text == "dancesay" || c.text == "dancetry" || c.text == "guestcall" || c.text == "dancebust" ||
-        c.text == "danceheart" || c.text == "dancevip" || c.text == "dancebottle" || c.text == "danceride" ||
+        c.text == "danceheart" || c.text == "dancevip" || c.text == "dancebottle" || c.text == "danceride" || c.text == "circus" ||
         c.text == "say")
         c.arg = value;
     else
@@ -343,6 +344,13 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "confetti" || key == "balloons")
         return value == "drop" || number(1, 4000, v) ? std::string() : key + ": drop | a count";
     if (key == "partyclear") return std::string();
+    if (key == "snow")
+        return value == "on" || value == "off" || value == "1" || value == "0" || value == "clear" || value == "gust" ||
+                       value == "fill" || value == "light" || value == "normal" || value == "heavy"
+                   ? std::string()
+                   : "snow: on | off | clear | gust | fill | light | normal | heavy";
+    if (key == "snowdepth")
+        return value == "dusting" || value == "deep" ? std::string() : "snowdepth: dusting | deep";
     if (key == "droneshot")
         return value == "overhead" || value == "fly-through" || value == "orbit" || value == "reveal" || value == "follow"
                    ? std::string()
@@ -357,6 +365,25 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "lasers" || key == "sheets" || key == "bubbles" || key == "laserdrops" || key == "prism" || key == "rig" ||
         key == "righold")
+        return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
+    // Flat toon dancers (engine/ToonFlats; Peter 2026-12-19, a prototype): everyone, off, or some by name.
+    if (key == "toonflats")
+        return !value.empty() && value.find_first_of(" \t\"") == std::string::npos ? std::string()
+                                                                                   : "toonflats: on | off | NAME,NAME...";
+    if (key == "toonflat")  // one performer out (NAME) or off (-NAME)
+        return !value.empty() && value != "-" && value.find_first_of(" \t\",") == std::string::npos ? std::string()
+                                                                                                : "toonflat: NAME | -NAME";
+    if (key == "toonflatsize") return number(0.3, 3, v) ? std::string() : "toonflatsize: 0.3 .. 3";
+    if (key == "toonflatlight") return number(0, 1, v) ? std::string() : "toonflatlight: 0 .. 1";
+    // Winter and Christmas (engine/Winter; Peter 2026-12-18, prototypes).
+    if (key == "xmastree" || key == "stringlights")
+        return value == "on" || value == "off" || value == "1" || value == "0" || value == "multi" || value == "warm"
+                   ? std::string()
+                   : key + ": on | off | multi | warm";
+    if (key == "gifts")
+        return value == "on" || value == "off" || value == "1" || value == "0" || value == "open" ? std::string()
+                                                                                                  : "gifts: on | off | open";
+    if (key == "snowman" || key == "dancewinter" || key == "christmas")
         return value == "on" || value == "off" || value == "1" || value == "0" ? std::string() : key + ": on | off";
     if (key == "pyro")
         return value == "fire" || value == "chase" || value == "wave" || number(0.1, 4, v) ? std::string()
@@ -409,6 +436,11 @@ std::string validateBeatSetting(const std::string& key, const std::string& value
     if (key == "danceride")
         return value.empty() ? "danceride: a child's id, name or #N (on stage, 1 = first), or any" : std::string();
     if (key == "dancefamily") return std::string();  // (any value: a test family comes on)
+    if (key == "circus") {  // TRICK[=WHO,WHO...] | off | clear (engine/Circus.hpp)
+        const std::string t = value.substr(0, value.find('='));
+        if (t == "off" || t == "stop" || t == "clear" || circus::parseTrick(t)) return std::string();
+        return "circus: tumble, poi, fire, unicycle, wheel, teeter, hoop, silks, off or clear";
+    }
     if (key == "dancebottle") {  // WHO[=SPIRIT]: bottle service for a dancer in the VIP (engine/BottleService)
         const auto eq = value.rfind('=');
         if (value.empty() || eq == 0)
@@ -762,6 +794,10 @@ PrefsTable slideshowSaveEntries(const Command& c) {
         if (c.text == "righold") t.set("reforce.Dancer.RigHold", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "prism") t.set("reforce.Dancer.Prism", v == "on" || v == "1" ? "1" : "0", false);
         if (c.text == "fog") t.set("reforce.Dancer.Fog", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "snow" && (v == "on" || v == "1" || v == "off" || v == "0"))
+            t.set("reforce.Dancer.Snow", v == "on" || v == "1" ? "1" : "0", false);
+        if (c.text == "snow" && (v == "light" || v == "normal" || v == "heavy")) t.set("reforce.Dancer.SnowRate", v, true);
+        if (c.text == "snowdepth" && (v == "dusting" || v == "deep")) t.set("reforce.Dancer.SnowDepth", v, true);
         if (c.text == "droplooks") t.set("reforce.Dancer.DropLooks", stagefx::dropLooksText(*stagefx::parseDropLooks(v)), true);
         if (c.text == "dropflames")
             if (const auto f = stagefx::parseDropFlames(v)) t.set("reforce.Dancer.DropFlames", stagefx::dropFlamesName(*f), true);

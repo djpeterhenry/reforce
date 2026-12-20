@@ -283,6 +283,10 @@ Visualizer::Visualizer(MTL::Device* device, const VisualizerOptions& opts)
         rigColor_ = opts.prefs.dancerRigColor;
         rig_.setHold(opts.prefs.dancerRigHold);
         fogPref_ = opts.prefs.dancerFog;
+        snowPref_ = opts.prefs.dancerSnow;
+        toonFlatsDir_ = opts.prefs.dancerToonFlatsDir;
+        snowRate_ = opts.prefs.dancerSnowRate;
+        snowDepth_ = opts.prefs.dancerSnowDepth;
         dancerTestsPending_ = opts.dancerTests;
         // Test hook (--solid-test): one target slot each, up to reforce.Object.MaxLive + 1.
         for (const auto& spec : opts.solidTests) {
@@ -797,10 +801,15 @@ void Visualizer::step(MTL::CommandBuffer* cmd, double t, const audio::AudioFrame
         vipRopes_.parts(stage_.props);
         vipRopes_.shadows(stage_.extraShadows);
         bottleProps();  // bottle service: the table, the bottles, the sparkler
+        circusProps();  // circus tricks: poi, the unicycle, the wheel, the hoop, the silks ...
     }
     stepStageFx(t);
     stepParty(t);  // (after the stage's effects: the lighting rig where it is this step, for the balloons and confetti)
+    stepSnow(t, audio);  // (after the party: balloons roll through the snow)
     if (dancers_) bottleSparks();  // (after the stage's effects: they start the streaks and lights afresh)
+    stepWinter(t);  // the tree, the string lights, presents, the snowman (after the stage's effects too)
+    stepToonFlats(t);  // flat toon dancers (their shadows with the others)
+    if (dancers_) circusFx();      // (light trails and lights, the same)
     stepHeartMeter(t);  // (before the drone: what it brings flies in this step)
     {  // The guest page's QR code fading in or out (the simulation clock: offline renders too).
         const double dt = qrLastT_ < 0 ? 0 : std::clamp(t - qrLastT_, 0.0, 0.25);
@@ -1014,7 +1023,8 @@ void Visualizer::colorize(MTL::CommandBuffer* cmd, MTL::Texture* output, double 
     // Dancers (PLAN 5P): in full color over the finished frame, lit by it.
     const bool dancersDrawn =
         dancers_ &&
-        (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any()) &&
+        (stage_.bodyCount > 0 || stage_.floor > 0.001f || !stage_.props.empty() || !stage_.drone.empty() || stage_.fx.any() ||
+         !stage_.flats.empty()) &&
         stage_.opacity > 0.001f;
     const bool prism = soap_ && dancersDrawn && prismGem_.a[2] > 0.0f;  // the stage's prism (Peter 2026-12-05)
     const bool hearts = soap_ && heartsShow_ && guestHearts_, machine = soap_ && machineShow_ && machineBubbles_;

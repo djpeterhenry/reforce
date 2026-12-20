@@ -197,6 +197,7 @@ std::optional<Hat> parseHat(std::string_view s) {
     if (k == "beanie") return Hat::Beanie;
     if (k == "top" || k == "tophat") return Hat::Top;
     if (k == "headphones") return Hat::Headphones;
+    if (k == "santa") return Hat::Santa;
     return std::nullopt;
 }
 
@@ -537,7 +538,7 @@ HatShape hatShape(Hat hat, float R, float hs) {
         h.center = V3{0, 0.02f, -0.005f} * hs;
         h.radii = {R * 1.09f * 1.05f, R * 1.09f, R * 1.09f};
         band({0, -1, 0.15f}, h.center, -0.18f * R);
-    } else if (hat == Hat::Beanie) {
+    } else if (hat == Hat::Beanie || hat == Hat::Santa) {
         h.center = V3{0, 0.03f, -0.005f} * hs;
         h.radii = {R * 1.12f * 1.05f, R * 1.12f, R * 1.12f};
         band({0, -1, 0.35f}, h.center, -0.12f * R);
@@ -1168,6 +1169,24 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         }
     }
 
+    // ---- a scarf (Peter 2026-12-18, the winter wardrobe): a thick knitted ring round the neck under the chin, one end
+    // hanging down the front, striped in the ink color.
+    if (look.scarf) {
+        const Rgb sc = look.scarfColor;
+        auto knit = [&](BodyPart& p) {
+            p.pattern[0] = p.pattern[1] = look.scarfStripes ? std::uint8_t(Pattern::Stripes) : std::uint8_t(0);
+            p.ink = look.ink;
+            p.period = 0.03f * scale;
+        };
+        BodyPart& ring = B.ball(Frame{chest.point({0, 0.045f, 0.012f}), chest.x, chest.z * -1.0f, chest.y}, 0.1f, 1.22f,
+                                0.45f, sc);
+        knit(ring);
+        BodyPart& end = B.segment(chest.point({0.05f, 0.03f, 0.1f}), chest.point({0.068f, -0.14f, 0.118f}), chest.z,
+                                  0.03f, 0.027f, sc);
+        end.scaleX = 0.4f;
+        knit(end);
+    }
+
     // ---- arms and hands
     // Arms never pass through the head (solveArm).
     out.armInHeadPosed = out.armInHead = 0;
@@ -1182,6 +1201,9 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         out.armInHead = std::max(out.armInHead, std::max(0.0f, arm.depth));
         out.hands[side] = ik.end;
         out.handsWorld[side] = B.world(ik.end);
+        out.shoulders[side] = B.world(shoulder);
+        out.elbows[side] = B.world(ik.mid);
+        out.chestUp = normalize(B.world(chest.point({0, 1, 0})) - B.world(chest.o));
         Rgb upper0 = look.top, upper1 = look.skin, lower = look.skin;
         Region u0 = Top, u1 = Skin, lo = Skin;
         float split = 0.55f * sk.upperArm;
@@ -1203,6 +1225,7 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         const float hr = 0.05f * (1.0f - 0.12f * clampf(pose.fist, 0, 1));
         const Frame hand = frameAlong(ik.end + along * 0.032f, along, chest.x);
         B.ball(hand, hr, 0.85f, 1.0f, look.skin);
+        out.palmsWorld[side] = B.worldFrame(hand);
         if (look.glowSticks) {
             // Held in the fist, sticking out past the thumb side and the little finger: a short neon tube.
             const V3 across = normalize(cross(along, chest.z), chest.x);
@@ -1338,7 +1361,7 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
         return f;
     };
     // Under a hat the close hair and the lifts are held still (they would poke out of it).
-    const bool hatted = look.hat == Hat::Cap || look.hat == Hat::Beanie || look.hat == Hat::Top;
+    const bool hatted = look.hat == Hat::Cap || look.hat == Hat::Beanie || look.hat == Hat::Top || look.hat == Hat::Santa;
     auto shell = [&](float k, V3 n, float w, V3 off = {0, 0.012f, -0.012f}) -> BodyPart& {
         // Close shells only turn a little with the lag (a shift would show the scalp): the hairline and the strands
         // drift a few millimeters.
@@ -1586,7 +1609,7 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
     // Under a cap or a beanie, big hair is built to hang out below the hat instead (a full mass cut at the band would
     // either stick out past the hat or vanish inside the head); fitHairUnderHat then trims whatever still shows
     // above the band. The top hat sits high enough for the usual shapes.
-    const bool capped = look.hat == Hat::Cap || look.hat == Hat::Beanie;
+    const bool capped = look.hat == Hat::Cap || look.hat == Hat::Beanie || look.hat == Hat::Santa;
     auto hatLocks = [&](float length, float width) {  // side locks from under the band, and the back
         shell(1.03f, {0, -0.62f, 0.78f}, 0.06f);
         V3 pts[kHairChainPts];
@@ -2110,7 +2133,7 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
 
     // Hair under a hat (Peter, 2026-11-20: "big hair poking out beyond hats"): fitted so none of it shows above
     // the hat's band (fitHairUnderHat).
-    if (look.hat == Hat::Cap || look.hat == Hat::Beanie || look.hat == Hat::Top)
+    if (look.hat == Hat::Cap || look.hat == Hat::Beanie || look.hat == Hat::Top || look.hat == Hat::Santa)
         fitHairUnderHat(out.parts, hairBegin, hatShape(look.hat, R, hs), B.worldFrame(head), scale);
 
     // ---- hats
@@ -2140,6 +2163,28 @@ void buildBody(const Look& look, const Skeleton& sk, const DancePose& pose, cons
             crown.color0 = scaled(look.top, 1.0f);  // the band
             crown.color1 = look.accent;
             crown.split = 0.035f * hs * scale;
+            break;
+        }
+        case Hat::Santa: {
+            // The beanie's cap in red, a white fur band round it (nubbly, the coils' strands: the shell's slab between
+            // two cuts), a floppy tip falling back and to one side, a fur pom-pom.
+            const Rgb red{0.80f, 0.05f, 0.08f}, fur{1.0f, 1.0f, 0.98f};
+            BodyPart& c = B.ball(head.translated(V3{0, 0.03f, -0.005f} * hs), R * 1.12f, 1.05f, 1.0f, red);
+            c.material = Material::Hair;
+            B.clip(c, {0, -1, 0.35f}, -0.12f * R);
+            BodyPart& band = B.ball(head.translated(V3{0, 0.03f, -0.005f} * hs), R * 1.2f, 1.05f, 1.0f, fur);
+            band.material = Material::Strands;
+            band.strands = kStrandsCoils;
+            const V3 n = normalize(V3{0, -1, 0.35f});
+            B.clip(band, n, -0.04f * R);
+            band.clip2 = {-n.x, -n.y, -n.z, 0.36f * R * scale};
+            const V3 pts[4] = {head.point(V3{0.0f, 1.0f, -0.06f} * R), head.point(V3{0.12f, 1.42f, -0.3f} * R),
+                               head.point(V3{0.42f, 1.55f, -0.55f} * R), head.point(V3{0.78f, 1.3f, -0.7f} * R)};
+            const float rr[4] = {0.62f * R, 0.4f * R, 0.22f * R, 0.08f * R};
+            for (int i = 0; i < 3; ++i) B.segment(pts[i], pts[i + 1], head.x, rr[i], rr[i + 1], red).material = Material::Hair;
+            BodyPart& pom = B.ball(Frame{pts[3], head.x, head.y, head.z}, 0.2f * R, 1.0f, 1.0f, fur);
+            pom.material = Material::Strands;
+            pom.strands = kStrandsCoils;
             break;
         }
         case Hat::Headphones: {
